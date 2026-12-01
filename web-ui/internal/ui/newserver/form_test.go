@@ -145,6 +145,43 @@ func TestSimpleModePayloadIsValid(t *testing.T) {
 	}
 }
 
+// The simple mode has no switch, so it sends the default shape: four separate
+// paddings. The advanced mode's own switch starts on, and flipping it re-seeds
+// the four fields, so the control shows the shape it stands for instead of
+// leaving whatever was typed there.
+func TestPaddingsAreRolledSeparatelyByDefault(t *testing.T) {
+	f := &Form{state: pageState{}}
+	p := f.generated("srv", 54844).ObfuscationParams
+	if p.S1 == p.S2 || p.S1 == p.S3 || p.S1 == p.S4 ||
+		p.S2 == p.S3 || p.S2 == p.S4 || p.S3 == p.S4 {
+		t.Errorf("the simple mode's paddings are not all different: %d %d %d %d", p.S1, p.S2, p.S3, p.S4)
+	}
+
+	test.NewApp()
+	form := New(&env.Env{}, pageState{}, func() {})
+	if !form.distinctPaddings.Checked() {
+		t.Error("the \"roll S1-S4 separately\" switch starts off")
+	}
+	seeded := []string{form.s1.Text, form.s2.Text, form.s3.Text, form.s4.Text}
+	for i := range seeded {
+		for j := i + 1; j < len(seeded); j++ {
+			if seeded[i] == seeded[j] {
+				t.Fatalf("the seeded paddings are not all different: %v", seeded)
+			}
+		}
+	}
+
+	// Turning it off is the vendor's shape: one value for all four.
+	form.distinctPaddings.Tapped(nil)
+	if form.distinctPaddings.Checked() {
+		t.Fatal("the switch did not turn off")
+	}
+	if !(form.s1.Text == form.s2.Text && form.s1.Text == form.s3.Text && form.s1.Text == form.s4.Text) {
+		t.Errorf("with the switch off the paddings are not equal: %s %s %s %s",
+			form.s1.Text, form.s2.Text, form.s3.Text, form.s4.Text)
+	}
+}
+
 // A second server created in the simple mode must not land on the subnet the
 // first one took, since neither the form nor the backend would notice.
 func TestSimpleModePicksAFreeSubnet(t *testing.T) {

@@ -49,8 +49,9 @@ func TestGenerateObfuscationAlwaysValidates(t *testing.T) {
 	}
 }
 
-// The default shape is the one the AmneziaWG docs recommend for header
-// protection with random trailers: one padding for all four message types.
+// The opt-in shape, for anyone who wants to follow the vendor's advice for
+// header protection with random trailers: one padding for all four message
+// types.
 func TestGenerateObfuscationRepeatsOnePadding(t *testing.T) {
 	for range 100 {
 		p := GenerateObfuscation(MinMTU, false)
@@ -60,19 +61,43 @@ func TestGenerateObfuscationRepeatsOnePadding(t *testing.T) {
 	}
 }
 
-// Asking for separate values has to actually produce them often enough to be
-// worth the switch - a generator that happened to repeat itself would be a
-// silent no-op.
-func TestGenerateObfuscationCanVaryPaddings(t *testing.T) {
-	varied := 0
-	for range 100 {
+// The shape the app ships - the simple mode, the backend fallback and the
+// form's switch all ask for it - has to actually produce four different
+// numbers, and has to keep the padded sizes of the three handshake messages
+// apart. A draw that happened to repeat itself, or that landed on
+// S1+56 = S2, would be a silent no-op or a handshake one side cannot read.
+func TestGenerateObfuscationRollsFourDifferentPaddings(t *testing.T) {
+	for range 200 {
 		p := GenerateObfuscation(MinMTU, true)
-		if !(p.S1 == p.S2 && p.S2 == p.S3 && p.S3 == p.S4) {
-			varied++
+		s := []int{p.S1, p.S2, p.S3, p.S4}
+
+		for i := range s {
+			for j := i + 1; j < len(s); j++ {
+				if s[i] == s[j] {
+					t.Fatalf("paddings %v are not all different", s)
+				}
+			}
+		}
+		if p.S1+56 == p.S2 || p.S1+84 == p.S3 || p.S2+28 == p.S3 {
+			t.Fatalf("padded handshake sizes collide: S1..S4 = %v", s)
 		}
 	}
-	if varied == 0 {
-		t.Fatal("100 distinct rolls produced four equal paddings every time")
+}
+
+// A window too narrow for four values still has to produce four legal ones -
+// the MTU, not the switch, is what limits the choice there.
+func TestGenerateObfuscationFillsACrampedWindow(t *testing.T) {
+	// 16 is the ceiling at MTU 1424: two values, 15 and 16.
+	for range 100 {
+		p := GenerateObfuscation(1424, true)
+		for _, value := range []int{p.S1, p.S2, p.S3, p.S4} {
+			if value < MinRecommendedPadding || value > 16 {
+				t.Fatalf("MTU 1424: padding %d outside the 15-16 window: %+v", value, p)
+			}
+		}
+		if problems := p.Validate(1424); len(problems) > 0 {
+			t.Fatalf("MTU 1424: generated a set its own validation rejects:\n%s", strings.Join(problems, "\n"))
+		}
 	}
 }
 

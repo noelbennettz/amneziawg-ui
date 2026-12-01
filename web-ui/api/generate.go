@@ -19,13 +19,14 @@ const (
 // GenerateObfuscation rolls a full AmneziaWG 3.1 parameter set that passes
 // Validate at the given MTU.
 //
-// The shape follows what the AmneziaWG docs recommend for the mode this app
-// always runs in - header protection on, RandomTrailers on - rather than
-// randomising everything that could be randomised: the standard message types
-// for H1-H4, because header protection encrypts the type field itself and
-// custom headers add nothing an observer can see, and the recommended 8/80
-// junk packet sizes. Jc is the one number left to chance, which is where the
-// docs put it.
+// The shape follows what this app ships for the mode it always runs in -
+// header protection on, RandomTrailers on - rather than randomising everything
+// that could be randomised: the standard message types for H1-H4, because
+// header protection encrypts the type field itself and custom headers add
+// nothing an observer can see, and the recommended 8/80 junk packet sizes. Jc
+// and the four paddings are the numbers left to chance, which is where the
+// docs put them; distinctPaddings asks for four separate padding values, which
+// is what both callers of this function use by default.
 //
 // MTU and HeaderProtectionKey are left alone: the caller knows the first, and
 // the key has to come from a cryptographic source rather than from here.
@@ -50,15 +51,19 @@ func GenerateObfuscation(mtu int, distinctPaddings bool) *ObfuscationParams {
 }
 
 // RecommendedPaddings rolls S1-S4, either as one value repeated or as four
-// independent draws.
+// separate values that differ from each other.
+//
+// Four separate values are the default this app ships: field reports say a
+// server whose paddings are all different survives longer. The shape is legal
+// as long as every value is at least 12 and the padded message sizes stay
+// distinguishable, and it hides the gaps between the four message types -
+// 148/92/64/32 as long as the paddings are equal, which an observer recovers
+// from the smallest packet of each type.
 //
 // One value is what the AmneziaWG docs recommend while RandomTrailers is on:
 // packet sizes float, and equal paddings are what stops the receiver reading
-// one message type as another. The cost is that the gaps between the four
-// message types stay exactly WireGuard's own (148/92/64/32), and an observer
-// who can find the smallest packet of each type recovers that structure. Four
-// separate values hide the structure and give up the receiver's margin, which
-// is why it is a deliberate choice rather than the default.
+// one message type as another. That shape is still available - the form's
+// "Roll S1-S4 separately" switch, on by default, turns it off.
 //
 // Every draw fits the same three ceilings - the recommended 15-150 window,
 // S1's MTU-148 limit (the tightest of the four), and the room a transport
@@ -66,23 +71,55 @@ func GenerateObfuscation(mtu int, distinctPaddings bool) *ObfuscationParams {
 // four slots. Above a tunnel MTU of about 1425 the last ceiling leaves nothing
 // and the window collapses onto its floor.
 func RecommendedPaddings(mtu int, distinct bool) (s1, s2, s3, s4 int) {
+	lo := MinRecommendedPadding
 	hi := min(MaxRecommendedPadding, mtu-148, AssumedPathMTU-TransportPacketBytes-mtu)
-	roll := func() int { return randomBetween(MinRecommendedPadding, hi) }
+	// A collapsed window leaves one legal value; Validate reports the MTU on
+	// its own when even that does not fit a 1500-byte path.
+	if hi <= lo {
+		return lo, lo, lo, lo
+	}
 
 	if !distinct {
-		padding := roll()
+		padding := randomBetween(lo, hi)
 		return padding, padding, padding, padding
 	}
 
-	s1, s3, s4 = roll(), roll(), roll()
-	// A collapsed window leaves nothing to re-roll; Validate reports the
-	// S1+56 collision on its own if it comes to that.
-	for range 100 {
-		s2 = roll()
-		if s1+56 != s2 {
-			break
-		}
+	// Draw in order from a shuffled window rather than rolling four times:
+	// that is what makes the four values different from each other whenever
+	// the window is wide enough, instead of leaving it to chance.
+	pool := make([]int, 0, hi-lo+1)
+	for value := lo; value <= hi; value++ {
+		pool = append(pool, value)
 	}
+	rand.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
+
+	drawn := 0
+	next := func(accept func(value int) bool) int {
+		for range len(pool) {
+			value := pool[drawn%len(pool)]
+			drawn++
+			if accept == nil || accept(value) {
+				return value
+			}
+		}
+		// Every value was rejected, which only happens when the window is
+		// narrower than the number of sizes that have to stay apart. Hand
+		// out the next one anyway: the floor is the best a cramped MTU
+		// allows, and Validate is what refuses it.
+		value := pool[drawn%len(pool)]
+		drawn++
+		return value
+	}
+
+	s1 = next(nil)
+	// The pairs whose padded sizes would land on each other: an initiation
+	// plus S1 is 148+S1 bytes, a response plus S2 is 92+S2, and a cookie
+	// reply plus S3 is 64+S3. S1+56 = S2 is the one the docs name; the
+	// other two are the same arithmetic, and keeping the four sizes apart
+	// is the whole point of rolling them separately.
+	s2 = next(func(value int) bool { return s1+56 != value })
+	s3 = next(func(value int) bool { return s1+84 != value && s2+28 != value })
+	s4 = next(nil)
 	return s1, s2, s3, s4
 }
 

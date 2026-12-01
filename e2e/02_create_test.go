@@ -120,10 +120,11 @@ func TestCreateServer(t *testing.T) {
 		t.Errorf("S1 + 56 == S2 (%d, %d)", params.S1, params.S2)
 	}
 
-	// The shape the AmneziaWG docs recommend for header protection with random
-	// trailers: one padding for all four message types, headers left standard.
-	if params.S1 != params.S2 || params.S1 != params.S3 || params.S1 != params.S4 {
-		t.Errorf("paddings differ: S1..S4 = %d %d %d %d", params.S1, params.S2, params.S3, params.S4)
+	// The default shape: four separate paddings, headers left standard.
+	if params.S1 == params.S2 || params.S1 == params.S3 || params.S1 == params.S4 ||
+		params.S2 == params.S3 || params.S2 == params.S4 || params.S3 == params.S4 {
+		t.Errorf("paddings are not all different: S1..S4 = %d %d %d %d",
+			params.S1, params.S2, params.S3, params.S4)
 	}
 	if headers := []int{params.H1, params.H2, params.H3, params.H4}; !slices.Equal(headers, []int{1, 2, 3, 4}) {
 		t.Errorf("H1..H4 = %v, want [1 2 3 4]", headers)

@@ -13,11 +13,12 @@ import (
 // always AmneziaWG 3.x - there's no more separate 1.0/1.5/2.0 mode.
 //
 // The parameters themselves come from the shared generator, so an API caller
-// that sends none gets the same shape the create form would have sent. Only
-// the two fields it cannot know are filled in here: the MTU, and a key from a
-// cryptographic source.
+// that sends none gets the same shape the create form would have sent -
+// including the four separate paddings, which is the default on both sides.
+// Only the two fields it cannot know are filled in here: the MTU, and a key
+// from a cryptographic source.
 func generateObfuscationParams(mtu int) api.ObfuscationParams {
-	p := api.GenerateObfuscation(mtu, false)
+	p := api.GenerateObfuscation(mtu, true)
 	p.MTU = mtu
 	p.HeaderProtectionKey = awg.RandomKey()
 	return *p

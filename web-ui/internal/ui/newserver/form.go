@@ -368,11 +368,21 @@ func (f *Form) seedMTU() {
 	mtu := f.state.ServerMTU()
 	f.mtuSeed = strconv.Itoa(mtu)
 	f.mtu.SetText(f.mtuSeed)
+	f.seedPaddings()
+}
 
-	padding, _, _, _ := api.RecommendedPaddings(mtu, false)
-	for _, entry := range []*widget.Entry{f.s1, f.s2, f.s3, f.s4} {
-		entry.SetText(strconv.Itoa(padding))
-	}
+// seedPaddings puts a fresh set into S1-S4: four separate values while the
+// "Roll S1-S4 separately" switch is on - which it is by default - and one
+// repeated value when it is off.
+//
+// The switch's own callback runs this too, so flipping it shows the shape it
+// stands for instead of leaving the fields at whatever was there before.
+func (f *Form) seedPaddings() {
+	s1, s2, s3, s4 := api.RecommendedPaddings(f.mtuOrDefault(), f.distinctPaddings.Checked())
+	f.s1.SetText(strconv.Itoa(s1))
+	f.s2.SetText(strconv.Itoa(s2))
+	f.s3.SetText(strconv.Itoa(s3))
+	f.s4.SetText(strconv.Itoa(s4))
 }
 
 func (f *Form) collapse() {
@@ -415,20 +425,20 @@ func (f *Form) showObfuscation() {
 // numbers first, then the 3.1 switches, the header protection key and the
 // optional per-side timing knobs.
 func (f *Form) buildObfuscation() fyne.CanvasObject {
-	// The paddings start on a value the generator would pick for the MTU in
+	// The paddings start on a set the generator would pick for the MTU in
 	// the field above rather than on a fixed number, so opening the advanced
 	// mode and pressing Create straight away cannot hand out a padding too
-	// big for that MTU.
-	seed, _, _, _ := api.RecommendedPaddings(f.state.ServerMTU(), false)
-	padding := strconv.Itoa(seed)
+	// big for that MTU - and, with the default switch on, four values that
+	// differ instead of one repeated four times.
+	seed1, seed2, seed3, seed4 := api.RecommendedPaddings(f.state.ServerMTU(), true)
 
 	f.jc = widgets.NumberEntry("8", "1-65535")
 	f.jmin = widgets.NumberEntry("8", "1-65535")
 	f.jmax = widgets.NumberEntry("80", "1-65535")
-	f.s1 = widgets.NumberEntry(padding, "12-65535")
-	f.s2 = widgets.NumberEntry(padding, "12-65535")
-	f.s3 = widgets.NumberEntry(padding, "12-65535")
-	f.s4 = widgets.NumberEntry(padding, "12-65535")
+	f.s1 = widgets.NumberEntry(strconv.Itoa(seed1), "12-65535")
+	f.s2 = widgets.NumberEntry(strconv.Itoa(seed2), "12-65535")
+	f.s3 = widgets.NumberEntry(strconv.Itoa(seed3), "12-65535")
+	f.s4 = widgets.NumberEntry(strconv.Itoa(seed4), "12-65535")
 	f.h1 = widgets.NumberEntry("1", "1-4294967295")
 	f.h2 = widgets.NumberEntry("2", "1-4294967295")
 	f.h3 = widgets.NumberEntry("3", "1-4294967295")
@@ -445,9 +455,9 @@ func (f *Form) buildObfuscation() fyne.CanvasObject {
 	f.grids = append(f.grids, formGrid{box: junk, wide: 3, narrow: 1})
 	sizes := container.NewGridWithColumns(4,
 		widgets.Labeled(lang.L("S1 (recommended 15-150)"), f.s1),
-		widgets.Labeled(lang.L("S2 (same as S1)"), f.s2),
-		widgets.Labeled(lang.L("S3 (same as S1)"), f.s3),
-		widgets.Labeled(lang.L("S4 (same as S1)"), f.s4),
+		widgets.Labeled(lang.L("S2 (recommended 15-150)"), f.s2),
+		widgets.Labeled(lang.L("S3 (recommended 15-150)"), f.s3),
+		widgets.Labeled(lang.L("S4 (recommended 15-150)"), f.s4),
 	)
 	f.grids = append(f.grids, formGrid{box: sizes, wide: 4, narrow: 1})
 	headers := container.NewGridWithColumns(4,
@@ -457,16 +467,18 @@ func (f *Form) buildObfuscation() fyne.CanvasObject {
 		widgets.Labeled(lang.L("H4 (recommended 4)"), f.h4),
 	)
 	f.grids = append(f.grids, formGrid{box: headers, wide: 4, narrow: 1})
-	f.distinctPaddings = widgets.NewSwitch(false, nil)
+	f.distinctPaddings = widgets.NewSwitch(true, func(bool) { f.seedPaddings() })
 
 	sizesNote := widgets.MutedNote(lang.L("At least 12 for each padding is the one hard rule here - header protection is always " +
 		"on in this app and takes its 12-byte nonce from the start of that padding. H1-H4 at 1/2/3/4 follows from the " +
 		"same thing: header protection encrypts the message type itself, so custom headers change nothing an observer " +
 		"can see (without header protection the advice is the opposite - four distinct values in 5-2147483647).\n\n" +
-		"One value for all four paddings is what the docs recommend while RandomTrailers is on, because it is what keeps " +
-		"the receiver from reading one message type as another. It does leave the gaps between the types at WireGuard's " +
-		"own 148/92/64/32, which an observer can recover from the smallest packet of each type; rolling them separately " +
-		"hides that, and gives up the receiver's margin in exchange."))
+		"S1-S4 are rolled separately by default, so the four are different numbers wherever the MTU leaves room for them. " +
+		"That hides the gaps between the message types, which stay at WireGuard's own 148/92/64/32 while the four are " +
+		"equal - an observer can recover those from the smallest packet of each type, and field reports credit keeping " +
+		"them apart with surviving longer. The AmneziaWG docs advise one value for all four while RandomTrailers is on, " +
+		"because equal paddings leave the receiver the most margin for telling one message type from another; clear the " +
+		"switch above for that shape."))
 
 	limitsNote := widgets.MutedNote(lang.L("The placeholders are what the engine accepts, not what is wise. On top of them S1 must " +
 		"fit MTU-148, S2 must fit MTU-92, S1+56 must not equal S2, and H1-H4 must all differ."))
@@ -756,10 +768,11 @@ func (f *Form) generated(name string, port int) api.CreateServerRequest {
 		DNS:       f.state.DefaultDNS(),
 		Endpoint:  "", // the backend fills in the detected public IP
 		AutoStart: &autoStart,
-		// The simple mode has no switch to offer, so it takes the shape the
-		// AmneziaWG docs recommend: one padding for all four message types.
+		// The simple mode has no switch to offer, so it takes the default
+		// shape: four separate paddings, the same as the advanced mode's
+		// switch, which starts on.
 		Obfuscation:       &obfuscation,
-		ObfuscationParams: api.GenerateObfuscation(mtu, false),
+		ObfuscationParams: api.GenerateObfuscation(mtu, true),
 	}
 }
 

@@ -612,8 +612,10 @@ AmneziaWG 3.x parameter set, header protection included. There are no
 
 *   `S1`, `S2`, `S3`, `S4` must be **≥ 12** (the header protection cipher takes
     its 12-byte nonce from the start of that padding); otherwise the server
-    rejects the request. The documentation recommends setting all four to the
-    same value and leaving `H1`-`H4` at 1/2/3/4 — more in the
+    rejects the request. A request that omits `obfuscation_params` gets four
+    **separate** values that differ from each other, and `H1`-`H4` at 1/2/3/4;
+    the documentation's advice is the other shape — all four equal — and the
+    panel's advanced form can produce either. More in the
     [Obfuscation parameters](#obfuscation-parameters) section.
 *   `S4` rides on every transport packet, so the whole packet has to fit a
     1500-byte path: `MTU + 60 + S4 ≤ 1500`. That leaves obfuscation usable up
@@ -1417,8 +1419,10 @@ is in the placeholder.
 Two rows of the table are conditional. The `H1`-`H4` advice belongs to header
 protection, which is always on in this application, so it holds
 unconditionally. The advice to set all four `S` values equal belongs to
-`RandomTrailers` — a checkbox that is on by default, and clearing it makes the
-advice stop applying.
+`RandomTrailers` — a checkbox that is on by default — but it is *advice*, not a
+rule, and this application deliberately ships the other shape: `S1`-`S4` are
+rolled separately, so a new server gets four different numbers unless the
+operator clears that switch.
 
 | Parameter | Accepted | Recommended | Description |
 | --- | --- | --- | --- |
@@ -1426,9 +1430,9 @@ advice stop applying.
 | `Jmin` | 1-65535, < `Jmax` | 8 | Minimum junk packet size |
 | `Jmax` | 1-65535, > `Jmin`, ≤ MTU | 80 | Maximum junk packet size |
 | `S1` | 12-65535, ≤ MTU-148, `S1+56 ≠ S2` | 15-150 | Padding before the handshake initiation message |
-| `S2` | 12-65535, ≤ MTU-92 | same as `S1` | Padding before the handshake response message |
-| `S3` | 12-65535 | same as `S1` | Padding before the cookie reply message |
-| `S4` | 12-65535 | same as `S1` | Padding before every transport (data) message |
+| `S2` | 12-65535, ≤ MTU-92 | 15-150, different from `S1` | Padding before the handshake response message |
+| `S3` | 12-65535 | 15-150, different from the others | Padding before the cookie reply message |
+| `S4` | 12-65535 | 15-150, different from the others | Padding before every transport (data) message |
 | `H1`-`H4` | Unique, 1-4294967295 | 1/2/3/4 | The message-type field values for handshake-init/response/cookie/transport |
 | `HeaderProtectionKey` | 32 bytes in base64 | generated automatically | The AmneziaWG 3.0 header protection key; must match on server and client |
 | `RandomTrailers` | bool | `true` | AmneziaWG 3.1: a random "trailer" on every packet; must match on server and client |
@@ -1452,19 +1456,24 @@ ranges. The advice on `Jc`, `Jmin`, `Jmax`, `S1` and `S2` comes from the
 Two recommendations are specific to the AmneziaWG 3.1 mode and explain the
 "recommended" column:
 
-*   **All four paddings equal — as long as `RandomTrailers` is on.** "When using
+*   **Four separate paddings — the shape this application ships.** The
+    documentation's advice for `RandomTrailers` is the opposite: "When using
     `RandomTrailers`, it is recommended to set the same values for `S1`, `S2`,
     `S3` and `S4`" — the random trailers make the packet sizes float, and equal
-    `S` values keep one message type from being taken for another. With the
-    checkbox cleared that requirement does not apply.
+    `S` values keep one message type from being taken for another. That shape is
+    still one click away: the "Roll S1-S4 separately" switch in the advanced
+    mode is on by default, and clearing it goes back to the vendor's advice.
 
-    The advice has a cost the documentation does not mention: with equal `S`
-    values the difference between the minimum sizes of the message types stays
-    exactly WireGuard's own (148/92/64/32), and an observer who collects the
-    minimums recovers that structure. Different `S` values mask it, at the price
-    of more padding on the wire. The choice is behind the "Roll S1-S4
-    separately" checkbox in the advanced mode; the default, and the simple
-    mode, follow the vendor's recommendation.
+    The default here is the other way round for a reason the documentation does
+    not mention. With equal `S` values the gap between the minimum sizes of the
+    message types stays exactly WireGuard's own (148/92/64/32), and an observer
+    who collects the minimums recovers that structure; different `S` values mask
+    it, at the price of more padding on the wire and less margin for the
+    receiver. Field reports from operators credit the separate values with
+    surviving longer, so new servers get them. The generator keeps the padded
+    sizes of the handshake messages apart (`S1+56 ≠ S2`, plus `S1+84 ≠ S3` and
+    `S2+28 ≠ S3` for the same arithmetic), and validation still accepts either
+    shape.
 *   **`H1`-`H4` stay at 1/2/3/4.** "When using Header Protection, it is
     recommended to leave `H1`-`H4` at the standard compatibility values… In
     this mode, the custom header mechanism is disabled, and the message type is
@@ -1497,7 +1506,12 @@ reject.
 *   With `RandomTrailers` on (the default checkbox, which can be cleared) the
     documentation recommends setting all four **equal**: the packet sizes float
     anyway because of the random trailer, and different `S` values raise the
-    risk of taking one message type for another.
+    risk of taking one message type for another. This application does the
+    opposite by default — four different values — because over time the equal
+    paddings keep the message-type sizes at WireGuard's own 148/92/64/32, which
+    an observer can recover, and operators report that the separated values
+    survive longer. The switch in the advanced form, and clearing it, brings
+    back the documentation's shape; either way the engine accepts the set.
 
 #### I1-I5 (signature packets, CPS)
 
