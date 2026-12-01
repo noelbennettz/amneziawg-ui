@@ -4,8 +4,9 @@ package testhook
 
 import "syscall/js"
 
-// The browser suite reaches the page through these two globals: awgTarget
-// returns a widget's rectangle (or null) and awgAction runs a named action.
+// The browser suite reaches the page through these three globals: awgTarget
+// returns a widget's rectangle (or null), awgHas says whether an id is
+// registered, and awgAction runs a named action.
 // They are only compiled into the WebAssembly bundle, which is what the suite
 // drives; the native build of this package carries no JS at all.
 func init() {

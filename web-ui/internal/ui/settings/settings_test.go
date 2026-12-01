@@ -13,7 +13,7 @@ func TestSafeNameStripsWhatAFilesystemMinds(t *testing.T) {
 		"phone":             "phone",
 		"phone/one":         "phone-one",
 		`back\slash`:        "back-slash",
-		"what? *is* <this>": "what--is---this-",
+		"what? *is* <this>": "what- -is- -this",
 		"  ..dots..  ":      "dots",
 		"":                  "fallback",
 		"\t\n":              "fallback",

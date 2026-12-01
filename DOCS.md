@@ -1728,9 +1728,9 @@ Restoring replaces the volume's state and rebuilds the running panel from it:
   paths above — and a manifest that names a newer schema than this panel
   understands is refused rather than half-read.
 - The tree it replaces is moved aside to `restore-<unix time>/` beside the
-  volume, and moved back if anything fails while the new one is written. A
-  restore that turns out to be the wrong backup can still be undone from a
-  shell.
+  volume and moved back if anything fails while the new one is written; if even
+  that fails, it is left where it is and the error names the path. After a
+  successful restore the directory is removed — the previous keys go with it.
 - On success the panel reloads `web_config.json`, runs the same reconciliation a
   start does and brings the auto-start servers up, without restarting the
   container.

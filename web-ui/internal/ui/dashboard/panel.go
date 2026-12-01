@@ -47,10 +47,6 @@ type Panel struct {
 	toggle *widgets.Button
 	body   *fyne.Container
 	panel  *fyne.Container
-
-	// narrow is the compact layout: the gauges go under the traffic card
-	// instead of beside it; see SetNarrow.
-	narrow bool
 }
 
 // New builds the panel for a page that polls every interval; the charts hold
@@ -148,72 +144,4 @@ func rate(now, before uint64, seconds float64) float64 {
 		return 0
 	}
 	return float64(now-before) / seconds
-}
-
-// cpuLoad is the share of CPU time spent working between two readings;
-// false when no time has passed or the counters went backwards.
-func cpuLoad(busy, idle, prevBusy, prevIdle float64) (float64, bool) {
-	if busy < prevBusy || idle < prevIdle {
-		return 0, false
-	}
-	total := (busy - prevBusy) + (idle - prevIdle)
-	if total <= 0 {
-		return 0, false
-	}
-	return (busy - prevBusy) / total, true
-}
-
-// setUsage fills a gauge tile from a capacity reading, dash when there is
-// none.
-func setUsage(t *tile, u api.UsageMetrics) {
-	if u.Total == 0 {
-		t.set(0, "", "—")
-		return
-	}
-	ratio := float64(u.Used) / float64(u.Total)
-	t.set(ratio, formatPercent(ratio), formatUsage(float64(u.Used), float64(u.Total)))
-}
-
-// weightedRow lays two children out side by side, each taking the share its
-// weight asks for. Fyne has no fr unit, and container.NewBorder would make the
-// right column a fixed width rather than the two fifths the design asks for.
-type weightedRow struct {
-	weights []float32
-	gap     float32
-}
-
-func (l *weightedRow) Layout(objects []fyne.CanvasObject, size fyne.Size) {
-	if len(objects) == 0 {
-		return
-	}
-	total := float32(0)
-	for _, w := range l.weights {
-		total += w
-	}
-	if total == 0 {
-		return
-	}
-
-	available := size.Width - l.gap*float32(len(objects)-1)
-	x := float32(0)
-	for i, o := range objects {
-		weight := l.weights[min(i, len(l.weights)-1)]
-		width := available * weight / total
-		o.Move(fyne.NewPos(x, 0))
-		o.Resize(fyne.NewSize(width, size.Height))
-		x += width + l.gap
-	}
-}
-
-func (l *weightedRow) MinSize(objects []fyne.CanvasObject) fyne.Size {
-	var size fyne.Size
-	for i, o := range objects {
-		min := o.MinSize()
-		size.Height = max(size.Height, min.Height)
-		size.Width += min.Width
-		if i > 0 {
-			size.Width += l.gap
-		}
-	}
-	return size
 }

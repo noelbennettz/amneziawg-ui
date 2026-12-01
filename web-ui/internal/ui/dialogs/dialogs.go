@@ -41,7 +41,7 @@ func Show(win fyne.Window, title, dismiss string, content fyne.CanvasObject, siz
 // onConfirm reports whether the dialog is finished: returning false leaves it
 // open, which is what a form does when what the user typed does not validate -
 // closing it first would throw the input away along with the mistake.
-func ShowForm(win fyne.Window, title, confirm, dismiss string, content fyne.CanvasObject, size fyne.Size, onConfirm func() bool) *widgets.Dialog {
+func ShowForm(win fyne.Window, title, confirm, dismiss string, content fyne.CanvasObject, size fyne.Size, onConfirm func() bool) {
 	view := widgets.NewDialog(win.Canvas(), title, content, size)
 
 	cancel := widgets.NewButton(dismiss, nil, view.Hide)
@@ -60,7 +60,6 @@ func ShowForm(win fyne.Window, title, confirm, dismiss string, content fyne.Canv
 
 	view.SetActions(cancel, ok)
 	view.Show()
-	return view
 }
 
 // Confirm asks a yes/no question.
