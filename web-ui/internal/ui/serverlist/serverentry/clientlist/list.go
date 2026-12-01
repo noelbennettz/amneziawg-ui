@@ -40,22 +40,16 @@ const (
 	byStatus
 )
 
-// entry is one client, its row and what the toolbar needs to know about it.
+// entry is one client and the row that draws it.
 type entry struct {
 	client  api.Client
-	row     *cliententry.Row
 	object  fyne.CanvasObject
-	pinned  bool
 	visible bool
 }
 
 // List is the peers of one server, keyed by client ID so a traffic snapshot
 // can find its row.
 type List struct {
-	e      *env.Env
-	server api.Server
-	narrow bool
-
 	all  []*entry
 	rows map[string]*cliententry.Row
 
@@ -77,12 +71,10 @@ type List struct {
 // New renders the peers of server.
 func New(e *env.Env, server api.Server) *List {
 	l := &List{
-		e:      e,
-		server: server,
-		rows:   map[string]*cliententry.Row{},
-		box:    container.NewVBox(),
-		group:  container.NewVBox(),
-		by:     byName,
+		rows:  map[string]*cliententry.Row{},
+		box:   container.NewVBox(),
+		group: container.NewVBox(),
+		by:    byName,
 	}
 
 	clients := server.Clients
@@ -94,7 +86,7 @@ func New(e *env.Env, server api.Server) *List {
 	for _, client := range clients {
 		row := cliententry.New(e, server, client)
 		l.rows[client.ID] = row
-		l.all = append(l.all, &entry{client: client, row: row, object: row.CanvasObject(), visible: true})
+		l.all = append(l.all, &entry{client: client, object: row.CanvasObject(), visible: true})
 	}
 
 	items := []fyne.CanvasObject{l.group, l.box}
@@ -181,11 +173,10 @@ func (l *List) arrange() {
 	pinned, rest := make([]*entry, 0, len(l.all)), make([]*entry, 0, len(l.all))
 	for _, item := range l.all {
 		item.visible = l.matches(item.client)
-		item.pinned = needsAttention(item.client)
 		if !item.visible {
 			continue
 		}
-		if item.pinned {
+		if needsAttention(item.client) {
 			pinned = append(pinned, item)
 		} else {
 			rest = append(rest, item)

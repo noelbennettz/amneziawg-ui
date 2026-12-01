@@ -18,7 +18,7 @@ starts from the same defaults. `WEB_UI_PORT` is the exception — it is fixed wh
 the panel starts.
 
 <p align="center">
-  <img src="screenshot.png" alt="Monitoring panel with VPN traffic, CPU, RAM and storage charts, and the create-server form with the IPv4 and IPv6 subnet fields"/>
+  <img src="screenshot.png" alt="AmneziaWG Web UI: the VPN traffic card, the create-server form, and a server card whose client list shows a client near its traffic limit and one expiring tomorrow, under a count of the clients that need attention"/>
 </p>
 
 ## Contents
@@ -921,9 +921,14 @@ A client row shows its allowance as two figures and a bar, and its deadline as
 time left rather than a date: `expires in 3d 4h` is the figure to weigh, while a
 date makes the reader do the subtraction. A client that is off, that expires
 within three days or that has used four fifths of its allowance is pinned above
-the rest under a count of how many are; a server with five clients or more also
-gets a filter field (name, address or state) and an order — by name, usage,
-expiry or state. The bar turns amber at four fifths and red at the limit.
+the rest under a heading that counts them; a server with five clients or more
+also gets a filter field (name, either address, or status) and an order — by
+name, usage, expiry or status. The bar turns amber at four fifths and red at the
+limit.
+
+Enter submits a dialog from any of its single-line fields, and Escape closes the
+top one — including while a field has focus, which is the case a dialog is
+opened for.
 
 The suspension itself is the ordinary one: the peer block leaves the server's
 live `.conf`, the block is kept under `suspended/`, and the interface is synced,

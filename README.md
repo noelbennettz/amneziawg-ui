@@ -23,7 +23,7 @@ trailers, cookies disabled) is on for every server, with nothing to configure by
 hand.
 
 <p align="center">
-  <img src="screenshot.png" alt="AmneziaWG Web UI: monitoring charts for VPN traffic, CPU, RAM and storage, and the create-server form with its IPv4 and IPv6 subnet fields"/>
+  <img src="screenshot.png" alt="AmneziaWG Web UI: the VPN traffic card, the create-server form, and a server card whose client list shows a client near its traffic limit and one expiring tomorrow, under a count of the clients that need attention"/>
 </p>
 
 ## Requirements

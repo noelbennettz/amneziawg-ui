@@ -330,7 +330,10 @@
   },
   "{{.Count}} clients": "{{.Count}} clients",
   "{{.Count}} cores": "{{.Count}} cores",
-  "{{.Count}} need attention": "{{.Count}} need attention",
+  "{{.Count}} need attention": {
+    "one": "{{.Count}} client needs attention",
+    "other": "{{.Count}} clients need attention"
+  },
   "{{.Count}}d": "{{.Count}}d",
   "{{.Count}}h": "{{.Count}}h",
   "{{.Count}}m": "{{.Count}}m",

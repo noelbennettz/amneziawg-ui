@@ -73,11 +73,21 @@ func TestTranslationsApplyPluralsAndTemplates(t *testing.T) {
 		{lang.N("{{.Count}} clients", 3, map[string]any{"Count": 3}), "3 клиента"},
 		{lang.N("{{.Count}} clients", 5, map[string]any{"Count": 5}), "5 клиентов"},
 		{lang.N("{{.Count}} clients", 21, map[string]any{"Count": 21}), "21 клиент"},
+		// The heading over the pinned rows is a plural too: "1 need
+		// attention" is what a key without forms would print.
+		{lang.N("{{.Count}} need attention", 1, map[string]any{"Count": 1}), "1 клиент требует внимания"},
+		{lang.N("{{.Count}} need attention", 3, map[string]any{"Count": 3}), "3 клиента требуют внимания"},
+		{lang.N("{{.Count}} need attention", 5, map[string]any{"Count": 5}), "5 клиентов требуют внимания"},
 	}
 	for _, c := range cases {
 		if c.got != c.want {
 			t.Errorf("got %q, want %q", c.got, c.want)
 		}
+	}
+
+	loadTranslations(t, "en_GB.UTF-8")
+	if got, want := lang.N("{{.Count}} need attention", 1, map[string]any{"Count": 1}), "1 client needs attention"; got != want {
+		t.Errorf("English plural: got %q, want %q", got, want)
 	}
 
 	loadTranslations(t, "zh_TW.UTF-8")

@@ -331,7 +331,11 @@
   },
   "{{.Count}} clients": "{{.Count}} clients",
   "{{.Count}} cores": "{{.Count}} cores",
-  "{{.Count}} need attention": "{{.Count}} à vérifier",
+  "{{.Count}} need attention": {
+    "one": "{{.Count}} client à vérifier",
+    "many": "{{.Count}} de clients à vérifier",
+    "other": "{{.Count}} clients à vérifier"
+  },
   "{{.Count}}d": "{{.Count}}j",
   "{{.Count}}h": "{{.Count}}h",
   "{{.Count}}m": "{{.Count}}min",

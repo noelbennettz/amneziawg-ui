@@ -48,7 +48,7 @@ func main() {
 	application.Settings().SetTheme(ui.NewDarkTheme())
 
 	window := application.NewWindow("AmneziaWG Web UI")
-	frontend := ui.New(application, window)
+	frontend := ui.New(window)
 	window.SetContent(frontend.Build())
 	window.Resize(fyne.NewSize(1280, 900))
 

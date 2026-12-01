@@ -332,7 +332,12 @@
   },
   "{{.Count}} clients": "{{.Count}} clients",
   "{{.Count}} cores": "{{.Count}} cores",
-  "{{.Count}} need attention": "{{.Count}} требуют внимания",
+  "{{.Count}} need attention": {
+    "one": "{{.Count}} клиент требует внимания",
+    "few": "{{.Count}} клиента требуют внимания",
+    "many": "{{.Count}} клиентов требуют внимания",
+    "other": "{{.Count}} клиента требуют внимания"
+  },
   "{{.Count}}d": "{{.Count}}д",
   "{{.Count}}h": "{{.Count}}ч",
   "{{.Count}}m": "{{.Count}}м",

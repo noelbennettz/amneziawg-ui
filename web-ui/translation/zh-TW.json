@@ -329,7 +329,9 @@
   },
   "{{.Count}} clients": "{{.Count}} clients",
   "{{.Count}} cores": "{{.Count}} cores",
-  "{{.Count}} need attention": "{{.Count}} 個需要處理",
+  "{{.Count}} need attention": {
+    "other": "{{.Count}} 個用戶端需要處理"
+  },
   "{{.Count}}d": "{{.Count}}天",
   "{{.Count}}h": "{{.Count}}小時",
   "{{.Count}}m": "{{.Count}}分",

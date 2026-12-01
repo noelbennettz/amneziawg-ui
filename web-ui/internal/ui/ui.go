@@ -54,7 +54,6 @@ func NewDarkTheme() fyne.Theme {
 // UI is the page. It holds the header widgets it updates itself, the two
 // body components, and the state behind them.
 type UI struct {
-	app fyne.App
 	win fyne.Window
 	env *env.Env
 
@@ -98,10 +97,9 @@ type UI struct {
 }
 
 // New wires the page up; Build lays it out and Start begins loading.
-func New(a fyne.App, w fyne.Window) *UI {
+func New(w fyne.Window) *UI {
 	snack := newSnackbar()
 	u := &UI{
-		app:      a,
 		win:      w,
 		state:    newState(),
 		feedback: &feedback{win: w, snack: snack},
