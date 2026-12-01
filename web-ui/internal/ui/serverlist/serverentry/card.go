@@ -53,7 +53,7 @@ func New(e *env.Env, srv api.Server) *Card {
 	// The avatar is the tonal disc M3 puts at the head of a list row.
 	avatar := container.NewStack(
 		widgets.RoundedRect(style.SurfaceHigh, 18),
-		container.NewCenter(widgets.Icon(theme.ComputerIcon(), 20)),
+		container.NewCenter(widgets.Icon(style.ServerIcon(), 20)),
 	)
 
 	c.rx = widgets.SmallText("—", style.Muted)
