@@ -44,7 +44,6 @@ func ShowDownloads(e *env.Env) {
 }
 
 func showDownloads(e *env.Env, servers []api.Server) {
-
 	names := []string{lang.L("All servers")}
 	byName := map[string]api.Server{}
 	for _, srv := range servers {
@@ -84,7 +83,8 @@ func showDownloads(e *env.Env, servers []api.Server) {
 				}
 				browser.SaveBytes(name, "application/zip", data)
 				result.SetText(lang.L("Downloaded {{.Name}} ({{.Size}}).", map[string]any{
-					"Name": name, "Size": api.FormatBytes(float64(len(data)))}))
+					"Name": name, "Size": api.FormatBytes(float64(len(data))),
+				}))
 			})
 		}()
 	})

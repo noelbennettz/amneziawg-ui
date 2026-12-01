@@ -68,7 +68,7 @@ func TestEnablingAWebhookNeedsAnAddress(t *testing.T) {
 func TestTestWebhookUsesTheOverrides(t *testing.T) {
 	m, _ := newTestManager(t)
 	var got api.Event
-	var mu = make(chan struct{}, 1)
+	mu := make(chan struct{}, 1)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {

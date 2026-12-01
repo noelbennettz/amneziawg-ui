@@ -44,7 +44,8 @@ func ShowBackup(e *env.Env) {
 				}
 				browser.SaveBytes("amneziawg-ui.backup", "application/octet-stream", data)
 				backupStatus.SetText(lang.L("Downloaded a {{.Size}} archive. Keep the passphrase: the file cannot be opened without it.", map[string]any{
-					"Size": api.FormatBytes(float64(len(data)))}))
+					"Size": api.FormatBytes(float64(len(data))),
+				}))
 			})
 		}()
 	})
@@ -77,7 +78,8 @@ func ShowBackup(e *env.Env) {
 							return
 						}
 						restoreStatus.SetText(lang.L("Restored {{.Servers}} servers and {{.Clients}} clients.", map[string]any{
-							"Servers": result.Servers, "Clients": result.Clients}))
+							"Servers": result.Servers, "Clients": result.Clients,
+						}))
 						e.Notify.OK(lang.L("Backup restored"))
 						e.Reload()
 					})
@@ -93,7 +95,8 @@ func ShowBackup(e *env.Env) {
 				}
 				pickedName, picked = name, data
 				chosen.SetText(lang.L("{{.Name}} ({{.Size}})", map[string]any{
-					"Name": name, "Size": api.FormatBytes(float64(len(data)))}))
+					"Name": name, "Size": api.FormatBytes(float64(len(data))),
+				}))
 				restore.Enable()
 			})
 		})

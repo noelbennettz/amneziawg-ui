@@ -64,7 +64,8 @@ func showAbout(e *env.Env, build api.BuildInfo, buildErr error, status api.Syste
 			publicIP = status.PublicIP
 		}
 		counts = lang.L("{{.Servers}} servers · {{.Clients}} clients", map[string]any{
-			"Servers": status.TotalServers, "Clients": status.TotalClients})
+			"Servers": status.TotalServers, "Clients": status.TotalClients,
+		})
 	}
 
 	source := widgets.NewButton(lang.L("Source and documentation"), theme.InfoIcon(), func() {

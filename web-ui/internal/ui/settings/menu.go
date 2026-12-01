@@ -17,16 +17,26 @@ import (
 // panel's settings are different kinds of thing.
 func Menu(e *env.Env) *widgets.Button {
 	button := widgets.IconMenuButton("settings.menu", theme.SettingsIcon(), []widgets.MenuItem{
-		{ID: "notifications", Label: lang.L("Notifications"), Icon: theme.MailSendIcon(),
-			Do: func() { ShowWebhook(e) }},
-		{ID: "downloads", Label: lang.L("Downloads"), Icon: theme.DownloadIcon(),
-			Do: func() { ShowDownloads(e) }},
-		{ID: "backup", Label: lang.L("Backup and restore"), Icon: theme.DocumentSaveIcon(),
-			Do: func() { ShowBackup(e) }},
-		{ID: "diagnostics", Label: lang.L("Diagnostics"), Icon: theme.WarningIcon(),
-			Do: func() { ShowDiagnostics(e) }},
-		{ID: "about", Label: lang.L("About"), Icon: theme.InfoIcon(),
-			Do: func() { ShowAbout(e) }},
+		{
+			ID: "notifications", Label: lang.L("Notifications"), Icon: theme.MailSendIcon(),
+			Do: func() { ShowWebhook(e) },
+		},
+		{
+			ID: "downloads", Label: lang.L("Downloads"), Icon: theme.DownloadIcon(),
+			Do: func() { ShowDownloads(e) },
+		},
+		{
+			ID: "backup", Label: lang.L("Backup and restore"), Icon: theme.DocumentSaveIcon(),
+			Do: func() { ShowBackup(e) },
+		},
+		{
+			ID: "diagnostics", Label: lang.L("Diagnostics"), Icon: theme.WarningIcon(),
+			Do: func() { ShowDiagnostics(e) },
+		},
+		{
+			ID: "about", Label: lang.L("About"), Icon: theme.InfoIcon(),
+			Do: func() { ShowAbout(e) },
+		},
 	})
 	// The suite opens the pages by name; the button itself is a target so a
 	// test can check that the bar really carries it.

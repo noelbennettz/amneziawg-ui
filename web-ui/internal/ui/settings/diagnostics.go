@@ -2,10 +2,9 @@ package settings
 
 import (
 	"fmt"
+	"image/color"
 	"strings"
 	"time"
-
-	"image/color"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -61,7 +60,8 @@ func loadDiagnostics(e *env.Env, previous *widgets.Dialog) {
 // showDiagnosticsPage draws one answer.
 func showDiagnosticsPage(e *env.Env, diag api.Diagnostics) {
 	summary := note(lang.L("Checked at {{.When}}.", map[string]any{
-		"When": time.Unix(int64(diag.GeneratedAt), 0).Local().Format("15:04:05")}))
+		"When": time.Unix(int64(diag.GeneratedAt), 0).Local().Format("15:04:05"),
+	}))
 
 	var view *widgets.Dialog
 	runAgain := widgets.NewButton(lang.L("Run again"), theme.ViewRefreshIcon(), func() {
@@ -181,7 +181,8 @@ func serverRows(servers []api.DiagnosticServer) []fyne.CanvasObject {
 		line := fmt.Sprintf("%s · %s · %s · %s", srv.Name, srv.Interface, lang.L(srv.Status),
 			lang.L("last handshake {{.When}}", map[string]any{"When": handshake}))
 		detail := lang.L("{{.Clients}} clients · clients dial {{.Endpoint}} · detected {{.Detected}}", map[string]any{
-			"Clients": srv.Clients, "Endpoint": orDash(srv.Endpoint), "Detected": orDash(srv.Detected)})
+			"Clients": srv.Clients, "Endpoint": orDash(srv.Endpoint), "Detected": orDash(srv.Detected),
+		})
 		rows = append(rows, container.NewPadded(container.NewVBox(
 			widgets.LabelText(line, style.Text), widgets.MutedNote(detail))))
 	}

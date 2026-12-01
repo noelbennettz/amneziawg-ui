@@ -572,7 +572,6 @@ func TestSettingsWebhookIsMasked(t *testing.T) {
 	if status != http.StatusBadRequest {
 		t.Errorf("an unpublished event: %d (%s)", status, body)
 	}
-
 }
 
 // The diagnostics page answers with checks even on a machine with no tunnel.

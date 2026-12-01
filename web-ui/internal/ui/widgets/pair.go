@@ -104,36 +104,6 @@ func (b *PairBox) SetNarrow(narrow bool) {
 	b.Refresh()
 }
 
-// StackLayout puts its children one under the other, each at its own minimum
-// height and the full width of the column: the stacked form of a WeightedRow,
-// and what the dashboard turns into on a narrow page.
-type StackLayout struct {
-	Gap float32
-}
-
-func (s *StackLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
-	y := float32(0)
-	for _, o := range objects {
-		height := o.MinSize().Height
-		o.Move(fyne.NewPos(0, y))
-		o.Resize(fyne.NewSize(size.Width, height))
-		y += height + s.Gap
-	}
-}
-
-func (s *StackLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
-	var size fyne.Size
-	for i, o := range objects {
-		min := o.MinSize()
-		size.Width = max(size.Width, min.Width)
-		if i > 0 {
-			size.Height += s.Gap
-		}
-		size.Height += min.Height
-	}
-	return size
-}
-
 // SplitRow lays three blocks out as one line, or as two on a narrow page: the
 // first and the third share the top line - the third at the right edge, which
 // is where a menu button belongs - and the middle one gets the second line.
