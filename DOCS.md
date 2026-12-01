@@ -912,10 +912,18 @@ the whole total survives a restart because the sample is stored with the
 config.
 
 Two consequences are worth knowing. A client can overshoot its allowance by up
-to a minute of traffic, because the pass is the only thing that looks. And the
-panel draws the client list as it last fetched it: a client the pass suspended
-a moment ago still shows as active until something reloads the list — a page
-refresh, or any action in the panel.
+to a minute of traffic, because the pass is the only thing looking. And the
+page follows the backend on a thirty-second poll, so a client the pass suspended
+a moment ago turns into `suspended` on screen within half a minute, with nothing
+clicked.
+
+A client row shows its allowance as two figures and a bar, and its deadline as
+time left rather than a date: `expires in 3d 4h` is the figure to weigh, while a
+date makes the reader do the subtraction. A client that is off, that expires
+within three days or that has used four fifths of its allowance is pinned above
+the rest under a count of how many are; a server with five clients or more also
+gets a filter field (name, address or state) and an order — by name, usage,
+expiry or state. The bar turns amber at four fifths and red at the limit.
 
 The suspension itself is the ordinary one: the peer block leaves the server's
 live `.conf`, the block is kept under `suspended/`, and the interface is synced,
@@ -1974,9 +1982,11 @@ browser attaches one by itself, which is what keeps
 without the token is `403`.
 
 `/logout` — GET or POST — deletes the cookie and redirects to `/login`. The
-panel's app bar carries a **Log out** action at the right of the status light
-that simply follows `/logout`; there is no confirmation step, because there is
-nothing to lose that is not already on disk.
+panel's app bar ends with a log-out glyph at the right of the status light that
+simply follows `/logout`; there is no confirmation step, because there is nothing
+to lose that is not already on disk. It is a glyph in both layouts: the compact
+bar would drop the label anyway, and one labelled action in the scarcest strip of
+the page was one word too many.
 
 ## Security headers
 

@@ -513,6 +513,26 @@ func showMenu(from fyne.CanvasObject, prefix string, items []MenuItem) {
 	showMenuAt(from, items, canvasFor)
 }
 
+// TextMenuButton is MenuButton with a word instead of a glyph, and with its
+// items asked for when it opens.
+//
+// The items are a function rather than a slice because a menu whose checked
+// row follows the state has to be built after the state changed; a slice
+// captured at construction would keep showing the order that was in force when
+// the page was drawn.
+func TextMenuButton(label string, items func() []MenuItem) *Button {
+	button := NewButton(label, nil, nil)
+	button.Importance = widget.LowImportance
+	button.OnTapped = func() {
+		canvasFor := fyne.CurrentApp().Driver().CanvasForObject(button)
+		if canvasFor == nil {
+			return
+		}
+		showMenuAt(button, items(), canvasFor)
+	}
+	return button
+}
+
 // ── Surfaces ─────────────────────────────────────────────────────────────────
 
 // Card wraps content in the page's standard surface: the M3 filled card, a

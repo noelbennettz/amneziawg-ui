@@ -8,6 +8,7 @@
 package e2e
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"fmt"
@@ -346,6 +347,35 @@ func (a *app) noPageErrors() {
 	if len(a.errors) > 0 {
 		a.t.Errorf("uncaught page errors:\n%s", strings.Join(a.errors, "\n"))
 	}
+}
+
+// apiPost sends a JSON body with the same credentials the browser uses, and
+// returns the status code. A test that only sets state up does not need the
+// body, but it does need to know the call worked.
+func apiPost(t *testing.T, path string, payload any) int {
+	t.Helper()
+	return apiJSON(t, http.MethodPost, path, payload)
+}
+
+// apiPut is apiPost with PUT, for the fields a client is created without.
+func apiPut(t *testing.T, path string, payload any) int {
+	t.Helper()
+	return apiJSON(t, http.MethodPut, path, payload)
+}
+
+func apiJSON(t *testing.T, method, path string, payload any) int {
+	t.Helper()
+	body, err := json.Marshal(payload)
+	must(t, err)
+	req, err := http.NewRequest(method, baseURL+path, bytes.NewReader(body))
+	must(t, err)
+	req.SetBasicAuth(user, password)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	must(t, err)
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return resp.StatusCode
 }
 
 // apiGet returns the body of a GET to the backend, with the same credentials

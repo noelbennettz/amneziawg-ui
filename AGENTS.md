@@ -351,7 +351,23 @@ targets in the `Makefile` needed no change. The e2e suite shows both halves —
 `e2e/main_test.go`), and the raw HTTP helpers in the same file keep
 `req.SetBasicAuth(user, password)`.
 
-The panel's app bar has a **Log out** action at the right-hand end, next to the
-refresh button; on a phone the bar drops both labels and leaves their icons. It
-follows `/logout` in the browser (`browser.Navigate`, which replaces the
-document) rather than calling the API, so the login page is what renders next.
+The panel's app bar ends with a log-out glyph, next to the gear that opens the
+settings pages. Both are icons in either layout - the bar's one labelled action
+went with the refresh button when the installation's own facts moved to
+Diagnostics. It follows `/logout` in the browser (`browser.Navigate`, which
+replaces the document) rather than calling the API, so the login page is what
+renders next.
+
+Anything that reaches the backend says so while it runs. The pattern is the one
+the create form has always used: disable the control that started it, say what
+is happening, and put it back if the call fails. Text buttons swap their label
+(`Creating…`, `starting…`); a start or stop has no room for a label, so the
+server card's state chip says it instead, and a client row does the same from
+its menu (`suspending…`, `deleting…`). Its success path is a reload, which
+rebuilds the row from the new state, so only failures need to restore anything.
+
+Enter submits a form (`widgets.SubmitOnEnter` walks the dialog's entries) and
+Escape closes the top card even while a field has focus. That second one needs
+`browser.OnEscape`: fyne hands a key to the focused widget and only falls back to
+the canvas handler when nothing is focused, which is never the case while a
+dialog is open for typing.

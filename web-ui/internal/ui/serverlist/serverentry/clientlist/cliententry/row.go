@@ -38,6 +38,18 @@ type Row struct {
 	// endpointDot is the separator in front of the endpoint, hidden with it.
 	endpointDot *canvas.Text
 
+	// chips is the slot the state lives in: the badges of what the client is,
+	// replaced by the word for what is being done to it while a request is in
+	// flight (see busy).
+	chips *fyne.Container
+	// meter is the quota bar under the allowance badge, nil for a client
+	// without a limit. Hidden on a phone, where the badge's two figures are
+	// all the room there is.
+	meter     *widgets.Meter
+	meterBox  fyne.CanvasObject
+	menu      *widgets.Button
+	busyState bool
+
 	body     *widgets.PairBox
 	actions  *widgets.SplitRowBox
 	counters *widgets.PairBox
@@ -72,40 +84,11 @@ func New(e *env.Env, server api.Server, client api.Client) *Row {
 
 	meta := widgets.MetaLabel(addresses(client))
 
-	chips := container.NewHBox()
-	if client.Status == "suspended" {
-		// The reason is what the operator acts on: a client that ran out of
-		// traffic is given a new allowance, one that expired a new date, and
-		// one suspended by hand is simply switched back on.
-		switch client.SuspendReason {
-		case "quota":
-			chips.Add(container.NewCenter(widgets.StatusChip(lang.L("out of traffic"), style.Error)))
-		case "expiry":
-			chips.Add(container.NewCenter(widgets.StatusChip(lang.L("expired"), style.Error)))
-		default:
-			chips.Add(container.NewCenter(widgets.StatusChip(lang.L("suspended"), style.Warning)))
-		}
-	} else {
-		chips.Add(container.NewCenter(widgets.StatusChip(lang.L("active"), style.Success)))
-	}
-	if client.ApplyISettings {
-		chips.Add(container.NewCenter(widgets.Badge("I1-5", style.Accent)))
-	}
-	if client.TrafficLimit > 0 {
-		// The allowance as it stands: the same two figures the editor holds,
-		// so what is shown is what the pass compares against.
-		used, limit := api.FormatBytes(float64(client.TrafficUsed)), api.FormatBytes(float64(client.TrafficLimit))
-		colour := style.Muted
-		if client.TrafficUsed >= client.TrafficLimit {
-			colour = style.Error
-		}
-		chips.Add(container.NewCenter(widgets.Badge(
-			lang.L("{{.Used}} of {{.Limit}}", map[string]any{"Used": used, "Limit": limit}), colour)))
-	}
-	if client.SuspendAt != nil {
-		when := time.Unix(int64(*client.SuspendAt), 0).Local().Format(clientdialogs.SuspendLayout)
-		chips.Add(container.NewCenter(widgets.Badge(lang.L("expires {{.When}}", map[string]any{"When": when}), style.Error)))
-	}
+	// The state chips are rebuilt rather than edited in place: the row says
+	// what the client is (active, out of traffic, expiring), and while a
+	// request runs it says that instead (see busy).
+	r.chips = container.NewHBox()
+	r.renderChips()
 
 	// The counters are themselves a pair on a phone: the two rates stay on
 	// the line they open with, and the handshake and endpoint - which are
@@ -141,13 +124,14 @@ func New(e *env.Env, server api.Server, client api.Client) *Row {
 		{ID: "toggle", Label: toggleLabel, Do: func() { r.setSuspended(client.Status != "suspended") }},
 		{ID: "delete", Label: lang.L("Delete…"), Do: r.confirmDelete},
 	})
+	r.menu = menu
 	testhook.Register("client."+client.ID+".menu", menu)
 
 	// The right-hand side folds on a phone: the state chips and the menu keep
 	// the top line, the counters - which say what the peer is doing rather
 	// than what it is - take the next one.
 	r.actions = widgets.NewSplitRow(style.Space2,
-		container.NewCenter(chips),
+		container.NewCenter(r.chips),
 		container.NewCenter(r.counters),
 		container.NewCenter(menu),
 	)
@@ -168,6 +152,96 @@ func New(e *env.Env, server api.Server, client api.Client) *Row {
 // CanvasObject is the row as the list places it.
 func (r *Row) CanvasObject() fyne.CanvasObject { return r.object }
 
+// renderChips rebuilds the state line: what the client is, its allowance - as
+// a bar under two figures, because a quota that has to be read to its end is a
+// quota nobody notices running out - and how long it has left.
+func (r *Row) renderChips() {
+	client := r.client
+	chips := make([]fyne.CanvasObject, 0, 4)
+
+	if client.Status == "suspended" {
+		// The reason is what the operator acts on: a client that ran out of
+		// traffic is given a new allowance, one that expired a new date, and
+		// one suspended by hand is simply switched back on.
+		switch client.SuspendReason {
+		case "quota":
+			chips = append(chips, container.NewCenter(widgets.StatusChip(lang.L("out of traffic"), style.Error)))
+		case "expiry":
+			chips = append(chips, container.NewCenter(widgets.StatusChip(lang.L("expired"), style.Error)))
+		default:
+			chips = append(chips, container.NewCenter(widgets.StatusChip(lang.L("suspended"), style.Warning)))
+		}
+	} else {
+		chips = append(chips, container.NewCenter(widgets.StatusChip(lang.L("active"), style.Success)))
+	}
+	if client.ApplyISettings {
+		chips = append(chips, container.NewCenter(widgets.Badge("I1-5", style.Accent)))
+	}
+	if client.TrafficLimit > 0 {
+		// The allowance as it stands: the same two figures the editor holds,
+		// so what is shown is what the pass compares against, and the bar
+		// that turns amber at four fifths and red at the limit.
+		ratio := float64(client.TrafficUsed) / float64(client.TrafficLimit)
+		colour := style.Muted
+		switch {
+		case ratio >= 1:
+			colour = style.Error
+		case ratio >= 0.8:
+			colour = style.Warning
+		}
+		used, limit := api.FormatBytes(float64(client.TrafficUsed)), api.FormatBytes(float64(client.TrafficLimit))
+		badge := widgets.Badge(
+			lang.L("{{.Used}} of {{.Limit}}", map[string]any{"Used": used, "Limit": limit}), colour)
+		// The bar is a column under the badge rather than a chip of its own:
+		// a VBox gives it the badge's width, so it reads as the same figure
+		// drawn twice - once as text, once as length.
+		r.meter = widgets.NewMeter(0, 3, ratio, colour)
+		r.meterBox = r.meter
+		chips = append(chips, container.NewCenter(container.NewVBox(container.NewCenter(badge), r.meter)))
+	}
+	if client.SuspendAt != nil {
+		// Time left, not the moment it stops: "expires in 3d 4h" is what the
+		// operator has to weigh, and a date in a chip makes them do the
+		// subtraction. Once the moment has passed the pass just has not run
+		// yet, and the chip says so.
+		left := time.Until(time.Unix(int64(*client.SuspendAt), 0))
+		if left <= 0 {
+			chips = append(chips, container.NewCenter(widgets.Badge(lang.L("expired"), style.Error)))
+		} else {
+			colour := style.Muted
+			if left < 72*time.Hour {
+				colour = style.Warning
+			}
+			chips = append(chips, container.NewCenter(widgets.Badge(
+				lang.L("expires in {{.When}}", map[string]any{"When": widgets.Uptime(left.Seconds())}), colour)))
+		}
+	}
+
+	r.chips.Objects = chips
+	r.chips.Refresh()
+}
+
+// busy replaces the state line with what is being done to the client, and takes
+// the menu out of reach until the answer is back: these are awg commands, and
+// a second tap while the first is running only queues a second one.
+func (r *Row) busy(word string) {
+	r.busyState = true
+	r.chips.Objects = []fyne.CanvasObject{container.NewCenter(widgets.StatusChip(word, style.Warning))}
+	r.chips.Refresh()
+	r.menu.Disable()
+}
+
+// done puts the row back the way it was, for a request that failed. One that
+// succeeded is followed by a reload, which builds the row from the new state.
+func (r *Row) done() {
+	if !r.busyState {
+		return
+	}
+	r.busyState = false
+	r.menu.Enable()
+	r.renderChips()
+}
+
 // SetNarrow restacks the row for a compact page and drops the endpoint, which
 // is the only part of it that fits nowhere: the row keeps two lines - the
 // state and the actions, then the rates and the handshake.
@@ -182,6 +256,16 @@ func (r *Row) SetNarrow(narrow bool) {
 	} else {
 		r.endpointDot.Show()
 		r.endpoint.Show()
+	}
+	// The quota bar is the one part of the state line that can go: the badge's
+	// two figures still say the same thing, and on a phone the line it would
+	// take is the difference between one row and two.
+	if r.meterBox != nil {
+		if narrow {
+			r.meterBox.Hide()
+		} else {
+			r.meterBox.Show()
+		}
 	}
 	r.object.Refresh()
 }
@@ -269,6 +353,11 @@ func (r *Row) setSuspended(suspend bool) {
 	}
 
 	dialogs.Confirm(e.Win, lang.L("Change client state"), question, func() {
+		word := lang.L("suspending…")
+		if !suspend {
+			word = lang.L("activating…")
+		}
+		r.busy(word)
 		go func() {
 			var err error
 			if suspend {
@@ -277,6 +366,7 @@ func (r *Row) setSuspended(suspend bool) {
 				err = e.Backend.ActivateClient(r.server.ID, client.ID)
 			}
 			if err != nil {
+				fyne.Do(r.done)
 				e.Notify.Fail(err)
 				return
 			}
@@ -295,8 +385,10 @@ func (r *Row) confirmDelete() {
 
 	name := map[string]any{"Name": client.Name}
 	dialogs.Confirm(e.Win, lang.L("Delete client"), lang.L("Delete \"{{.Name}}\"?", name), func() {
+		r.busy(lang.L("deleting…"))
 		go func() {
 			if err := e.Backend.DeleteClient(r.server.ID, client.ID); err != nil {
+				fyne.Do(r.done)
 				e.Notify.Fail(err)
 				return
 			}
@@ -315,8 +407,10 @@ func (r *Row) resetTraffic() {
 	name := map[string]any{"Name": client.Name}
 	dialogs.Confirm(e.Win, lang.L("Reset traffic"),
 		lang.L("Reset the traffic counter of \"{{.Name}}\"?", name), func() {
+			r.busy(lang.L("resetting…"))
 			go func() {
 				if err := e.Backend.ResetTraffic(r.server.ID, client.ID); err != nil {
+					fyne.Do(r.done)
 					e.Notify.Fail(err)
 					return
 				}

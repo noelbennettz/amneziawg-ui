@@ -41,6 +41,7 @@ import (
 	"amneziawg-web-ui/web-ui/internal/ui/serverlist"
 	"amneziawg-web-ui/web-ui/internal/ui/settings"
 	"amneziawg-web-ui/web-ui/internal/ui/style"
+	"amneziawg-web-ui/web-ui/internal/ui/testhook"
 	"amneziawg-web-ui/web-ui/internal/ui/widgets"
 )
 
@@ -224,8 +225,12 @@ func (u *UI) header() fyne.CanvasObject {
 	// The last thing in the bar is the way out of it; before it, the way into
 	// everything that is about the installation rather than a tunnel. Both are
 	// quiet - neither is what the page is for.
-	u.logout = widgets.NewButton(lang.L("Log out"), theme.LogoutIcon(), u.signOut)
-	u.logout.Importance = widget.LowImportance
+	//
+	// The way out is a glyph in both layouts. M3's compact bar drops action
+	// labels to icons anyway, and the wide bar had only one labelled action to
+	// justify a whole extra word in the scarcest strip of the page.
+	u.logout = widgets.IconButton(theme.LogoutIcon(), u.signOut)
+	testhook.Register("app.logout", u.logout)
 
 	// The facts share one line while they fit and fold onto two when they do
 	// not: the status light, the settings and the log-out actions keep the
@@ -527,15 +532,10 @@ func (u *UI) reflow(width float32) {
 	bar.narrow = u.narrow
 	u.facts.Layout.(*factsLayout).narrow = u.narrow
 
-	// M3's compact top app bar drops the labels of its actions down to
-	// icons: on a phone the facts of the bar have to share 390 points
-	// between them. The title keeps its title-large size, which M3 sets at
-	// 22 in both layouts, so only the exit changes here - the settings menu
-	// is a glyph in both layouts already.
-	u.logout.SetText(lang.L("Log out"))
-	if u.narrow {
-		u.logout.SetText("")
-	}
+	// M3's compact top app bar drops the labels of its actions down to icons.
+	// Every action in this bar is a glyph now, in both layouts, so the bar has
+	// nothing left to unlabel; the summary chip is the only thing that folds,
+	// and factsLayout does that.
 
 	u.bar.Refresh()
 	u.charts.SetNarrow(u.narrow)

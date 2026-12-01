@@ -14,6 +14,7 @@ import (
 	"amneziawg-web-ui/web-ui/internal/ui/browser"
 	"amneziawg-web-ui/web-ui/internal/ui/newserver"
 	"amneziawg-web-ui/web-ui/internal/ui/style"
+	"amneziawg-web-ui/web-ui/internal/ui/widgets"
 )
 
 const (
@@ -192,6 +193,11 @@ func (s *state) defaultISettings() api.ISettings {
 // Start begins loading once the toolkit is running, so the first fyne.Do
 // calls always find a live event loop.
 func (u *UI) Start() {
+	// Escape closes the top card even while a field has focus, which is when a
+	// dialog is actually open: fyne gives the key to the focused widget and
+	// never reaches the canvas handler in that case.
+	browser.OnEscape(widgets.DismissTopDialog)
+
 	// The first layout runs before the window knows its size on a phone, and
 	// a page that came up wide and switched a frame later would flash a
 	// clipped card list on every reload. One reflow up front puts it in the

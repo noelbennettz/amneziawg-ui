@@ -54,3 +54,7 @@ func SaveBytes(string, string, []byte) {
 func PickFile(string, func(string, []byte, bool)) {
 	panic(unsupportedPlatform)
 }
+
+func OnEscape(func()) {
+	panic(unsupportedPlatform)
+}

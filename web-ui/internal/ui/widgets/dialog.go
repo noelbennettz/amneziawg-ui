@@ -129,9 +129,50 @@ func (d *Dialog) Hide() {
 	}
 }
 
-// openDialogs is the stack of visible cards, newest last, and dialogCanvas is
-// the canvas whose key handler closes them. Dialogs are only opened and closed
-// from the UI goroutine, so neither needs a lock.
+// DismissTopDialog closes the topmost visible card, which is what Escape does
+// and what the browser's own key listener calls: while a field has focus fyne
+// hands the key to that field and never to the canvas, so the canvas handler
+// installed by Show() cannot see it. See the escape listener in the browser
+// package.
+func DismissTopDialog() {
+	closeTopDialog(&fyne.KeyEvent{Name: fyne.KeyEscape})
+}
+
+// SubmitOnEnter makes Enter, pressed in any single-line field of content, call
+// submit. A form that only accepts the mouse is a form somebody has to reach
+// for; Enter is what the same person's hands already do.
+//
+// Multi-line fields are left alone - Enter is a newline there - and so is every
+// widget this cannot see inside of. content is walked through the containers
+// this page builds forms from, which is where entries live.
+func SubmitOnEnter(content fyne.CanvasObject, submit func()) {
+	var walk func(fyne.CanvasObject)
+	walk = func(o fyne.CanvasObject) {
+		switch v := o.(type) {
+		case *widget.Entry:
+			if v.MultiLine {
+				return
+			}
+			previous := v.OnSubmitted
+			v.OnSubmitted = func(text string) {
+				if previous != nil {
+					previous(text)
+				}
+				submit()
+			}
+		case *fyne.Container:
+			for _, child := range v.Objects {
+				walk(child)
+			}
+		case *PairBox:
+			walk(v.box)
+		case *SplitRowBox:
+			walk(v.box)
+		}
+	}
+	walk(content)
+}
+
 var (
 	openDialogs  []*Dialog
 	dialogCanvas fyne.Canvas

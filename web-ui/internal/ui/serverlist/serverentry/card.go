@@ -35,6 +35,11 @@ type Card struct {
 	tx     *canvas.Text
 	uptime *canvas.Text
 
+	// status is the state chip's slot: what the server is, or what is being
+	// done to it while a start or a stop is in flight.
+	status *fyne.Container
+	toggle *widgets.Button
+
 	head    *widgets.PairBox
 	actions *widgets.SplitRowBox
 	clients *clientlist.List
@@ -67,13 +72,19 @@ func New(e *env.Env, srv api.Server) *Card {
 
 	// The badge is set in the case the translation gives it: upper case would
 	// shout in some languages and not in others.
-	status := widgets.StatusChip(lang.L(srv.Status), statusColor(srv.Status))
+	//
+	// It sits in a slot of its own because it is also where the card says what
+	// it is doing: starting and stopping a server is an awg run that takes a
+	// moment, and the state line is the place that answers "what is this
+	// server doing" (see setStatus).
+	c.status = container.NewStack(widgets.StatusChip(lang.L(srv.Status), statusColor(srv.Status)))
 
 	startStop := widgets.IconButton(theme.MediaPlayIcon(), func() { c.setRunning(true) })
 	if srv.Status == "running" {
 		startStop.SetIcon(theme.MediaStopIcon())
 		startStop.OnTapped = func() { c.setRunning(false) }
 	}
+	c.toggle = startStop
 
 	menu := widgets.MenuButton("server."+srv.ID+".menu", []widgets.MenuItem{
 		{ID: "config", Label: lang.L("Show config"), Do: func() { serverdialogs.ShowConfig(e, srv.ID) }},
@@ -88,7 +99,7 @@ func New(e *env.Env, srv api.Server) *Card {
 	// group drops under the name (widgets.Pair), and inside it the traffic
 	// counters take a line of their own under the state (widgets.SplitRow).
 	c.actions = widgets.NewSplitRow(style.Space3,
-		container.NewCenter(status),
+		container.NewCenter(c.status),
 		container.NewCenter(throughput),
 		container.NewHBox(container.NewCenter(startStop), container.NewCenter(menu)),
 	)
@@ -215,8 +226,26 @@ func statusColor(status string) color.NRGBA {
 
 // ── Actions ──────────────────────────────────────────────────────────────────
 
+// setStatus replaces the state chip: the card says what the server is, and
+// while a request runs it says what is being done to it.
+func (c *Card) setStatus(text string, colour color.NRGBA) {
+	c.status.Objects = []fyne.CanvasObject{widgets.StatusChip(text, colour)}
+	c.status.Refresh()
+}
+
 func (c *Card) setRunning(start bool) {
 	e, srv := c.env, c.server
+
+	// Bring a server up or take it down is several awg commands: the button
+	// goes out of reach and the state line says what is happening, so a second
+	// tap cannot queue a second run and the page is not lying about standing
+	// still.
+	word := lang.L("stopping…")
+	if start {
+		word = lang.L("starting…")
+	}
+	c.toggle.Disable()
+	c.setStatus(word, style.Warning)
 
 	go func() {
 		var err error
@@ -226,6 +255,10 @@ func (c *Card) setRunning(start bool) {
 			err = e.Backend.StopServer(srv.ID)
 		}
 		if err != nil {
+			fyne.Do(func() {
+				c.toggle.Enable()
+				c.setStatus(lang.L(srv.Status), statusColor(srv.Status))
+			})
 			e.Notify.Fail(err)
 			return
 		}

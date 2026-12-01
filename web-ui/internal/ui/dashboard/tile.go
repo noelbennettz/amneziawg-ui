@@ -6,6 +6,8 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/lang"
+	"fyne.io/fyne/v2/layout"
 
 	"amneziawg-web-ui/web-ui/internal/ui/style"
 	"amneziawg-web-ui/web-ui/internal/ui/widgets"
@@ -27,6 +29,7 @@ type hero struct {
 	in     *canvas.Text
 	out    *canvas.Text
 	total  *canvas.Text
+	peak   *canvas.Text
 	chart  *sparkline
 	inIdx  int
 	outIdx int
@@ -42,6 +45,7 @@ func newHero(capacity int) *hero {
 		in:    caption("", subtle, style.SizeLabel),
 		out:   caption("", subtle, style.SizeLabel),
 		total: caption("", subtle, style.SizeLabel),
+		peak:  caption("", subtle, style.SizeCaption),
 	}
 	h.chart = newSparkline(style.PrimaryContainer, capacity, 0, 92)
 	h.inIdx = h.chart.AddSeries(style.OnPrimaryContainer)
@@ -59,8 +63,16 @@ func newHero(capacity int) *hero {
 	// The figures ride at the top and the chart takes the rest of the card, so
 	// the accent card is filled whatever height the row of gauges next to it
 	// ends up having.
+	//
+	// The peak sits in the chart's corner: the lines autoscale to whatever is
+	// in the window, so without it the shape says "busier than before" and
+	// nothing about how busy that is.
+	peakLayer := container.NewStack(
+		h.chart,
+		container.NewBorder(container.NewPadded(container.NewHBox(layout.NewSpacer(), h.peak)), nil, nil, nil, nil),
+	)
 	h.object = widgets.HeroCard(container.NewBorder(
-		container.NewVBox(h.title, valueRow, stats), nil, nil, nil, h.chart,
+		container.NewVBox(h.title, valueRow, stats), nil, nil, nil, peakLayer,
 	))
 	return h
 }
@@ -81,8 +93,24 @@ func (h *hero) set(inRate, outRate float64, haveRates bool, inTotal, outTotal st
 		h.out.Text = "out —"
 	}
 	h.total.Text = "total " + inTotal + " / " + outTotal
+	h.peak.Text = h.peakText()
 
-	for _, t := range []*canvas.Text{h.value, h.in, h.out, h.total} {
+	for _, t := range []*canvas.Text{h.value, h.in, h.out, h.total, h.peak} {
 		t.Refresh()
 	}
+}
+
+// peakText is the largest rate drawn in the window, so the chart's autoscaled
+// shape has a number next to it. Empty until something has been drawn.
+func (h *hero) peakText() string {
+	peak := 0.0
+	for _, s := range h.chart.series {
+		for _, v := range s.values {
+			peak = max(peak, v)
+		}
+	}
+	if peak <= 0 {
+		return ""
+	}
+	return lang.L("peak {{.Rate}}", map[string]any{"Rate": formatRate(peak)})
 }

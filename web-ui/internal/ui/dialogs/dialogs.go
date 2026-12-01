@@ -47,13 +47,18 @@ func ShowForm(win fyne.Window, title, confirm, dismiss string, content fyne.Canv
 	cancel := widgets.NewButton(dismiss, nil, view.Hide)
 	cancel.Importance = widget.LowImportance
 
-	ok := widgets.NewButton(confirm, nil, func() {
+	submit := func() {
 		if !onConfirm() {
 			return
 		}
 		view.Hide()
-	})
+	}
+	ok := widgets.NewButton(confirm, nil, submit)
 	ok.Importance = widget.HighImportance
+
+	// Enter in any single-line field is the same tap as OK: the form is the
+	// only thing on screen, and its fields are why the keyboard is up.
+	widgets.SubmitOnEnter(content, submit)
 
 	testhook.Register("dialog.cancel", cancel)
 	testhook.Register("dialog.confirm", ok)
