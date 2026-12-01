@@ -74,16 +74,37 @@ func New(e *env.Env, server api.Server, client api.Client) *Row {
 
 	chips := container.NewHBox()
 	if client.Status == "suspended" {
-		chips.Add(container.NewCenter(widgets.StatusChip(lang.L("suspended"), style.Warning)))
+		// The reason is what the operator acts on: a client that ran out of
+		// traffic is given a new allowance, one that expired a new date, and
+		// one suspended by hand is simply switched back on.
+		switch client.SuspendReason {
+		case "quota":
+			chips.Add(container.NewCenter(widgets.StatusChip(lang.L("out of traffic"), style.Error)))
+		case "expiry":
+			chips.Add(container.NewCenter(widgets.StatusChip(lang.L("expired"), style.Error)))
+		default:
+			chips.Add(container.NewCenter(widgets.StatusChip(lang.L("suspended"), style.Warning)))
+		}
 	} else {
 		chips.Add(container.NewCenter(widgets.StatusChip(lang.L("active"), style.Success)))
 	}
 	if client.ApplyISettings {
 		chips.Add(container.NewCenter(widgets.Badge("I1-5", style.Accent)))
 	}
+	if client.TrafficLimit > 0 {
+		// The allowance as it stands: the same two figures the editor holds,
+		// so what is shown is what the pass compares against.
+		used, limit := api.FormatBytes(float64(client.TrafficUsed)), api.FormatBytes(float64(client.TrafficLimit))
+		colour := style.Muted
+		if client.TrafficUsed >= client.TrafficLimit {
+			colour = style.Error
+		}
+		chips.Add(container.NewCenter(widgets.Badge(
+			lang.L("{{.Used}} of {{.Limit}}", map[string]any{"Used": used, "Limit": limit}), colour)))
+	}
 	if client.SuspendAt != nil {
 		when := time.Unix(int64(*client.SuspendAt), 0).Local().Format(clientdialogs.SuspendLayout)
-		chips.Add(container.NewCenter(widgets.Badge(lang.L("auto-suspend {{.When}}", map[string]any{"When": when}), style.Error)))
+		chips.Add(container.NewCenter(widgets.Badge(lang.L("expires {{.When}}", map[string]any{"When": when}), style.Error)))
 	}
 
 	// The counters are themselves a pair on a phone: the two rates stay on
@@ -116,6 +137,7 @@ func New(e *env.Env, server api.Server, client api.Client) *Row {
 		{ID: "qr", Label: lang.L("QR / config"), Do: func() { clientdialogs.ShowConfig(e, server, client) }},
 		{ID: "download", Label: lang.L("Download .conf"), Do: func() { browser.OpenURL(e.Backend.ClientConfigURL(server.ID, client.ID)) }},
 		{ID: "edit", Label: lang.L("Edit"), Do: func() { clientdialogs.ShowEditor(e, server, &client) }},
+		{ID: "resetTraffic", Label: lang.L("Reset traffic"), Do: r.resetTraffic},
 		{ID: "toggle", Label: toggleLabel, Do: func() { r.setSuspended(client.Status != "suspended") }},
 		{ID: "delete", Label: lang.L("Delete…"), Do: r.confirmDelete},
 	})
@@ -282,4 +304,24 @@ func (r *Row) confirmDelete() {
 			e.Reload()
 		}()
 	})
+}
+
+// resetTraffic zeroes the counter behind a client's quota. The limit stays, so
+// a client that was suspended for using it up is switched back on separately:
+// the two decisions are the operator's, not one.
+func (r *Row) resetTraffic() {
+	e, client := r.env, r.client
+
+	name := map[string]any{"Name": client.Name}
+	dialogs.Confirm(e.Win, lang.L("Reset traffic"),
+		lang.L("Reset the traffic counter of \"{{.Name}}\"?", name), func() {
+			go func() {
+				if err := e.Backend.ResetTraffic(r.server.ID, client.ID); err != nil {
+					e.Notify.Fail(err)
+					return
+				}
+				e.Notify.OK(lang.L("Traffic counter of \"{{.Name}}\" reset", name))
+				e.Reload()
+			}()
+		})
 }

@@ -116,7 +116,7 @@ their stored parameters have no flags, and the absence of a flag means "off".
 *   **Six UI languages**: English, Spanish, French, Russian, Simplified Chinese and Traditional Chinese, picked from the browser's language list
 *   **Web management**: a clear interface for managing VPN servers and clients
 *   **AmneziaWG 3.1 by default**: header protection, random trailers, disabled cookies, junk packets, message padding and header obfuscation are always fully configured — see above
-*   **Client management**: generate and download client configs, suspend and reactivate a client on a running server, suspend on a schedule
+*   **Client management**: generate and download client configs, suspend and reactivate a client on a running server, and give a client an expiry or a traffic allowance — either one suspends it on its own, see [Expiry and traffic allowance](#expiry-and-traffic-allowance)
 *   **Monitoring**: server status, traffic and connections refresh automatically by polling the REST API
 *   **Auto-start**: servers come up automatically when the container restarts
 *   **iptables automation**: firewall rules without manual work
@@ -821,7 +821,9 @@ Content-Type: application/json
   "name": "Alice's Phone",
   "apply_i_settings": false,
   "i_settings": {},
-  "allowed_ips": "0.0.0.0/0, ::/0"
+  "allowed_ips": "0.0.0.0/0, ::/0",
+  "suspend_at": "2026-12-31T00:00:00Z",
+  "traffic_limit": 53687091200
 }
 ```
 
@@ -831,6 +833,12 @@ address, a stray comma) answers `400`, instead of being written into a client
 config that then refuses to start on the user's machine. An empty value means
 the full-tunnel default. The keys of `i_settings` are `i1`–`i5`; anything else
 is refused rather than stored and silently dropped.
+
+`suspend_at` (RFC 3339) and `traffic_limit` (bytes) are the expiry and the
+allowance described in [Expiry and traffic allowance](#expiry-and-traffic-allowance).
+Both are optional: an omitted or empty `suspend_at` and a `traffic_limit` of 0
+mean a client with neither a deadline nor a limit, which is what a client had
+before the two fields existed.
 
 #### List a server's clients
 
@@ -857,12 +865,55 @@ is refused rather than stored and silently dropped.
 `POST /api/servers/{server_id}/clients/{client_id}/suspend`
 `POST /api/servers/{server_id}/clients/{client_id}/activate`
 
-#### Set a client's auto-suspend time
+#### Set a client's expiry
 
 `PUT /api/servers/{server_id}/clients/{client_id}/suspend-time`
 
 The body is `{"suspend_at": "<ISO 8601>"}` or `{"suspend_at": null}` to clear
-the timer.
+it. The time is the client's expiry: once it passes, the pass described in
+[Expiry and traffic allowance](#expiry-and-traffic-allowance) suspends the
+client and clears the field, so a client switched back on by hand afterwards
+stays on.
+
+#### Reset a client's traffic counter
+
+`POST /api/servers/{server_id}/clients/{client_id}/reset-traffic`
+
+Zeroes `traffic_used` and leaves `traffic_limit` alone: it is how an operator
+starts a fresh allowance. Activating a client that was suspended for using up
+its traffic does the same thing, because otherwise the next pass would put it
+straight back down.
+
+#### Expiry and traffic allowance
+
+Each client carries two independent limits. `suspend_at` is an expiry, and
+`traffic_limit` is an allowance in bytes (`traffic_used` counts what has been
+used; 0 means no limit). One pass enforces both, once a minute: it reads the
+peer counters of every server that has a limited client, adds what each client
+used since the previous reading, and suspends every active client whose expiry
+has passed or whose traffic is used up. `suspend_reason` records which of the
+three suspended it — `expiry`, `quota`, or `manual` for a suspension somebody
+asked for — and the client row shows that rather than a plain "suspended".
+
+The counters behind `traffic_used` are the ones `awg show … dump` reports. They
+are cumulative since the interface, or the peer, came up, and fall back to zero
+whenever either is re-created, so the panel stores its own total:
+`traffic_rx_base`, `traffic_tx_base` and `traffic_base_at` are the reading the
+next pass differences against. A counter that went backwards becomes the new
+baseline instead of negative traffic, a limit that is set later starts counting
+from the next reading rather than charging for traffic that predates it, and
+the whole total survives a restart because the sample is stored with the
+config.
+
+Two consequences are worth knowing. A client can overshoot its allowance by up
+to a minute of traffic, because the pass is the only thing that looks. And the
+panel draws the client list as it last fetched it: a client the pass suspended
+a moment ago still shows as active until something reloads the list — a page
+refresh, or any action in the panel.
+
+The suspension itself is the ordinary one: the peer block leaves the server's
+live `.conf`, the block is kept under `suspended/`, and the interface is synced,
+so an expired client cannot reconnect until it is activated.
 
 #### Change everything about a client in one request
 
@@ -873,16 +924,21 @@ Content-Type: application/json
   "allowed_ips": "10.0.0.0/8, ::/0",
   "apply_i_settings": true,
   "i_settings": { "i2": "<b 0xd100000001><rc 8><t><r 50>" },
-  "suspend_at": "2026-12-01T22:00:00Z"
+  "suspend_at": "2026-12-01T22:00:00Z",
+  "traffic_limit": 53687091200,
+  "traffic_used": 0
 }
 ```
 
 The dialog uses this one: the three narrower updates above are each their own
 write, so a value the second refuses leaves the first applied while the UI
 reports a failure. Here every field is optional and an omitted one is left
-alone, `"suspend_at": ""` clears the schedule, and a value that fails
-validation (`allowed_ips`, an I-packet, a timestamp) applies none of the
-request.
+alone, `"suspend_at": ""` clears the expiry, `traffic_limit` 0 removes the
+allowance, and a value that fails validation (`allowed_ips`, an I-packet, a
+timestamp) applies none of the request. `traffic_used` sets the counter behind
+the allowance — 0 restarts it — and drops the sample it is differenced against,
+so the first pass after a reset baselines instead of counting the client's
+earlier traffic.
 
 #### Download a client config as `text/plain` (a .conf file)
 

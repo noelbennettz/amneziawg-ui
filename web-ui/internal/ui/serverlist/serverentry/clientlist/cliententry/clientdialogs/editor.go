@@ -23,7 +23,7 @@ import (
 	"amneziawg-web-ui/web-ui/internal/ui/widgets"
 )
 
-// SuspendLayout is how the auto-suspend time is typed and shown: local time,
+// SuspendLayout is how the expiry is typed and shown: local time,
 // to the minute.
 const SuspendLayout = "2006-01-02 15:04"
 
@@ -35,6 +35,8 @@ func ShowEditor(e *env.Env, server api.Server, client *api.Client) {
 	testhook.Register("dialog.client.name", name)
 	allowedIPs := widgets.EntryWithText("0.0.0.0/0, ::/0")
 	suspendAt := widgets.EntryWithPlaceholder(SuspendLayout)
+	trafficLimit := widgets.EntryWithPlaceholder("0")
+	testhook.Register("dialog.client.trafficLimit", trafficLimit)
 
 	var iBox fyne.CanvasObject
 	applyI := widgets.NewSwitch(false, func(on bool) {
@@ -75,6 +77,11 @@ func ShowEditor(e *env.Env, server api.Server, client *api.Client) {
 		if client.SuspendAt != nil {
 			suspendAt.SetText(time.Unix(int64(*client.SuspendAt), 0).Local().Format(SuspendLayout))
 		}
+		if client.TrafficLimit > 0 {
+			// Formatted the way the row shows it, so the figure the operator
+			// reads is the one they can type back.
+			trafficLimit.SetText(api.FormatBytes(float64(client.TrafficLimit)))
+		}
 	} else {
 		name.SetPlaceHolder(lang.L("New Client"))
 	}
@@ -101,14 +108,20 @@ func ShowEditor(e *env.Env, server api.Server, client *api.Client) {
 		widgets.Field(lang.L("Client name"), name, ""),
 		widgets.Field(lang.L("Allowed IPs"), allowedIPs,
 			lang.L("comma-separated ranges routed through the VPN; default 0.0.0.0/0, ::/0")),
+		widgets.Field(lang.L("Traffic limit"), trafficLimit,
+			lang.L("counted from the moment the limit is set; empty or 0 means no limit")),
 	}
 
+	// The expiry is offered on both forms: a client handed out for a week is
+	// the usual case, and adding one and then reopening the editor to give it
+	// a deadline is two steps where one will do.
+	pick := widgets.NewButton("", theme.CalendarIcon(), func() { pickSuspendTime(e, suspendAt) })
+	clear := widgets.NewButton("", theme.CancelIcon(), func() { suspendAt.SetText("") })
+	fields = append(fields, widgets.Field(lang.L("Expires at"),
+		container.NewBorder(nil, nil, nil, container.NewHBox(pick, clear), suspendAt),
+		lang.L("local time, format {{.Layout}}; the client is suspended when this passes, empty means it never expires", map[string]any{"Layout": SuspendLayout})))
+
 	if editing {
-		pick := widgets.NewButton("", theme.CalendarIcon(), func() { pickSuspendTime(e, suspendAt) })
-		clear := widgets.NewButton("", theme.CancelIcon(), func() { suspendAt.SetText("") })
-		fields = append(fields, widgets.Field(lang.L("Auto-suspend at"),
-			container.NewBorder(nil, nil, nil, container.NewHBox(pick, clear), suspendAt),
-			lang.L("local time, format {{.Layout}}; empty disables auto-suspension", map[string]any{"Layout": SuspendLayout})))
 		created := time.Unix(int64(client.CreatedAt), 0).Local().Format("2006-01-02 15:04:05")
 		fields = append(fields, widgets.Field(lang.L("Created"), widget.NewLabel(created), ""))
 	}
@@ -127,11 +140,11 @@ func ShowEditor(e *env.Env, server api.Server, client *api.Client) {
 		confirm = lang.L("Save")
 	}
 
-	// The add form has two rows and the edit form four plus the auto-suspend
-	// field, so the dialog only asks for the height it needs.
-	height := float32(430)
+	// The add form has three rows plus the expiry, the edit form one more plus
+	// the I-settings, so the dialog only asks for the height it needs.
+	height := float32(560)
 	if editing {
-		height = 640
+		height = 680
 	}
 	// The fields are clamped to a narrow minimum so a phone can show them; the
 	// form itself reads better wider, and the dialog clamps this to the window.
@@ -168,11 +181,18 @@ func ShowEditor(e *env.Env, server api.Server, client *api.Client) {
 			return false
 		}
 
+		limit, problem := api.ParseByteSize(trafficLimit.Text)
+		if problem != "" {
+			e.Notify.Fail(errors.New(lang.L("Traffic limit: {{.Problem}}", map[string]any{"Problem": lang.L(problem)})))
+			return false
+		}
+		expires := strings.TrimSpace(suspendAt.Text)
+
 		if editing {
-			save(e, server.ID, *client, routes, applyI.Checked(), settings, strings.TrimSpace(suspendAt.Text))
+			save(e, server.ID, *client, routes, applyI.Checked(), settings, expires, limit)
 			return true
 		}
-		add(e, server, strings.TrimSpace(name.Text), routes, applyI.Checked(), settings)
+		add(e, server, strings.TrimSpace(name.Text), routes, applyI.Checked(), settings, expires, limit)
 		return true
 	})
 }
@@ -213,7 +233,7 @@ func pickSuspendTime(e *env.Env, suspendAt *widget.Entry) {
 	calendar := datepicker.NewDatePicker(when, time.Monday, func(chosen time.Time, _ bool) { date = chosen })
 
 	content := container.NewBorder(nil, timeRow, nil, nil, calendar)
-	dialogs.ShowForm(e.Win, lang.L("Auto-suspend at"), lang.L("OK"), lang.L("Cancel"), content, dialogs.Size(e.Win, 460, 520), func() bool {
+	dialogs.ShowForm(e.Win, lang.L("Expires at"), lang.L("OK"), lang.L("Cancel"), content, dialogs.Size(e.Win, 460, 520), func() bool {
 		h, errH := strconv.Atoi(strings.TrimSpace(hour.Text))
 		m, errM := strconv.Atoi(strings.TrimSpace(minute.Text))
 		if errH != nil || errM != nil || h < 0 || h > 23 || m < 0 || m > 59 {
@@ -236,19 +256,29 @@ func twoDigits(n int) []string {
 	return out
 }
 
-func add(e *env.Env, server api.Server, name, allowedIPs string, applyI bool, settings api.ISettings) {
+func add(e *env.Env, server api.Server, name, allowedIPs string, applyI bool, settings api.ISettings, expires string, limit uint64) {
 	if name == "" {
 		name = lang.L("New Client")
 	}
+	when, err := expiryRequest(expires)
+	if err != nil {
+		e.Notify.Fail(err)
+		return
+	}
+
+	req := api.AddClientRequest{
+		Name:           name,
+		ApplyISettings: applyI,
+		ISettings:      settings,
+		AllowedIPs:     allowedIPs,
+		TrafficLimit:   limit,
+	}
+	if when != "" {
+		req.SuspendAt = &when
+	}
 
 	go func() {
-		err := e.Backend.AddClient(server.ID, api.AddClientRequest{
-			Name:           name,
-			ApplyISettings: applyI,
-			ISettings:      settings,
-			AllowedIPs:     allowedIPs,
-		})
-		if err != nil {
+		if err := e.Backend.AddClient(server.ID, req); err != nil {
 			e.Notify.Fail(err)
 			return
 		}
@@ -257,20 +287,29 @@ func add(e *env.Env, server api.Server, name, allowedIPs string, applyI bool, se
 	}()
 }
 
+// expiryRequest reads the expiry entry: "" is a client that never expires,
+// and anything else has to be the dialog's own layout.
+func expiryRequest(expires string) (string, error) {
+	if expires == "" {
+		return "", nil
+	}
+	parsed, err := time.ParseInLocation(SuspendLayout, expires, time.Local)
+	if err != nil {
+		return "", errors.New(lang.L("expiry must look like {{.Layout}}", map[string]any{"Layout": SuspendLayout}))
+	}
+	return parsed.Format(time.RFC3339), nil
+}
+
 // save sends the whole editable state of a client in one request.
 //
 // It used to call the three narrower endpoints one after the other: the first
 // was already applied when the second was refused, and the dialog still said
 // the update had failed. The combined PUT either applies or it does not.
-func save(e *env.Env, serverID string, client api.Client, allowedIPs string, applyI bool, settings api.ISettings, suspendAt string) {
-	when := ""
-	if suspendAt != "" {
-		parsed, err := time.ParseInLocation(SuspendLayout, suspendAt, time.Local)
-		if err != nil {
-			e.Notify.Fail(errors.New(lang.L("auto-suspend time must look like {{.Layout}}", map[string]any{"Layout": SuspendLayout})))
-			return
-		}
-		when = parsed.Format(time.RFC3339)
+func save(e *env.Env, serverID string, client api.Client, allowedIPs string, applyI bool, settings api.ISettings, expires string, limit uint64) {
+	when, err := expiryRequest(expires)
+	if err != nil {
+		e.Notify.Fail(err)
+		return
 	}
 	if settings == nil {
 		settings = api.ISettings{}
@@ -280,9 +319,10 @@ func save(e *env.Env, serverID string, client api.Client, allowedIPs string, app
 		AllowedIPs:     &allowedIPs,
 		ApplyISettings: &applyI,
 		ISettings:      settings,
-		// A non-nil pointer with an empty value clears the schedule; the
-		// dialog always sends the field, so what it shows is what is stored.
-		SuspendAt: &when,
+		// A non-nil pointer with an empty value clears the expiry; the dialog
+		// always sends the field, so what it shows is what is stored.
+		SuspendAt:    &when,
+		TrafficLimit: &limit,
 	}
 
 	go func() {

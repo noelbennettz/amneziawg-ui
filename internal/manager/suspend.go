@@ -41,6 +41,7 @@ func (m *Manager) suspendClientLocked(serverID, clientID string) (ifaceName stri
 		return "", err
 	}
 	client.Status = "suspended"
+	client.SuspendReason = "manual"
 
 	return srv.Interface, nil
 }
@@ -81,10 +82,21 @@ func (m *Manager) activateClientLocked(serverID, clientID string) (ifaceName str
 	}
 	client.Status = "active"
 
+	// Activating a client that ran out of traffic hands out a fresh allowance:
+	// without that the next pass would put it straight back, and the operator
+	// would have no way to allow more than the limit already set. An expired
+	// client needs nothing here - firing the expiry cleared it, which is what
+	// makes this one activation stick.
+	if client.SuspendReason == "quota" {
+		client.TrafficUsed = 0
+		client.TrafficBaseAt = 0
+	}
+	client.SuspendReason = ""
+
 	return srv.Interface, nil
 }
 
-// UpdateClientSuspendTime sets or clears the scheduled auto-suspend time.
+// UpdateClientSuspendTime sets or clears the client's expiry.
 func (m *Manager) UpdateClientSuspendTime(serverID, clientID string, suspendAt *float64) (*api.Client, string, error) {
 	clientCopy, err := m.updateClientLocked(serverID, clientID, func(client *api.Client) {
 		client.SuspendAt = suspendAt
@@ -94,17 +106,18 @@ func (m *Manager) UpdateClientSuspendTime(serverID, clientID string, suspendAt *
 	}
 
 	m.saveOrLog("client suspend time")
-	return clientCopy, "suspension time updated", nil
+	return clientCopy, "expiry updated", nil
 }
 
-// pendingSuspension identifies a client that has reached its scheduled
-// auto-suspend time.
+// pendingSuspension identifies a client that has reached its expiry or its
+// traffic limit, and which of the two it was - the row says why it went down.
 type pendingSuspension struct {
 	serverID, clientID string
+	cause              string
 }
 
-// runSuspender suspends clients as their scheduled time passes. It runs for
-// the life of the process.
+// runSuspender suspends clients as their expiry passes or they use up the
+// traffic they are allowed. It runs for the life of the process.
 func (m *Manager) runSuspender() {
 	ticker := time.NewTicker(m.settings.SuspendCheckInterval)
 	defer ticker.Stop()
@@ -113,16 +126,20 @@ func (m *Manager) runSuspender() {
 	}
 }
 
-// suspendDue is one pass of the suspender. The config is written once for the
-// whole pass and the live interfaces are synced after it, rather than per
-// client: a minute in which ten clients come due should not mean ten rewrites
-// of the same file.
+// suspendDue is one pass of the suspender: the peer counters are sampled, then
+// whatever is due is suspended. The config is written once for the whole pass
+// and the live interfaces are synced after it, rather than per client: a
+// minute in which ten clients come due should not mean ten rewrites of the
+// same file.
 func (m *Manager) suspendDue(now time.Time) {
-	changed := false
+	// The counters are read before anything is suspended: a client that has
+	// just used up its quota has to have that traffic counted, and the peer
+	// is about to leave the interface carrying the only record of it.
+	changed := m.accrueTraffic()
 	ifaces := map[string]bool{}
 
-	for _, it := range m.findClientsPastSuspendTime(float64(now.Unix())) {
-		ifaceName, err := m.autoSuspendLocked(it.serverID, it.clientID, float64(now.Unix()))
+	for _, it := range m.findDue(float64(now.Unix())) {
+		ifaceName, err := m.autoSuspendLocked(it.serverID, it.clientID, it.cause, float64(now.Unix()))
 		if err != nil {
 			fmt.Printf("Auto-suspend failed for client %s: %v\n", it.clientID, err)
 			continue
@@ -132,13 +149,13 @@ func (m *Manager) suspendDue(now time.Time) {
 		}
 		changed = true
 		ifaces[ifaceName] = true
-		fmt.Printf("Auto-suspended client %s at %s\n", it.clientID, now.Format(time.RFC1123))
+		fmt.Printf("Auto-suspended client %s (%s) at %s\n", it.clientID, it.cause, now.Format(time.RFC1123))
 	}
 
 	if !changed {
 		return
 	}
-	m.saveOrLog("client auto-suspend")
+	m.saveOrLog("client traffic accounting")
 	for iface := range ifaces {
 		if err := m.syncLiveConfig(iface); err != nil {
 			// Nobody asked for this pass and there is no response to put
@@ -149,20 +166,33 @@ func (m *Manager) suspendDue(now time.Time) {
 	}
 }
 
-// autoSuspendLocked suspends a client whose scheduled time has passed and
-// clears the schedule, so the time fires once: a client switched back on by
+// autoSuspendLocked suspends a client whose expiry passed or whose traffic
+// limit is used up, and records which of the two it was. For an expiry the
+// schedule is cleared, so the time fires once: a client switched back on by
 // hand afterwards stays on instead of being suspended again on the next tick.
-// The schedule is checked again under the write lock, since it may have been
-// moved or cleared since findClientsPastSuspendTime read it; an empty
+// The condition is checked again under the write lock, since the limit or the
+// time may have been raised or cleared since findDue read it; an empty
 // ifaceName means there was nothing to do.
-func (m *Manager) autoSuspendLocked(serverID, clientID string, now float64) (ifaceName string, err error) {
+func (m *Manager) autoSuspendLocked(serverID, clientID, cause string, now float64) (ifaceName string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	srv, client := m.findClient(serverID, clientID)
 	// A missing status means an old config; the migration fills it in, and
 	// until it runs anything that does not say "suspended" is active.
-	if srv == nil || client == nil || client.Status == "suspended" || client.SuspendAt == nil || now < *client.SuspendAt {
+	if srv == nil || client == nil || client.Status == "suspended" {
+		return "", nil
+	}
+	switch cause {
+	case "expiry":
+		if client.SuspendAt == nil || now < *client.SuspendAt {
+			return "", nil
+		}
+	case "quota":
+		if !quotaReached(client) {
+			return "", nil
+		}
+	default:
 		return "", nil
 	}
 
@@ -170,22 +200,37 @@ func (m *Manager) autoSuspendLocked(serverID, clientID string, now float64) (ifa
 		return "", err
 	}
 	client.Status = "suspended"
-	client.SuspendAt = nil
+	client.SuspendReason = cause
+	// Cleared only once the peer is out of the live config: a pass that
+	// failed to park it must leave the deadline in place, or the client
+	// would stay up and never be looked at again.
+	if cause == "expiry" {
+		client.SuspendAt = nil
+	}
 
 	return srv.Interface, nil
 }
 
-// findClientsPastSuspendTime locks and returns all active clients whose
-// scheduled suspend time has passed.
-func (m *Manager) findClientsPastSuspendTime(now float64) []pendingSuspension {
+// findDue locks and returns all active clients that have passed their expiry
+// or used up their traffic limit. An expiry is reported ahead of a quota the
+// client also happens to have reached: both take it off the interface, but the
+// row says "expired" rather than "out of traffic", which is the more useful
+// fact when a deadline passed as well.
+func (m *Manager) findDue(now float64) []pendingSuspension {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	var items []pendingSuspension
 	for _, srv := range m.cfg.Servers {
 		for _, c := range srv.Clients {
-			if c.SuspendAt != nil && c.Status != "suspended" && now >= *c.SuspendAt {
-				items = append(items, pendingSuspension{srv.ID, c.ID})
+			if c.Status == "suspended" {
+				continue
+			}
+			switch {
+			case c.SuspendAt != nil && now >= *c.SuspendAt:
+				items = append(items, pendingSuspension{srv.ID, c.ID, "expiry"})
+			case quotaReached(&c):
+				items = append(items, pendingSuspension{srv.ID, c.ID, "quota"})
 			}
 		}
 	}

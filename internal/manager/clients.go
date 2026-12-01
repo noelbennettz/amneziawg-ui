@@ -108,6 +108,12 @@ func (m *Manager) AddClient(serverID string, req api.AddClientRequest) (*api.Cli
 			return nil, "", fmt.Errorf("%w: %w", ErrInvalid, err)
 		}
 	}
+	// The expiry is parsed before anything is written for the same reason:
+	// a time that will not parse must not leave a client behind either.
+	suspendAt, err := optionalSuspendAt(req.SuspendAt)
+	if err != nil {
+		return nil, "", err
+	}
 
 	// Key generation shells out to awg three times. Doing that under the
 	// write lock would stall every other request, including plain reads, for
@@ -115,7 +121,7 @@ func (m *Manager) AddClient(serverID string, req api.AddClientRequest) (*api.Cli
 	keys := m.tools.GenerateKeyPair()
 	psk := m.tools.GeneratePresharedKey()
 
-	client, ifaceName, err := m.addClientLocked(serverID, name, req, keys, psk)
+	client, ifaceName, err := m.addClientLocked(serverID, name, req, suspendAt, keys, psk)
 	if err != nil {
 		return nil, "", err
 	}
@@ -130,8 +136,9 @@ func (m *Manager) AddClient(serverID string, req api.AddClientRequest) (*api.Cli
 }
 
 // addClientLocked builds the client, appends it to the server's peer config
-// file and to the in-memory config, all under a single write lock.
-func (m *Manager) addClientLocked(serverID, name string, req api.AddClientRequest, keys awg.KeyPair, psk string) (client *api.Client, ifaceName string, err error) {
+// file and to the in-memory config, all under a single write lock. suspendAt
+// is the already-parsed expiry, or nil for a client that never expires.
+func (m *Manager) addClientLocked(serverID, name string, req api.AddClientRequest, suspendAt *float64, keys awg.KeyPair, psk string) (client *api.Client, ifaceName string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -171,6 +178,8 @@ func (m *Manager) addClientLocked(serverID, name string, req api.AddClientReques
 		ApplyISettings:     req.ApplyISettings,
 		ISettings:          iSettings,
 		AllowedIPs:         wgconf.AllowedIPsOrDefault(req.AllowedIPs),
+		SuspendAt:          suspendAt,
+		TrafficLimit:       req.TrafficLimit,
 	}
 
 	// The server side routes only the client's own addresses to it - both
@@ -346,6 +355,20 @@ func ParseSuspendAt(value string) (float64, error) {
 	return float64(stamp.Unix()), nil
 }
 
+// optionalSuspendAt reads an expiry that may not be there at all: nil and ""
+// both mean a client that never expires. Every other value has to parse, so a
+// typo is refused rather than stored as "no deadline".
+func optionalSuspendAt(value *string) (*float64, error) {
+	if value == nil || *value == "" {
+		return nil, nil
+	}
+	when, err := ParseSuspendAt(*value)
+	if err != nil {
+		return nil, err
+	}
+	return &when, nil
+}
+
 // UpdateClient changes everything about a client the editor can change in one
 // write. The three narrower updates still exist, but a dialog that sends them
 // one after the other leaves half of an edit applied when the second is
@@ -363,13 +386,13 @@ func (m *Manager) UpdateClient(serverID, clientID string, req api.UpdateClientRe
 	}
 
 	suspendSet := req.SuspendAt != nil
-	var suspendAt *float64
-	if suspendSet && *req.SuspendAt != "" {
-		when, err := ParseSuspendAt(*req.SuspendAt)
+	var parsedSuspendAt *float64
+	if suspendSet {
+		when, err := optionalSuspendAt(req.SuspendAt)
 		if err != nil {
 			return nil, "", err
 		}
-		suspendAt = &when
+		parsedSuspendAt = when
 	}
 
 	clientCopy, err := m.updateClientLocked(serverID, clientID, func(client *api.Client) {
@@ -387,7 +410,17 @@ func (m *Manager) UpdateClient(serverID, clientID string, req api.UpdateClientRe
 			}
 		}
 		if suspendSet {
-			client.SuspendAt = suspendAt
+			client.SuspendAt = parsedSuspendAt
+		}
+		if req.TrafficLimit != nil {
+			// Usage is kept when the limit is raised or lowered: it is the
+			// operator's figure, and ResetClientTraffic exists precisely to
+			// start it over.
+			client.TrafficLimit = *req.TrafficLimit
+		}
+		if req.TrafficUsed != nil {
+			client.TrafficUsed = *req.TrafficUsed
+			client.TrafficBaseAt = 0
 		}
 	})
 	if err != nil {

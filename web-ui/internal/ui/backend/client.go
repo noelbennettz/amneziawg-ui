@@ -197,6 +197,11 @@ func (b *Client) ActivateClient(serverID, clientID string) error {
 	return b.post(apiBase+"/servers/"+serverID+"/clients/"+clientID+"/activate", nil, nil)
 }
 
+// ResetTraffic zeroes a client's traffic counter, leaving its limit in place.
+func (b *Client) ResetTraffic(serverID, clientID string) error {
+	return b.post(apiBase+"/servers/"+serverID+"/clients/"+clientID+"/reset-traffic", nil, nil)
+}
+
 func (b *Client) ClientConfigs(serverID, clientID string) (api.ClientConfigs, error) {
 	var out api.ClientConfigs
 	return out, b.get(apiBase+"/servers/"+serverID+"/clients/"+clientID+"/config-both", &out)

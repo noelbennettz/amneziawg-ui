@@ -119,7 +119,29 @@ type Client struct {
 	ApplyISettings     bool               `json:"apply_i_settings"`
 	ISettings          map[string]string  `json:"i_settings"`
 	AllowedIPs         string             `json:"allowed_ips"`
-	SuspendAt          *float64           `json:"suspend_at,omitempty"`
+
+	// SuspendAt is when the client expires, in epoch seconds; the pass that
+	// fires it suspends the client and clears the field, so a client switched
+	// back on by hand afterwards stays on.
+	SuspendAt *float64 `json:"suspend_at,omitempty"`
+
+	// TrafficLimit is how many bytes the client may use before the same pass
+	// suspends it; 0 means no limit. TrafficUsed counts the bytes seen since
+	// the counter was last reset, and TrafficRXBase/TrafficTXBase with
+	// TrafficBaseAt are the peer counters and the moment they were read -
+	// the reading the next pass differences against. A counter that went
+	// backwards (interface restarted, peer re-added) rebaselines instead of
+	// subtracting.
+	TrafficLimit  uint64  `json:"traffic_limit"`
+	TrafficUsed   uint64  `json:"traffic_used"`
+	TrafficRXBase uint64  `json:"traffic_rx_base,omitempty"`
+	TrafficTXBase uint64  `json:"traffic_tx_base,omitempty"`
+	TrafficBaseAt float64 `json:"traffic_base_at,omitempty"`
+
+	// SuspendReason is why the client is suspended: "manual", "expiry" or
+	// "quota". Empty while it is active - and on a suspension recorded by a
+	// release that did not name a reason.
+	SuspendReason string `json:"suspend_reason,omitempty"`
 }
 
 // CreateServerRequest is the payload to create a new server.
@@ -142,6 +164,11 @@ type AddClientRequest struct {
 	ApplyISettings bool              `json:"apply_i_settings"`
 	ISettings      map[string]string `json:"i_settings"`
 	AllowedIPs     string            `json:"allowed_ips"`
+	// SuspendAt is the client's expiry as an RFC 3339 time, and TrafficLimit
+	// its quota in bytes. Both are optional; 0 and "" mean none, which is
+	// what a client with neither a deadline nor a limit has.
+	SuspendAt    *string `json:"suspend_at"`
+	TrafficLimit uint64  `json:"traffic_limit"`
 }
 
 // UpdateAllowedIPsRequest is the payload to update client AllowedIPs.
@@ -155,7 +182,7 @@ type UpdateISettingsRequest struct {
 	ISettings      map[string]string `json:"i_settings"`
 }
 
-// UpdateSuspendTimeRequest is the payload to set auto-suspend time.
+// UpdateSuspendTimeRequest is the payload to set a client's expiry.
 type UpdateSuspendTimeRequest struct {
 	SuspendAt *string `json:"suspend_at"` // ISO 8601 or null
 }
@@ -188,9 +215,16 @@ type UpdateClientRequest struct {
 	AllowedIPs     *string           `json:"allowed_ips"`
 	ApplyISettings *bool             `json:"apply_i_settings"`
 	ISettings      map[string]string `json:"i_settings"`
-	// SuspendAt is an RFC 3339 time, "" clears the schedule, and an omitted
+	// SuspendAt is an RFC 3339 time, "" clears the expiry, and an omitted
 	// field leaves it as it is.
 	SuspendAt *string `json:"suspend_at"`
+	// TrafficLimit is the quota in bytes; 0 removes it. TrafficUsed sets the
+	// counter behind it - 0 restarts it, and an omitted field leaves both
+	// alone. Setting the counter also drops the sample it is differenced
+	// against, so the first pass after a reset baselines instead of
+	// counting the client's earlier traffic.
+	TrafficLimit *uint64 `json:"traffic_limit"`
+	TrafficUsed  *uint64 `json:"traffic_used"`
 }
 
 // ClientTraffic holds traffic statistics for a single client. Online is a
@@ -278,6 +312,11 @@ type ClientConfigs struct {
 	CreatedAtReadable string   `json:"created_at_readable"`
 	SuspendAt         *float64 `json:"suspend_at"`
 	SuspendAtReadable string   `json:"suspend_at_readable"`
+	// TrafficLimit and TrafficUsed are the client's allowance and what it has
+	// used of it, carried so the config page can show them next to the
+	// expiry instead of sending the reader back to the row.
+	TrafficLimit uint64 `json:"traffic_limit"`
+	TrafficUsed  uint64 `json:"traffic_used"`
 }
 
 // ErrorResponse is what every failing endpoint returns.

@@ -113,6 +113,7 @@ func (h *Handlers) RegisterRoutes(app *fiber.App) {
 	r.Put("/servers/:id/clients/:clientId", h.updateClient)
 	r.Post("/servers/:id/clients/:clientId/suspend", h.suspendClient)
 	r.Post("/servers/:id/clients/:clientId/activate", h.activateClient)
+	r.Post("/servers/:id/clients/:clientId/reset-traffic", h.resetClientTraffic)
 	r.Put("/servers/:id/clients/:clientId/suspend-time", h.updateClientSuspendTime)
 
 	// Misc

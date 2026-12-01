@@ -89,3 +89,35 @@ func TestSuspendDueTreatsAMissingStatusAsActive(t *testing.T) {
 		t.Errorf("status = %q, want the overdue client suspended", got.Status)
 	}
 }
+
+// An expiry that fires is recorded as the reason, and so is a suspension the
+// operator asked for: the row says why the client went down, not just that it
+// did.
+func TestSuspensionsRecordTheirReason(t *testing.T) {
+	m, _ := newTestManager(t)
+	past := float64(time.Now().Add(-time.Minute).Unix())
+
+	expired, _, err := m.AddClient("s1", api.AddClientRequest{Name: "expired"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manual, _, err := m.AddClient("s1", api.AddClientRequest{Name: "manual"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := m.UpdateClientSuspendTime("s1", expired.ID, &past); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.SuspendClient("s1", manual.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	m.suspendDue(time.Now())
+
+	if got, _ := m.Client("s1", expired.ID); got.Status != "suspended" || got.SuspendReason != "expiry" || got.SuspendAt != nil {
+		t.Errorf("expired client = %+v, want suspended for expiry with the time cleared", got)
+	}
+	if got, _ := m.Client("s1", manual.ID); got.SuspendReason != "manual" {
+		t.Errorf("manually suspended client = %+v, want the reason recorded", got)
+	}
+}

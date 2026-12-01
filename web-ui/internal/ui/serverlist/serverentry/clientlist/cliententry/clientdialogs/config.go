@@ -121,8 +121,15 @@ func presentConfig(e *env.Env, server api.Server, client api.Client, configs api
 	meta := container.NewHBox(
 		widgets.SmallText(lang.L("Created: {{.When}}", map[string]any{"When": created}), style.Muted),
 		widgets.SmallText("·", style.Border),
-		widgets.SmallText(lang.L("Auto-suspend: {{.When}}", map[string]any{"When": suspend}), style.Muted),
+		widgets.SmallText(lang.L("Expires: {{.When}}", map[string]any{"When": suspend}), style.Muted),
 	)
+	if configs.TrafficLimit > 0 {
+		meta.Add(widgets.SmallText("·", style.Border))
+		meta.Add(widgets.SmallText(lang.L("Traffic: {{.Used}} of {{.Limit}}", map[string]any{
+			"Used":  api.FormatBytes(float64(configs.TrafficUsed)),
+			"Limit": api.FormatBytes(float64(configs.TrafficLimit)),
+		}), style.Muted))
+	}
 
 	body := container.NewBorder(meta, container.NewHBox(download), nil, nil, tabs)
 

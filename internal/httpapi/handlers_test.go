@@ -503,3 +503,29 @@ func TestRefreshIPIsAPost(t *testing.T) {
 		t.Errorf("GET /api/system/refresh-ip = %d, want 405", status)
 	}
 }
+
+// The counter behind a quota can be zeroed without touching the limit: it is
+// how an operator hands out a fresh allowance.
+func TestResetClientTrafficEndpoint(t *testing.T) {
+	app, m, _ := newTestAPI(t)
+	client := addClient(t, m, "alice", false)
+
+	limit, used := uint64(1<<20), uint64(1<<19)
+	if _, _, err := m.UpdateClient("s1", client.ID, api.UpdateClientRequest{TrafficLimit: &limit, TrafficUsed: &used}); err != nil {
+		t.Fatal(err)
+	}
+
+	status, body := call(t, app, http.MethodPost, "/api/servers/s1/clients/"+client.ID+"/reset-traffic", "")
+	if status != http.StatusOK {
+		t.Fatalf("POST reset-traffic: status = %d (%s)", status, body)
+	}
+	stored, _ := m.Client("s1", client.ID)
+	if stored.TrafficUsed != 0 || stored.TrafficLimit != limit {
+		t.Errorf("after the reset: used = %d, limit = %d, want 0 and %d", stored.TrafficUsed, stored.TrafficLimit, limit)
+	}
+
+	status, _ = call(t, app, http.MethodPost, "/api/servers/s1/clients/nope/reset-traffic", "")
+	if status != http.StatusNotFound {
+		t.Errorf("unknown client: status = %d, want 404", status)
+	}
+}

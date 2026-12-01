@@ -143,6 +143,8 @@ func (h *Handlers) getClientConfigBoth(c fiber.Ctx) error {
 		CreatedAtReadable: time.Unix(int64(client.CreatedAt), 0).UTC().String(),
 		SuspendAt:         client.SuspendAt,
 		SuspendAtReadable: suspendAtReadable,
+		TrafficLimit:      client.TrafficLimit,
+		TrafficUsed:       client.TrafficUsed,
 	})
 }
 
@@ -178,6 +180,16 @@ func (h *Handlers) activateClient(c fiber.Ctx) error {
 		return fail(c, err)
 	}
 	return c.JSON(api.ActionResult{Status: "activated", ServerID: id, ClientID: clientID, Message: msg})
+}
+
+func (h *Handlers) resetClientTraffic(c fiber.Ctx) error {
+	id := c.Params("id")
+	clientID := c.Params("clientId")
+	client, msg, err := h.mgr.ResetClientTraffic(id, clientID)
+	if err != nil {
+		return fail(c, err)
+	}
+	return c.JSON(api.ClientResult{Client: redactClientPtr(client), Message: msg})
 }
 
 func (h *Handlers) updateClientSuspendTime(c fiber.Ctx) error {
