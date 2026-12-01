@@ -181,3 +181,21 @@ func glueSeparators(words []string) []string {
 func lineHeight(size float32, style fyne.TextStyle) float32 {
 	return fyne.MeasureText("Ay", size, style).Height
 }
+
+// SetText replaces the text and re-wraps it at the width the paragraph has.
+// A note that reports an outcome - a delivery, a restore, a set of checks that
+// has just been re-run - has to change after the page is on screen, and
+// rebuilding the widget under the dialog is not an option.
+func (p *Paragraph) SetText(text string) {
+	if p.full == text {
+		return
+	}
+	p.full = text
+
+	width := p.Size().Width
+	if width < p.minWidth {
+		width = p.minWidth
+	}
+	p.apply(p.wrap(width))
+	p.Refresh()
+}

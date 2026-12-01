@@ -33,6 +33,8 @@ the panel starts.
 - [Deploying in Docker](#deploying-in-docker)
 - [Obfuscation parameters](#obfuscation-parameters)
 - [Logs and monitoring](#logs-and-monitoring)
+- [Notifications](#notifications)
+- [Diagnostics](#diagnostics)
 - [Backup and restore](#backup-and-restore)
 - [Removing it](#removing-it)
 - [Debugging commands](#debugging-commands)
@@ -118,6 +120,10 @@ their stored parameters have no flags, and the absence of a flag means "off".
 *   **AmneziaWG 3.1 by default**: header protection, random trailers, disabled cookies, junk packets, message padding and header obfuscation are always fully configured — see above
 *   **Client management**: generate and download client configs, suspend and reactivate a client on a running server, and give a client an expiry or a traffic allowance — either one suspends it on its own, see [Expiry and traffic allowance](#expiry-and-traffic-allowance)
 *   **Monitoring**: server status, traffic and connections refresh automatically by polling the REST API
+*   **Notifications**: one webhook, told about the things worth waking up for - a client that expired, an allowance that ran out, a server that stopped on its own, an address blocked at login - signed, so the receiver can prove where it came from
+*   **Diagnostics**: a page that checks the tunnel device, the tools, the firewall, the public address, the last handshake and the proxy setting, and says what to do about each
+*   **Backup**: the whole panel in one encrypted file, and a restore that refuses to run under a live tunnel
+*   **Download bundle**: every client's `.conf`, its `vpn://` link, its QR image and a CSV of the clients in one `.zip`
 *   **Auto-start**: servers come up automatically when the container restarts
 *   **iptables automation**: firewall rules without manual work
 *   **Your own values**: MTU, subnet, port, DNS, endpoint and any AmneziaWG 3.x obfuscation parameter are configurable per server
@@ -1021,6 +1027,61 @@ for checking a pulled image against the commit it claims.
 
 `GET /status` — the container uptime; used by the image's `HEALTHCHECK`.
 
+### Panel settings and diagnostics
+
+#### Read and change the panel settings
+
+`GET /api/settings` — the webhook, masked: the URL keeps its scheme and host
+and everything after them becomes `…`, because that tail is the credential the
+receiver is posted with. `has_secret` says whether a signing secret is stored.
+
+```yaml
+PUT /api/settings
+Content-Type: application/json
+{
+  "webhook": {
+    "enabled": true,
+    "url": "https://ntfy.sh/my-vpn-topic",
+    "secret": "optional HMAC key",
+    "events": ["client.expired", "client.quota_reached"]
+  }
+}
+```
+
+Every field is optional and an omitted one is left alone: `"url": ""` removes
+the address, a `secret` key that is absent keeps the stored one and `""` removes
+it, and an `events` list that is absent keeps the set. An enabled webhook needs
+an address and an address must be `http://` or `https://`; a kind that the
+panel does not publish is refused. An empty `events` list means every kind.
+
+#### Send a test notification
+
+`POST /api/settings/webhook/test` — the same body, and `url`/`secret` here are
+what the dialog has on screen rather than what is stored, so a webhook can be
+tried before it is saved. The answer is the delivery: status, how long it took,
+and the error when there was one.
+
+#### Diagnostics
+
+`GET /api/system/diagnostics` — the health checks, one line per server, the
+host's readings, the recent events and the recent webhook deliveries in one
+answer. It is cached for ten seconds: each answer runs the firewall script once
+per server. See [Diagnostics](#diagnostics) for what each check means.
+
+#### The security log
+
+`GET /api/system/audit-log` — `audit.log` as `text/plain`, the last 5 MB of it,
+or `404` when the audit log is off.
+
+#### Backup and restore
+
+`POST /api/backup` with `{"passphrase": "…"}` answers with the encrypted archive
+as `application/octet-stream`. `POST /api/backup/restore` takes `multipart/form-data`
+with a `passphrase` field and a `file` part, and answers `{"restored": true,
+"servers": n, "clients": n}`. Both are POSTs because both carry the passphrase,
+and the restore refuses with `409` while any interface is up. See
+[Backup and restore](#backup-and-restore) for the archive itself.
+
 ## Profiling
 
 The server can serve `net/http/pprof` profiles, but only when started with
@@ -1526,12 +1587,159 @@ Everything printed here is the panel's own work, not a request: the request log
 lines (method, route, status, address) come from Fiber's logger and carry no
 bodies or query strings.
 
+## Notifications
+
+Settings → Notifications posts the panel's events to one webhook. One is the
+whole integration story on purpose: a single POST of JSON covers ntfy, Slack,
+Discord, Home Assistant, or a script of the operator's own, and a per-service
+list would be a list of services to keep up with.
+
+Events are the last fifty things the panel told itself happened, kept in memory
+for the [Diagnostics](#diagnostics) page and handed to the notifier in the same
+breath. Nothing is persisted: a container that restarts loses the ring, and the
+audit log is the only trace of what came before.
+
+| Event | When |
+|---|---|
+| `client.expired` | the suspension pass found a client past its expiry |
+| `client.quota_reached` | a client used up its traffic allowance |
+| `server.unexpected_stop` | an interface this process saw up is gone |
+| `login.bruteforce` | the login limiter blocked an address |
+| `backup.restored` | a backup was restored |
+| `panel.started` | the backend came up and reconciled the servers |
+
+Manual suspensions, manual stops and everything the operator did with their own
+hands are not events: they are answered by the request that made them, and an
+event for each would teach the operator to ignore the channel.
+
+The body is JSON:
+
+```json
+{
+  "schema": 1,
+  "id": "e00017",
+  "event": "client.quota_reached",
+  "severity": "warning",
+  "title": "Client \"alice\" used up its traffic",
+  "text": "Client \"alice\" on server \"vpn\" reached its allowance and was suspended.",
+  "data": {"client_id": "a1b2c3", "client_name": "alice", "server_id": "s1", "server_name": "vpn"},
+  "time": "2026-12-02T03:12:07Z"
+}
+```
+
+`text` is the sentence most receivers show, which is why ntfy, Slack and Discord
+need no adapter (Discord reads `content`, so point it at a shim or use its
+`?wait` patch). `data` is what a script sorts on. The text is English: the page
+is translated for the browser that reads it, and a webhook has one reader the
+panel cannot ask.
+
+Delivery is best effort, and the page says so rather than promising otherwise:
+an in-memory queue of 64, one retry after two seconds on a 5xx or a transport
+failure, a five-second timeout, and no retry at all on a 4xx — the request is
+wrong and sending it again is noise. Receiving is an HTTP 2xx. A ten-minute
+cooldown per subject keeps a client that flips between states from paging twice.
+When a secret is set, every request carries
+`X-AWG-Signature: sha256=<hex HMAC-SHA256 of the body>`, so the receiver can
+prove the post came from here; `X-AWG-Event` names the kind, and the user agent
+is `amneziawg-ui`.
+
+The last fifty attempts are shown on the Diagnostics page with the status that
+came back — a receiver that answers 500 is a line with a status on it, not
+silence. A queue that is full drops the newest event and records that too: the
+queue is a backlog, not a promise.
+
+## Diagnostics
+
+Settings → Diagnostics answers the question a self-hoster actually asks — "why
+can a client not connect?" — with rows that each say what is wrong and what to
+do about it. The page is run on open and on demand, and the endpoint behind it
+caches its answer for ten seconds, because each answer runs the firewall script
+once per server.
+
+The checks, in the order they appear:
+
+| Check | Fails or warns when |
+|---|---|
+| amneziawg-tools | `awg` or `awg-quick` is missing: servers can be configured and none can be started |
+| Tunnel device | `/dev/net/tun` is absent: no tunnel can be created |
+| First-start password | the generated password is still on the volume — log in once and it is deleted |
+| Second factor | no `WEB_UI_TOTP_SECRET`: the password alone opens the panel (info) |
+| Audit log | `WEB_UI_AUDIT_LOG` is off, so logins and changes are not recorded (info) |
+| Storage | the volume is 85 % full (warn) or 95 % (fail) |
+| Public address | nothing could be detected, so new client configs carry `YOUR_SERVER_IP` |
+| Servers | a server is stopped, the firewall script rejected its rules, or a running server with clients has not seen a handshake for half an hour |
+| Reverse proxy | `WEB_UI_TRUST_PROXY` disagrees with whether `X-Forwarded-For` actually arrived |
+
+Two things this page cannot do, and says nothing about rather than pretending:
+prove that the UDP port is reachable from the outside (only a real client can —
+the row reports the last handshake instead, and names the `nc -u` command to try
+from another machine), and verify the clock (TOTP and TLS both care, but a
+timestamp needs an outbound request the page does not make).
+
+The rest of the page is the servers as the panel reads them — interface, state,
+what clients dial, what was detected, the last handshake — the host's CPU, RAM
+and disk, the recent events, and the recent webhook deliveries. **Copy report**
+puts all of it on the clipboard in the English the backend wrote it in, which is
+what a bug report wants.
+
 ## Backup and restore
 
-There is no separate export/import endpoint — back up the whole AmneziaWG state
-directory: it holds `web_config.json` (the server and client metadata, the keys,
-all the AmneziaWG 3.x parameters) and, under `amneziawg/`, the `.conf` file of
-every interface:
+Settings → Backup and restore writes one encrypted file holding everything the
+panel owns, and reads it back. You type a passphrase; it encrypts the archive
+and is not stored anywhere, so a backup whose passphrase is forgotten is a
+backup nobody can restore.
+
+The archive is a tar.gz of:
+
+| Path | Contents |
+|---|---|
+| `web_config.json` | every server, client, key, obfuscation parameter and the panel's own settings |
+| `amneziawg/*.conf` | each server's interface config, peer blocks included |
+| `amneziawg/suspended/*.conf` | the parked blocks of suspended clients |
+| `admin.hash` | the generated admin password hash, when there is one |
+| `MANIFEST.json` | the format version, when it was made, the panel's commit, and the server and client counts |
+
+It deliberately does **not** contain `first-run-password` (the clear-text
+password of the first start), `audit.log` (it can be large and it is personal
+data), or anything outside the volume. `WEB_UI_PASSWORD` and
+`WEB_UI_TOTP_SECRET` are environment variables rather than volume state, so a
+restore into a new container keeps that container's credentials — the archive
+carries the password hash only when the panel generated one.
+
+The file itself is `AWGBACKUP1`, a 16-byte salt, a 12-byte nonce, and the
+tar.gz sealed with ChaCha20-Poly1305 under a key derived from the passphrase
+with scrypt (N=2¹⁵, r=8, p=1). Nothing about it needs this panel to open:
+
+```go
+// go run this, with read-backup.go and the archive as its arguments.
+key, _ := scrypt.Key([]byte(passphrase), data[10:26], 1<<15, 8, 1, 32)
+aead, _ := chacha20poly1305.New(key)
+plain, err := aead.Open(nil, data[26:38], data[38:], []byte("AWGBACKUP1"))
+// plain is the gzip stream: write it out and untar it.
+```
+
+Restoring replaces the volume's state and rebuilds the running panel from it:
+
+- It refuses while any interface is up (`409`). A restore under a live tunnel
+  would leave the kernel with peers the panel no longer knows about; stop the
+  servers first.
+- The archive is parsed as hostile input — no absolute paths, no `..`, no
+  symbolic links, no entry larger than 1 MB, nothing that is not one of the
+  paths above — and a manifest that names a newer schema than this panel
+  understands is refused rather than half-read.
+- The tree it replaces is moved aside to `restore-<unix time>/` beside the
+  volume, and moved back if anything fails while the new one is written. A
+  restore that turns out to be the wrong backup can still be undone from a
+  shell.
+- On success the panel reloads `web_config.json`, runs the same reconciliation a
+  start does and brings the auto-start servers up, without restarting the
+  container.
+
+The whole state directory can also be copied by hand, which is what the
+archive is a convenience for: it holds `web_config.json` (the server and client
+metadata, the keys, all the AmneziaWG 3.x parameters) and, under `amneziawg/`,
+the `.conf` file of every interface:
+
 
 ```bash
 docker cp "$(docker compose ps -q app)":/etc/amnezia ./amnezia-backup/
@@ -1963,8 +2171,9 @@ asks was unreachable, so a server with no `endpoint` of its own has nothing to
 put on the `Endpoint` line. Set the endpoint explicitly with **Edit server**
 (the menu on the server card) or `PUT /api/servers/{id}`; the name or address
 you give is used from then on. Otherwise fix the container's outbound access
-and press **Refresh IP** — a failed refresh keeps the address already in force
-and answers `503` instead of replacing it with the placeholder.
+and press **Refresh IP** on the Diagnostics page (Settings → Diagnostics) — a
+failed refresh keeps the address already in force and answers `503` instead of
+replacing it with the placeholder.
 
 ### A banner says amneziawg-tools is missing
 

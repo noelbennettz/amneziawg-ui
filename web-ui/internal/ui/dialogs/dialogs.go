@@ -24,7 +24,7 @@ import (
 )
 
 // Show presents content with a single dismiss button.
-func Show(win fyne.Window, title, dismiss string, content fyne.CanvasObject, size fyne.Size) {
+func Show(win fyne.Window, title, dismiss string, content fyne.CanvasObject, size fyne.Size) *widgets.Dialog {
 	view := widgets.NewDialog(win.Canvas(), title, content, size)
 
 	closeButton := widgets.NewButton(dismiss, nil, view.Hide)
@@ -33,6 +33,7 @@ func Show(win fyne.Window, title, dismiss string, content fyne.CanvasObject, siz
 
 	view.SetActions(closeButton)
 	view.Show()
+	return view
 }
 
 // ShowForm presents content with the cancel/confirm pair a form needs.
@@ -40,7 +41,7 @@ func Show(win fyne.Window, title, dismiss string, content fyne.CanvasObject, siz
 // onConfirm reports whether the dialog is finished: returning false leaves it
 // open, which is what a form does when what the user typed does not validate -
 // closing it first would throw the input away along with the mistake.
-func ShowForm(win fyne.Window, title, confirm, dismiss string, content fyne.CanvasObject, size fyne.Size, onConfirm func() bool) {
+func ShowForm(win fyne.Window, title, confirm, dismiss string, content fyne.CanvasObject, size fyne.Size, onConfirm func() bool) *widgets.Dialog {
 	view := widgets.NewDialog(win.Canvas(), title, content, size)
 
 	cancel := widgets.NewButton(dismiss, nil, view.Hide)
@@ -59,6 +60,7 @@ func ShowForm(win fyne.Window, title, confirm, dismiss string, content fyne.Canv
 
 	view.SetActions(cancel, ok)
 	view.Show()
+	return view
 }
 
 // Confirm asks a yes/no question.

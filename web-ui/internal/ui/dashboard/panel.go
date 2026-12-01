@@ -1,6 +1,10 @@
 // Package dashboard is the monitoring block at the top of the page: one accent
-// card with the VPN throughput and both directions on one chart, and four small
-// cards - the host's CPU, memory and disk, and the backend's uptime.
+// card with the VPN throughput and both directions on one chart.
+//
+// The host's CPU, memory and disk and the backend's uptime used to be four
+// small cards beside it. They are facts about the machine rather than about
+// the tunnel, so they live on the Diagnostics page now, with the checks that
+// give them meaning - and the traffic chart gets the width it was sharing.
 //
 // The backend sends one instantaneous reading per poll and remembers nothing;
 // the history the charts draw lives here, in the page, and starts over with
@@ -16,7 +20,6 @@ import (
 	"fyne.io/fyne/v2/theme"
 
 	"amneziawg-web-ui/web-ui/api"
-	"amneziawg-web-ui/web-ui/internal/ui/style"
 	"amneziawg-web-ui/web-ui/internal/ui/testhook"
 	"amneziawg-web-ui/web-ui/internal/ui/widgets"
 )
@@ -31,17 +34,14 @@ type Panel struct {
 	// the scroll offset; see toggleOpen.
 	reflow func()
 
-	hero                         *hero
-	cpu, memory, storage, uptime *tile
+	hero *hero
 
 	// The rates are differences between consecutive polls, so the previous
-	// reading has to be kept: the byte totals and when they arrived, and
-	// the CPU seconds.
+	// reading has to be kept: the byte totals and when they arrived.
 	last struct {
-		at         time.Time
-		rx, tx     uint64
-		busy, idle float64
-		ok         bool
+		at     time.Time
+		rx, tx uint64
+		ok     bool
 	}
 
 	toggle *widgets.Button
@@ -64,19 +64,9 @@ func New(interval time.Duration, reflow func()) *Panel {
 	p.hero.title.Text = lang.L("VPN traffic, last 5 minutes")
 	p.hero.title.Refresh()
 
-	p.cpu = newTile(lang.L("CPU"), lang.L("Cores"), style.Primary, points, 1, true)
-	p.memory = newTile(lang.L("RAM"), lang.L("Used"), style.Accent, points, 1, true)
-	p.storage = newTile(lang.L("Storage"), lang.L("Used"), style.Warning, points, 1, true)
-	p.uptime = newTile(lang.L("Uptime"), lang.L("backend"), style.Muted, points, 1, false)
-
-	right := container.NewGridWithColumns(2,
-		p.cpu.object, p.memory.object, p.storage.object, p.uptime.object)
-
-	row := container.New(&weightedRow{weights: []float32{3, 2}, gap: style.Space4}, p.hero.object, right)
-
-	// The same hand-rolled disclosure as the create form, for the same reason:
-	// collapsing has to tell the page to re-clamp its scroll offset.
-	p.body = row
+	// One card, full width: it is the VPN's own chart, and the gauges that
+	// used to share the row are in Diagnostics now.
+	p.body = container.NewVBox(p.hero.object)
 
 	p.toggle = widgets.IconButton(theme.MenuDropUpIcon(), p.toggleOpen)
 	testhook.Register("monitoring.toggle", p.toggle)
@@ -96,22 +86,10 @@ func New(interval time.Duration, reflow func()) *Panel {
 // CanvasObject is the panel as the page places it.
 func (p *Panel) CanvasObject() fyne.CanvasObject { return p.panel }
 
-// SetNarrow stacks the four gauges under the traffic card, which is what the
-// compact page uses. The card itself keeps its shape either way: it is the row
-// of two blocks that needs the room, not the card.
-func (p *Panel) SetNarrow(narrow bool) {
-	if p.narrow == narrow {
-		return
-	}
-	p.narrow = narrow
-
-	if narrow {
-		p.body.Layout = &widgets.StackLayout{Gap: style.Space4}
-	} else {
-		p.body.Layout = &weightedRow{weights: []float32{3, 2}, gap: style.Space4}
-	}
-	p.body.Refresh()
-}
+// SetNarrow keeps the panel's shape: one card looks the same at either width.
+// The method stays because the page calls it for every block it owns, and a
+// block that has nothing to restack says so here rather than in the caller.
+func (p *Panel) SetNarrow(bool) {}
 
 func (p *Panel) toggleOpen() {
 	if p.body.Visible() {
@@ -122,11 +100,6 @@ func (p *Panel) toggleOpen() {
 		p.toggle.SetIcon(theme.MenuDropUpIcon())
 	}
 	p.reflow()
-}
-
-// SetUptime fills the uptime card from the backend's own status call.
-func (p *Panel) SetUptime(seconds float64) {
-	p.uptime.set(0, widgets.Uptime(seconds), "")
 }
 
 // Apply takes one poll: sums the interface counters, differences them and
@@ -144,16 +117,11 @@ func (p *Panel) applyAt(snap api.TrafficSnapshot, now time.Time) {
 		rx += t.RXBytes
 		tx += t.TXBytes
 	}
-	sys := snap.System
-	busy, idle := sys.CPU.BusySeconds, sys.CPU.TotalSeconds-sys.CPU.BusySeconds
-
 	// A poll on the heels of the previous one - the page reloads the counters
 	// after every action as well as on its timer - has nothing to say about a
-	// rate: a few milliseconds of CPU time is noise, not a load. The gauges
-	// are still current; the rates wait for the next interval.
+	// rate: a few milliseconds of traffic is noise, not a rate. The next
+	// interval is what the chart waits for.
 	if p.last.ok && now.Sub(p.last.at) < time.Second {
-		setUsage(p.memory, sys.Memory)
-		setUsage(p.storage, sys.Storage)
 		return
 	}
 
@@ -164,19 +132,11 @@ func (p *Panel) applyAt(snap api.TrafficSnapshot, now time.Time) {
 			outRate := rate(tx, p.last.tx, seconds)
 			p.hero.set(inRate, outRate, true, formatBytes(float64(rx)), formatBytes(float64(tx)))
 		}
-		if load, ok := cpuLoad(busy, idle, p.last.busy, p.last.idle); ok {
-			p.cpu.set(load, formatPercent(load), lang.N("{{.Count}} cores", sys.CPU.Cores, map[string]any{"Count": sys.CPU.Cores}))
-		}
 	} else {
 		p.hero.set(0, 0, false, formatBytes(float64(rx)), formatBytes(float64(tx)))
-		p.cpu.set(0, "", lang.N("{{.Count}} cores", sys.CPU.Cores, map[string]any{"Count": sys.CPU.Cores}))
 	}
 
-	setUsage(p.memory, sys.Memory)
-	setUsage(p.storage, sys.Storage)
-
 	p.last.at, p.last.rx, p.last.tx = now, rx, tx
-	p.last.busy, p.last.idle = busy, idle
 	p.last.ok = true
 }
 

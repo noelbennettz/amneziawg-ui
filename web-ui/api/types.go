@@ -568,3 +568,13 @@ type BackupResult struct {
 	Clients  int    `json:"clients"`
 	Message  string `json:"message"`
 }
+
+// BuildInfo is the payload of GET /api/version, which the About page shows.
+// It mirrors internal/version.Info, so the two sides agree on the JSON: the
+// backend fills it from the linker, the page reads it back.
+type BuildInfo struct {
+	Version   string `json:"version"`
+	Commit    string `json:"commit"`
+	BuildTime string `json:"build_time"`
+	Go        string `json:"go"`
+}

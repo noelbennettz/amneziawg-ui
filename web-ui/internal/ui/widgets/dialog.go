@@ -22,7 +22,13 @@ type Dialog struct {
 	canvas fyne.Canvas
 	popup  *widget.PopUp
 
+	// The parts the card is measured from, kept so it can be measured again:
+	// a page whose content arrives after the card is on screen (the
+	// diagnostics checks come from the network) has to grow into it.
+	heading *canvas.Text
+	content fyne.CanvasObject
 	actions *fyne.Container
+	room    fyne.Size
 }
 
 // NewDialog builds the card, sized to size and centred over the canvas.
@@ -48,18 +54,26 @@ func NewDialog(c fyne.Canvas, title string, content fyne.CanvasObject, size fyne
 		scroll,
 	)
 
-	d := &Dialog{canvas: c, actions: actions}
+	d := &Dialog{canvas: c, actions: actions, heading: heading, content: content, room: size}
 	d.popup = widget.NewPopUp(surface(frame, style.SurfaceAlt, style.RadiusXL), c)
 
-	// size is the room the caller allows, not the size the card takes: a short
-	// form in a tall box leaves the dialog looking half empty. What the card
-	// would need is measured from its parts rather than from the frame, whose
-	// scrolled centre reports no height of its own.
+	d.fit()
+	d.popup.Hide()
+	return d
+}
+
+// fit resizes the card to what it holds now, never past the room the caller
+// allowed. size is a ceiling, not a target: a short form in a tall box leaves
+// the dialog looking half empty. What the card needs is measured from its
+// parts rather than from the frame, whose scrolled centre reports no height of
+// its own.
+func (d *Dialog) fit() {
 	need := fyne.NewSize(
-		max(heading.MinSize().Width, content.MinSize().Width, actionRow.MinSize().Width),
-		heading.MinSize().Height+style.Space3+content.MinSize().Height+style.Space5+actionRow.MinSize().Height,
+		max(d.heading.MinSize().Width, d.content.MinSize().Width, d.actions.MinSize().Width),
+		d.heading.MinSize().Height+style.Space3+d.content.MinSize().Height+style.Space5+d.actions.MinSize().Height,
 	).Add(fyne.NewSize(cardPadH, cardPadV))
 
+	size := d.room
 	if need.Height < size.Height {
 		size.Height = need.Height
 	}
@@ -67,8 +81,6 @@ func NewDialog(c fyne.Canvas, title string, content fyne.CanvasObject, size fyne
 		size.Width = need.Width
 	}
 	d.popup.Resize(size)
-	d.popup.Hide()
-	return d
 }
 
 // The padding surface() puts around a dialog's frame.

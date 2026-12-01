@@ -50,3 +50,7 @@ func CopyText(string, func(bool)) {
 func SaveBytes(string, string, []byte) {
 	panic(unsupportedPlatform)
 }
+
+func PickFile(string, func(string, []byte, bool)) {
+	panic(unsupportedPlatform)
+}

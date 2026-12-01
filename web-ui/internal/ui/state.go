@@ -14,7 +14,6 @@ import (
 	"amneziawg-web-ui/web-ui/internal/ui/browser"
 	"amneziawg-web-ui/web-ui/internal/ui/newserver"
 	"amneziawg-web-ui/web-ui/internal/ui/style"
-	"amneziawg-web-ui/web-ui/internal/ui/widgets"
 )
 
 const (
@@ -276,13 +275,13 @@ func (u *UI) loadSystemStatus() {
 	// leaves alone anything already typed over.
 	fyne.Do(func() { u.form.SeedDefaults() })
 
+	// The bar keeps the two figures that describe the VPN - servers and
+	// clients. The backend's uptime and the detected address moved to the
+	// Diagnostics page along with the rest of the installation's own facts.
 	u.setSummary(lang.L("{{.Active}}/{{.Total}} servers running",
 		map[string]any{"Active": status.ActiveServers, "Total": status.TotalServers}) +
-		" · " + lang.N("{{.Count}} clients", status.TotalClients, map[string]any{"Count": status.TotalClients}) +
-		" · " + lang.L("up {{.Uptime}}", map[string]any{"Uptime": widgets.Uptime(status.UptimeSeconds)}))
-	u.setPublicIP(status.PublicIP)
+		" · " + lang.N("{{.Count}} clients", status.TotalClients, map[string]any{"Count": status.TotalClients}))
 	u.setNotices(status)
-	fyne.Do(func() { u.charts.SetUptime(status.UptimeSeconds) })
 }
 
 func (u *UI) loadDefaultISettings() {
@@ -293,19 +292,6 @@ func (u *UI) loadDefaultISettings() {
 	u.mu.Lock()
 	u.defaultI = settings
 	u.mu.Unlock()
-}
-
-func (u *UI) refreshPublicIP() {
-	go func() {
-		ip, err := u.env.Backend.RefreshIP()
-		if err != nil {
-			u.feedback.Fail(err)
-			return
-		}
-		u.setPublicIP(ip)
-		u.feedback.OK(lang.L("Public IP refreshed"))
-		u.reloadServers()
-	}()
 }
 
 // reloadServers pulls the server list and rebuilds the cards when something

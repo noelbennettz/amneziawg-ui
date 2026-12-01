@@ -476,8 +476,15 @@ type MenuItem struct {
 // a pop-up menu under itself. Every action that used to be its own button in
 // the row lives in here, which is what keeps a row readable.
 func MenuButton(prefix string, items []MenuItem) *Button {
+	return IconMenuButton(prefix, theme.MoreHorizontalIcon(), items)
+}
+
+// IconMenuButton is MenuButton with the glyph the caller picks. The three dots
+// say "more of what is in this row"; the settings entry in the app bar is not
+// that, and wears the gear.
+func IconMenuButton(prefix string, icon fyne.Resource, items []MenuItem) *Button {
 	registerMenuItems(prefix, items)
-	button := NewButton("", theme.MoreHorizontalIcon(), nil)
+	button := NewButton("", icon, nil)
 	button.Importance = widget.LowImportance
 	button.OnTapped = func() { showMenu(button, prefix, items) }
 	return button

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strings"
@@ -51,12 +52,44 @@ func (b *Client) do(method, path string, body, out any) error {
 		reader = bytes.NewReader(data)
 	}
 
-	req, err := http.NewRequest(method, b.URL(path), reader)
+	contentType := ""
+	if body != nil {
+		contentType = "application/json"
+	}
+	data, err := b.send(method, path, reader, contentType)
 	if err != nil {
 		return err
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if out == nil {
+		return nil
+	}
+	if err := json.Unmarshal(data, out); err != nil {
+		return fmt.Errorf("unexpected response from %s: %w", path, err)
+	}
+	return nil
+}
+
+// raw is do without the JSON: a backup comes back as an encrypted archive and
+// a client config as text/plain.
+func (b *Client) raw(method, path string, body io.Reader) ([]byte, error) {
+	return b.send(method, path, body, "")
+}
+
+// upload is raw with a body whose content type is neither JSON nor unset,
+// which is what a multipart restore needs.
+func (b *Client) upload(path string, body io.Reader, contentType string) ([]byte, error) {
+	return b.send(http.MethodPost, path, body, contentType)
+}
+
+// send is the one place a request is made: token, status handling and the
+// session that has ended are decided once.
+func (b *Client) send(method, path string, body io.Reader, contentType string) ([]byte, error) {
+	req, err := http.NewRequest(method, b.URL(path), body)
+	if err != nil {
+		return nil, err
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	// A write carries the double-submit token: the session cookie alone is
 	// an ambient credential, and the browser sends it to anything that asks.
@@ -66,13 +99,13 @@ func (b *Client) do(method, path string, body, out any) error {
 
 	resp, err := b.http.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if resp.StatusCode >= 400 {
 		// A 401 is not a failed request, it is the end of the session: the
@@ -83,15 +116,9 @@ func (b *Client) do(method, path string, body, out any) error {
 		if resp.StatusCode == http.StatusUnauthorized {
 			browser.Navigate("/login")
 		}
-		return fmt.Errorf("%s", apiError(data, resp.StatusCode))
+		return nil, fmt.Errorf("%s", apiError(data, resp.StatusCode))
 	}
-	if out == nil {
-		return nil
-	}
-	if err := json.Unmarshal(data, out); err != nil {
-		return fmt.Errorf("unexpected response from %s: %w", path, err)
-	}
-	return nil
+	return data, nil
 }
 
 // apiError digs the "error" field out of a failed JSON response, falling back
@@ -221,6 +248,90 @@ func (b *Client) DefaultISettings() (api.ISettings, error) {
 	out := api.ISettings{}
 	return out, b.get(apiBase+"/default-i-settings", &out)
 }
+
+// ── Settings, diagnostics, backups ───────────────────────────────────────────
+
+// Settings returns the panel's own settings, with the webhook masked.
+func (b *Client) Settings() (api.SettingsView, error) {
+	var out api.SettingsView
+	return out, b.get(apiBase+"/settings", &out)
+}
+
+// UpdateSettings changes the webhook and answers with the masked result.
+func (b *Client) UpdateSettings(req api.UpdateSettingsRequest) (api.SettingsView, error) {
+	var out api.SettingsView
+	return out, b.put(apiBase+"/settings", req, &out)
+}
+
+// TestWebhook posts a sample event with the values on screen.
+func (b *Client) TestWebhook(req api.UpdateSettingsRequest) (api.Delivery, error) {
+	var out api.Delivery
+	return out, b.post(apiBase+"/settings/webhook/test", req, &out)
+}
+
+// Diagnostics runs the panel's health checks.
+func (b *Client) Diagnostics() (api.Diagnostics, error) {
+	var out api.Diagnostics
+	return out, b.get(apiBase+"/system/diagnostics", &out)
+}
+
+// BuildInfo returns the running build's identity, for the About page.
+func (b *Client) BuildInfo() (api.BuildInfo, error) {
+	var out api.BuildInfo
+	return out, b.get(apiBase+"/version", &out)
+}
+
+// ClientConfigText renders one client's .conf, for the download bundle.
+func (b *Client) ClientConfigText(serverID, clientID string) (string, error) {
+	data, err := b.raw(http.MethodGet, apiBase+"/servers/"+url.PathEscape(serverID)+
+		"/clients/"+url.PathEscape(clientID)+"/config", nil)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+// Backup asks for an encrypted archive of the panel's state. The body is a
+// passphrase, not a file, so it is a POST that answers with bytes.
+func (b *Client) Backup(passphrase string) ([]byte, error) {
+	body, err := json.Marshal(api.BackupRequest{Passphrase: passphrase})
+	if err != nil {
+		return nil, err
+	}
+	return b.raw(http.MethodPost, apiBase+"/backup", bytes.NewReader(body))
+}
+
+// Restore uploads an archive and answers what came back.
+func (b *Client) Restore(passphrase, name string, data []byte) (api.BackupResult, error) {
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	if err := form.WriteField("passphrase", passphrase); err != nil {
+		return api.BackupResult{}, err
+	}
+	part, err := form.CreateFormFile("file", name)
+	if err != nil {
+		return api.BackupResult{}, err
+	}
+	if _, err := part.Write(data); err != nil {
+		return api.BackupResult{}, err
+	}
+	if err := form.Close(); err != nil {
+		return api.BackupResult{}, err
+	}
+
+	raw, err := b.upload(apiBase+"/backup/restore", &body, form.FormDataContentType())
+	if err != nil {
+		return api.BackupResult{}, err
+	}
+	var out api.BackupResult
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return api.BackupResult{}, fmt.Errorf("unexpected response from the restore: %w", err)
+	}
+	return out, nil
+}
+
+// AuditLogURL is where the security log can be downloaded.
+func (b *Client) AuditLogURL() string { return b.URL(apiBase + "/system/audit-log") }
 
 // ClientConfigURL is the download endpoint for a client .conf file.
 func (b *Client) ClientConfigURL(serverID, clientID string) string {

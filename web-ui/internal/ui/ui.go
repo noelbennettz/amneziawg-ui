@@ -20,7 +20,6 @@
 package ui
 
 import (
-	"fmt"
 	"image/color"
 	"strings"
 	"time"
@@ -40,6 +39,7 @@ import (
 	"amneziawg-web-ui/web-ui/internal/ui/env"
 	"amneziawg-web-ui/web-ui/internal/ui/newserver"
 	"amneziawg-web-ui/web-ui/internal/ui/serverlist"
+	"amneziawg-web-ui/web-ui/internal/ui/settings"
 	"amneziawg-web-ui/web-ui/internal/ui/style"
 	"amneziawg-web-ui/web-ui/internal/ui/widgets"
 )
@@ -61,8 +61,6 @@ type UI struct {
 	feedback *feedback
 	snackbar *snackbar
 
-	publicIP   *canvas.Text
-	ipCaption  *canvas.Text
 	statusSlot *fyne.Container
 	summary    *canvas.Text
 
@@ -77,13 +75,11 @@ type UI struct {
 	haveStatus bool
 
 	// The app bar's pieces, kept so the breakpoint can restack them: the
-	// title (and its size), the block holding it with the version under it,
-	// and the row of facts at the right.
+	// title, the block holding it, and the row of facts at the right.
 	title      *canvas.Text
 	titleBlock *fyne.Container
 	bar        *fyne.Container
 	facts      *fyne.Container
-	refresh    *widgets.Button
 	logout     *widgets.Button
 
 	// narrow is the compact layout the page is in, as last decided from the
@@ -215,51 +211,37 @@ func (u *UI) refreshNotice() {
 
 func (u *UI) header() fyne.CanvasObject {
 	// The M3 top app bar carries its title at title-large (22) in every
-	// window size; the version line under it is the supporting text.
+	// window size, and nothing else: what used to sit under it was the build
+	// identity, which belongs on the About page.
 	u.title = canvas.NewText("AmneziaWG Web UI", style.Text)
 	u.title.TextSize = style.SizeTitle
-
-	version := widgets.SmallText(u.version(), style.Muted)
-	version.TextStyle = fyne.TextStyle{Monospace: true}
-
-	u.publicIP = widgets.MonoText(widgets.LabelText(lang.L("unknown"), style.Muted))
-	u.ipCaption = widgets.LabelText(lang.L("Public IP"), style.Muted)
-	ipChip := widgets.Pill(style.SurfaceAlt, container.NewHBox(
-		u.ipCaption,
-		container.NewCenter(u.publicIP),
-	))
 
 	u.statusSlot = container.NewStack(statusPill(style.Muted, lang.L("connecting…")))
 
 	u.summary = widgets.LabelText("", style.Muted)
 	summaryChip := widgets.Pill(style.SurfaceAlt, container.NewCenter(u.summary))
 
-	u.refresh = widgets.NewButton(lang.L("Refresh IP"), theme.ViewRefreshIcon(), u.refreshPublicIP)
-	u.refresh.Importance = widget.LowImportance
-
-	// The last thing in the bar is the way out of it. Same weight as the
-	// refresh action - both are quiet, and neither is what the page is for -
-	// and it sits at the end so the eye finds the facts before the exit.
+	// The last thing in the bar is the way out of it; before it, the way into
+	// everything that is about the installation rather than a tunnel. Both are
+	// quiet - neither is what the page is for.
 	u.logout = widgets.NewButton(lang.L("Log out"), theme.LogoutIcon(), u.signOut)
 	u.logout.Importance = widget.LowImportance
 
 	// The facts share one line while they fit and fold onto two when they do
-	// not: the ip, the status light, the refresh and the log-out actions keep
-	// the first line, the summary - the longest and the least urgent - takes
-	// the second. See factsLayout.
+	// not: the status light, the settings and the log-out actions keep the
+	// first line, the summary - the longest and the least urgent - takes the
+	// second. See factsLayout.
 	u.facts = container.New(&factsLayout{},
-		container.NewCenter(ipChip),
 		container.NewCenter(u.statusSlot),
 		container.NewCenter(summaryChip),
-		container.NewCenter(u.refresh),
+		container.NewCenter(settings.Menu(u.env)),
 		container.NewCenter(u.logout),
 	)
 
 	// Padding rather than a centre layout: a canvas.Text draws from the top
 	// of its box, so a 22pt line needs a few points of slack above it, or the
 	// top of the glyphs is cut by the row.
-	u.titleBlock = container.NewVBox(
-		widgets.Inset(u.title, style.Space1, style.Space1), widgets.Inset(version, style.Space1, 0))
+	u.titleBlock = container.NewVBox(widgets.Inset(u.title, style.Space1, style.Space1))
 
 	u.bar = container.New(&barLayout{}, u.titleBlock, u.facts)
 
@@ -309,7 +291,7 @@ func (b *barLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
 
 // factsLayout is the row of pills on the right of the app bar: one line when
 // there is room, and when there is not the long summary on a line of its own
-// under the ip, the status light and the actions.
+// under the status light, the settings and the exit.
 type factsLayout struct {
 	narrow bool
 }
@@ -317,7 +299,7 @@ type factsLayout struct {
 // summaryIndex is where the summary sits among the facts. It is the one fact
 // that leaves the top line when the page narrows, and the only one whose
 // position matters to this layout; the rest are placed in order.
-const summaryIndex = 2
+const summaryIndex = 1
 
 func (l *factsLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
 	if len(objects) <= summaryIndex {
@@ -402,15 +384,6 @@ func statusPill(c color.NRGBA, label string) fyne.CanvasObject {
 // build number it bumps on every package run. A bundle built by a plain "go build" carries no metadata at
 // all, so it reports itself as a development build rather than claiming a
 // version it was never given.
-func (u *UI) version() string {
-	meta := u.app.Metadata()
-	if meta.Version == "" {
-		return "dev"
-	}
-
-	return fmt.Sprintf("v%s · build %d", meta.Version, meta.Build)
-}
-
 // ── Header status ────────────────────────────────────────────────────────────
 
 // setTransport drives the status light: green while the backend answers, red
@@ -454,22 +427,6 @@ func (u *UI) unreachable() {
 // every later call is a 401.
 func (u *UI) signOut() {
 	browser.Navigate("/logout")
-}
-
-func (u *UI) setPublicIP(ip string) {
-	if ip == "" {
-		ip = lang.L("unknown")
-	}
-	fyne.Do(func() {
-		if u.publicIP.Text == ip {
-			return
-		}
-		u.publicIP.Text = ip
-		u.publicIP.Refresh()
-		// The bar was laid out with the placeholder's width: the pills after
-		// this one would keep their places and be drawn over.
-		widgets.Relayout(u.bar)
-	})
 }
 
 // clampScroll lays the page's content out again and re-checks the scroll
@@ -573,21 +530,12 @@ func (u *UI) reflow(width float32) {
 	// M3's compact top app bar drops the labels of its actions down to
 	// icons: on a phone the facts of the bar have to share 390 points
 	// between them. The title keeps its title-large size, which M3 sets at
-	// 22 in both layouts, so only the buttons change here.
-	u.refresh.SetText(lang.L("Refresh IP"))
+	// 22 in both layouts, so only the exit changes here - the settings menu
+	// is a glyph in both layouts already.
 	u.logout.SetText(lang.L("Log out"))
-	caption := lang.L("Public IP")
 	if u.narrow {
-		u.refresh.SetText("")
 		u.logout.SetText("")
-		// The address chip drops its caption for the same reason the actions
-		// drop their labels: with "Публичный IP" in front of it, the chip,
-		// the status light and the two buttons no longer fit a 390-point
-		// phone in Russian or Spanish. The value is an address on its own.
-		caption = ""
 	}
-	u.ipCaption.Text = caption
-	u.ipCaption.Refresh()
 
 	u.bar.Refresh()
 	u.charts.SetNarrow(u.narrow)

@@ -174,8 +174,12 @@ func copyViaTextArea(text string) bool {
 	return copied
 }
 
-// SaveBytes hands the viewer a generated file (the QR code image) by clicking
-// a synthetic anchor carrying a data: URL.
+// SaveBytes hands the viewer a generated file (the QR code image, a download
+// bundle, a backup) by clicking a synthetic anchor carrying a data: URL.
+//
+// A data: URL rather than a blob: the page's CSP allows the one and would need
+// a second directive for the other, and a backup is far smaller than the point
+// where base64 inflating it matters.
 func SaveBytes(name, mime string, data []byte) {
 	doc := js.Global().Get("document")
 	anchor := doc.Call("createElement", "a")
@@ -184,4 +188,54 @@ func SaveBytes(name, mime string, data []byte) {
 	doc.Get("body").Call("appendChild", anchor)
 	anchor.Call("click")
 	doc.Get("body").Call("removeChild", anchor)
+}
+
+// PickFile opens the browser's file chooser and hands back what was chosen.
+// ok is false when the chooser was dismissed.
+//
+// A WebAssembly page has no filesystem, so a restore cannot ask fyne for a
+// file: it has to read one the way a web form would, through an input element
+// and a FileReader.
+func PickFile(accept string, done func(name string, data []byte, ok bool)) {
+	doc := js.Global().Get("document")
+	body := doc.Get("body")
+
+	input := doc.Call("createElement", "input")
+	input.Set("type", "file")
+	if accept != "" {
+		input.Set("accept", accept)
+	}
+	input.Get("style").Set("display", "none")
+
+	var onChosen js.Func
+	onChosen = js.FuncOf(func(js.Value, []js.Value) any {
+		defer onChosen.Release()
+		defer body.Call("removeChild", input)
+
+		files := input.Get("files")
+		if files.Length() == 0 {
+			done("", nil, false)
+			return nil
+		}
+		file := files.Index(0)
+		name := file.Get("name").String()
+
+		reader := js.Global().Get("FileReader").New()
+		var onRead js.Func
+		onRead = js.FuncOf(func(js.Value, []js.Value) any {
+			defer onRead.Release()
+			result := js.Global().Get("Uint8Array").New(reader.Get("result"))
+			data := make([]byte, result.Length())
+			js.CopyBytesToGo(data, result)
+			done(name, data, true)
+			return nil
+		})
+		reader.Set("onload", onRead)
+		reader.Call("readAsArrayBuffer", file)
+		return nil
+	})
+
+	input.Set("onchange", onChosen)
+	body.Call("appendChild", input)
+	input.Call("click")
 }

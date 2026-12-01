@@ -30,8 +30,12 @@ amnezialink, publicip, config, sysinfo}`:
   `/api/traffic` as instantaneous, cumulative figures; the dashboard keeps the
   history and computes rates, the backend stores nothing between polls
 - `wgconf` — `.conf` text: rendering, peer markers, suspended blocks
-- `amnezialink` — `vpn://` export; `store` — `web_config.json` and schema
-  migrations; `config` — env → `Settings`; `frontend` — static assets
+- `events` — the panel's memory of what happened (a ring of the last 50) and the
+  one bus that publishes it; `notify` — the webhook that carries those events
+  out, with its queue, cooldown and delivery log
+- `amnezialink` — `vpn://` export; `store` — `web_config.json` (servers and the
+  panel's own settings) and schema migrations; `config` — env → `Settings`;
+  `frontend` — static assets
 
 ## Frontend
 - Fyne v2.8 compiled to WebAssembly (GOOS=js GOARCH=wasm)
@@ -39,7 +43,10 @@ amnezialink, publicip, config, sysinfo}`:
 
 Placement of frontend files in the `web-ui` directory: `main.go` is the entry
 point, the UI lives in `web-ui/internal/ui`, and the page, from top to bottom,
-is `dashboard` (charts), `newserver` (create form), `serverlist` (cards).
+is `dashboard` (the traffic chart), `newserver` (create form), `serverlist`
+(cards). The app bar's gear opens `settings`: the pages that are about the
+installation rather than about a tunnel - the webhook, the download bundle,
+backup and restore, diagnostics, and About.
 
 `web-ui/api` is what the two sides share, pulled into the root module via a
 `replace` directive: the wire structs, and the AmneziaWG rules that go with
