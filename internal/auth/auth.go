@@ -83,6 +83,10 @@ type Auth struct {
 	limiter *limiter
 	// trustProxy makes the client address come from X-Forwarded-For.
 	trustProxy bool
+	// onBlock, when set, is told about an address the limiter just blocked.
+	// The panel turns that into an event: an attack the operator never
+	// hears about is an attack they find in the log later.
+	onBlock func(address string, wait time.Duration)
 	// firstRunPassword is the file holding the first-start password in the
 	// clear; the first accepted credential deletes it.
 	firstRunPassword string
@@ -170,6 +174,12 @@ func WithFirstRunPassword(path string) Option {
 	return func(a *Auth) { a.firstRunPassword = path }
 }
 
+// WithBlockedHook reports addresses the login limiter has blocked, so the
+// panel can tell somebody rather than log it and hope.
+func WithBlockedHook(fn func(address string, wait time.Duration)) Option {
+	return func(a *Auth) { a.onBlock = fn }
+}
+
 // WithTOTP adds a second factor: the six digits an authenticator app holding
 // the same secret shows, required by the login form and, for a Basic
 // credential, in the X-TOTP-Code header. A code is single use - the step it
@@ -179,6 +189,15 @@ func WithFirstRunPassword(path string) Option {
 // panel password-only.
 func WithTOTP(key *totp.Key) Option {
 	return func(a *Auth) { a.totp = key }
+}
+
+// noteFailure records one wrong credential against the address and reports it
+// when it is the failure that blocked the address.
+func (a *Auth) noteFailure(c fiber.Ctx) {
+	address := a.clientIP(c)
+	if wait := a.limiter.fail(address); wait > 0 && a.onBlock != nil {
+		a.onBlock(address, wait)
+	}
 }
 
 // clientIP is the address the limiter counts and the audit log records.
@@ -382,7 +401,7 @@ func (a *Auth) authenticated(c fiber.Ctx) bool {
 	// A header that was offered and refused is a wrong password, and the
 	// limiter is the only thing that makes guessing one expensive.
 	if c.Get(fiber.HeaderAuthorization) != "" {
-		a.limiter.fail(a.clientIP(c))
+		a.noteFailure(c)
 	}
 	return false
 }

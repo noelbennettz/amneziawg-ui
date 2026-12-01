@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"amneziawg-web-ui/internal/events"
 	"amneziawg-web-ui/internal/wgconf"
 	"amneziawg-web-ui/web-ui/api"
 )
@@ -110,10 +111,12 @@ func (m *Manager) UpdateClientSuspendTime(serverID, clientID string, suspendAt *
 }
 
 // pendingSuspension identifies a client that has reached its expiry or its
-// traffic limit, and which of the two it was - the row says why it went down.
+// traffic limit, and which of the two it was - the row says why it went down,
+// and so does the event.
 type pendingSuspension struct {
-	serverID, clientID string
-	cause              string
+	serverID, clientID     string
+	serverName, clientName string
+	cause                  string
 }
 
 // runSuspender suspends clients as their expiry passes or they use up the
@@ -132,6 +135,11 @@ func (m *Manager) runSuspender() {
 // minute in which ten clients come due should not mean ten rewrites of the
 // same file.
 func (m *Manager) suspendDue(now time.Time) {
+	// The watchdog goes first: an interface that died is the reason a client
+	// is not connecting, and the operator should read that before a
+	// notification about somebody's traffic.
+	m.detectStoppedServers()
+
 	// The counters are read before anything is suspended: a client that has
 	// just used up its quota has to have that traffic counted, and the peer
 	// is about to leave the interface carrying the only record of it.
@@ -150,6 +158,7 @@ func (m *Manager) suspendDue(now time.Time) {
 		changed = true
 		ifaces[ifaceName] = true
 		fmt.Printf("Auto-suspended client %s (%s) at %s\n", it.clientID, it.cause, now.Format(time.RFC1123))
+		m.publishSuspension(it)
 	}
 
 	if !changed {
@@ -164,6 +173,27 @@ func (m *Manager) suspendDue(now time.Time) {
 			fmt.Printf("Auto-suspend on %s: %v\n", iface, err)
 		}
 	}
+}
+
+// publishSuspension reports one automatic suspension. The text is English
+// because it leaves the panel: the page is translated for the browser that
+// reads it, a webhook has one reader the panel cannot ask.
+func (m *Manager) publishSuspension(it pendingSuspension) {
+	data := map[string]string{
+		"client_id": it.clientID, "client_name": it.clientName,
+		"server_id": it.serverID, "server_name": it.serverName,
+	}
+	if it.cause == "quota" {
+		m.publish(events.ClientQuota, events.SeverityWarning,
+			fmt.Sprintf("Client %q used up its traffic", it.clientName),
+			fmt.Sprintf("Client %q on server %q reached its allowance and was suspended.", it.clientName, it.serverName),
+			data)
+		return
+	}
+	m.publish(events.ClientExpired, events.SeverityWarning,
+		fmt.Sprintf("Client %q expired", it.clientName),
+		fmt.Sprintf("Client %q on server %q reached its expiry and was suspended.", it.clientName, it.serverName),
+		data)
 }
 
 // autoSuspendLocked suspends a client whose expiry passed or whose traffic
@@ -226,11 +256,14 @@ func (m *Manager) findDue(now float64) []pendingSuspension {
 			if c.Status == "suspended" {
 				continue
 			}
+			item := pendingSuspension{serverID: srv.ID, clientID: c.ID, serverName: srv.Name, clientName: c.Name}
 			switch {
 			case c.SuspendAt != nil && now >= *c.SuspendAt:
-				items = append(items, pendingSuspension{srv.ID, c.ID, "expiry"})
+				item.cause = "expiry"
+				items = append(items, item)
 			case quotaReached(&c):
-				items = append(items, pendingSuspension{srv.ID, c.ID, "quota"})
+				item.cause = "quota"
+				items = append(items, item)
 			}
 		}
 	}

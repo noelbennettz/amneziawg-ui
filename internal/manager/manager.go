@@ -12,6 +12,8 @@ import (
 
 	"amneziawg-web-ui/internal/awg"
 	"amneziawg-web-ui/internal/config"
+	"amneziawg-web-ui/internal/events"
+	"amneziawg-web-ui/internal/notify"
 	"amneziawg-web-ui/internal/publicip"
 	"amneziawg-web-ui/internal/store"
 	"amneziawg-web-ui/internal/sysinfo"
@@ -63,6 +65,21 @@ type Manager struct {
 	// counters. Guarded by quietMu, never taken while mu is held.
 	quiet   map[string]time.Time
 	quietMu sync.Mutex
+
+	// events is the panel's record of what happened, published by the
+	// suspender, the watchdog, the login limiter and a restore. It is nil in
+	// the tests that build a Manager by hand, and every publish goes through
+	// a nil-safe helper for that reason.
+	events *events.Bus
+	// notifier posts those events to the configured webhook on its own
+	// goroutine, so a receiver that hangs cannot hold up a pass.
+	notifier *notify.Notifier
+
+	// diag caches the diagnostics answer for a moment: the page refreshes
+	// itself, and every answer runs the iptables script once per server.
+	diag   api.Diagnostics
+	diagAt time.Time
+	diagMu sync.Mutex
 }
 
 // New loads the config from st and brings it up to the current schema. It
@@ -93,8 +110,19 @@ func New(settings config.Settings, st *store.Store, tools *awg.Tools) (*Manager,
 	if store.Migrate(m.cfg) {
 		m.saveOrLog("schema migration")
 	}
+
+	// The event bus is the panel telling itself what happened; the notifier is
+	// its only consumer, and reads the webhook configuration per event so a
+	// change made in the panel takes effect without a restart.
+	m.events = events.New(eventLimit)
+	m.notifier = notify.New(m.notifierConfig)
+	m.events.Subscribe(m.notifier.Handle)
+
 	return m, nil
 }
+
+// eventLimit is how far back the diagnostics page can look.
+const eventLimit = 50
 
 // Start does what a booting backend does once the config is in memory:
 // detects the public address, brings auto-start servers up and launches the
@@ -118,6 +146,14 @@ func (m *Manager) Start() {
 	if m.settings.AutoStart {
 		m.autoStartServers()
 	}
+
+	if m.notifier != nil {
+		go m.notifier.Run()
+	}
+	m.publish(events.PanelStarted, events.SeverityInfo,
+		"The panel started",
+		"The backend came up and its servers were reconciled.",
+		map[string]string{"servers": fmt.Sprintf("%d", m.ServerCount())})
 
 	go m.runSuspender()
 

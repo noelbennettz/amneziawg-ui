@@ -67,9 +67,13 @@ func (l *limiter) retryAfter(ip string) time.Duration {
 
 // fail records a wrong password. The fifth one inside the window blocks the
 // address, and every block after that doubles.
-func (l *limiter) fail(ip string) {
+// fail records one wrong password and returns how long the address is blocked
+// for when this failure is the one that blocked it, or zero otherwise. The
+// caller reports the block, so that an operator hears about an attack without
+// reading the audit log.
+func (l *limiter) fail(ip string) time.Duration {
 	if l == nil {
-		return
+		return 0
 	}
 
 	l.mu.Lock()
@@ -90,13 +94,15 @@ func (l *limiter) fail(ip string) {
 
 	entry.failures++
 	if entry.failures < limitFailures {
-		return
+		return 0
 	}
 
 	entry.strikes++
 	entry.failures = 0
 	entry.windowStart = now
-	entry.blockedUntil = now.Add(backoff(entry.strikes))
+	wait := backoff(entry.strikes)
+	entry.blockedUntil = now.Add(wait)
+	return wait
 }
 
 // succeed forgets the address: a right password is the end of the matter.

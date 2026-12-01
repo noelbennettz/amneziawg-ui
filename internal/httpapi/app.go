@@ -125,6 +125,19 @@ func (h *Handlers) RegisterRoutes(app *fiber.App) {
 	// a POST: a link prefetch or a scanner's GET must not set it off.
 	r.Post("/system/refresh-ip", h.refreshIP)
 	r.Get("/system/iptables-test", h.iptablesTest)
+
+	// Settings, events and the diagnostics page they share. The webhook state
+	// lives in web_config.json with everything else, so it travels in a
+	// backup and is changed under the same lock as a server.
+	r.Get("/settings", h.getSettings)
+	r.Put("/settings", h.updateSettings)
+	r.Post("/settings/webhook/test", h.testWebhook)
+	r.Get("/system/diagnostics", h.getDiagnostics)
+	r.Get("/system/audit-log", h.downloadAuditLog)
+
+	// Backup and restore. Both carry the passphrase, so neither is a GET.
+	r.Post("/backup", h.downloadBackup)
+	r.Post("/backup/restore", h.restoreBackup)
 }
 
 // fail turns a manager error into a response. The status code comes from the

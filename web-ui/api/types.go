@@ -405,8 +405,9 @@ type SystemEnvironment struct {
 	AutoStartServers bool   `json:"auto_start_servers"`
 	DefaultMTU       int    `json:"default_mtu"`
 	DefaultSubnet    string `json:"default_subnet"`
-	DefaultPort      int    `json:"default_port"`
-	DefaultDNS       string `json:"default_dns"`
+
+	DefaultPort int    `json:"default_port"`
+	DefaultDNS  string `json:"default_dns"`
 }
 
 // SystemMetrics is one instantaneous reading of the host the backend runs
@@ -444,4 +445,126 @@ type TrafficSnapshot struct {
 	ClientTraffic map[string]map[string]ClientTraffic `json:"client_traffic"`
 	ServerTraffic map[string]InterfaceTraffic         `json:"server_traffic"`
 	System        SystemMetrics                       `json:"system"`
+}
+
+// ── Settings, events and diagnostics ────────────────────────────────────────
+
+// WebhookConfig is the stored webhook: the address the panel posts to, the
+// secret it signs with, and which kinds of event it wants. The URL carries a
+// token in most services (ntfy, Slack, Discord all do), so the HTTP layer
+// masks it in every response - see SettingsView.
+type WebhookConfig struct {
+	Enabled bool     `json:"enabled"`
+	URL     string   `json:"url"`
+	Secret  string   `json:"secret"`
+	Events  []string `json:"events"`
+}
+
+// PanelSettings is the panel's own configuration, stored next to the servers
+// in web_config.json so that a backup of the volume carries it.
+type PanelSettings struct {
+	Webhook WebhookConfig `json:"webhook"`
+}
+
+// SettingsView is what GET /api/settings answers: the webhook with its secret
+// blanked and its URL reduced to scheme and host.
+type SettingsView struct {
+	Webhook WebhookView `json:"webhook"`
+}
+
+// WebhookView is one webhook as the page may see it.
+type WebhookView struct {
+	Enabled bool `json:"enabled"`
+	// URL is masked: "https://ntfy.sh/…" keeps the service and drops the
+	// token. Empty when nothing is configured.
+	URL       string   `json:"url"`
+	HasSecret bool     `json:"has_secret"`
+	Events    []string `json:"events"`
+}
+
+// UpdateSettingsRequest is the payload of PUT /api/settings. Every field is
+// optional and an omitted one is left alone.
+type UpdateSettingsRequest struct {
+	Webhook *WebhookUpdate `json:"webhook"`
+}
+
+// WebhookUpdate changes a webhook. URL "" clears it; Secret nil keeps the one
+// stored and Secret "" removes it; Events nil keeps the set, and an empty
+// list means every kind.
+type WebhookUpdate struct {
+	Enabled *bool     `json:"enabled"`
+	URL     *string   `json:"url"`
+	Secret  *string   `json:"secret"`
+	Events  *[]string `json:"events"`
+}
+
+// Event is one thing worth telling somebody about: it is what the panel keeps
+// in its ring buffer for the diagnostics page and what leaves in a webhook
+// payload. Time is epoch seconds.
+type Event struct {
+	ID       string            `json:"id"`
+	Kind     string            `json:"kind"`
+	Severity string            `json:"severity"`
+	Title    string            `json:"title"`
+	Text     string            `json:"text"`
+	Data     map[string]string `json:"data,omitempty"`
+	Time     float64           `json:"time"`
+}
+
+// Delivery is one attempt to hand an event to the webhook, kept so that a
+// receiver that answers 500 is visible as such instead of as silence.
+type Delivery struct {
+	Time   float64 `json:"time"`
+	Kind   string  `json:"kind"`
+	Status int     `json:"status"`
+	Error  string  `json:"error,omitempty"`
+	Millis int64   `json:"millis"`
+}
+
+// DiagnosticCheck is one line of the diagnostics page. Severity is "ok",
+// "warn", "fail" or "info"; Action says what to do about a warn or a fail and
+// is empty for a check that passed.
+type DiagnosticCheck struct {
+	ID       string `json:"id"`
+	Severity string `json:"severity"`
+	Title    string `json:"title"`
+	Detail   string `json:"detail"`
+	Action   string `json:"action,omitempty"`
+}
+
+// DiagnosticServer is one server as the diagnostics page reads it: what the
+// operator set, what was detected, and whether a client has reached it lately.
+type DiagnosticServer struct {
+	ID            string  `json:"id"`
+	Name          string  `json:"name"`
+	Interface     string  `json:"interface"`
+	Status        string  `json:"status"`
+	Endpoint      string  `json:"endpoint"`
+	Detected      string  `json:"detected"`
+	Clients       int     `json:"clients"`
+	LastHandshake float64 `json:"last_handshake"` // seconds ago, negative when never
+}
+
+// Diagnostics is the payload of GET /api/system/diagnostics.
+type Diagnostics struct {
+	GeneratedAt float64            `json:"generated_at"`
+	Checks      []DiagnosticCheck  `json:"checks"`
+	Servers     []DiagnosticServer `json:"servers"`
+	Host        SystemMetrics      `json:"host"`
+	Events      []Event            `json:"events"`
+	Deliveries  []Delivery         `json:"deliveries"`
+}
+
+// BackupRequest is the payload of POST /api/backup: the passphrase the archive
+// is encrypted with. It is not stored anywhere.
+type BackupRequest struct {
+	Passphrase string `json:"passphrase"`
+}
+
+// BackupResult is what a restore answers.
+type BackupResult struct {
+	Restored bool   `json:"restored"`
+	Servers  int    `json:"servers"`
+	Clients  int    `json:"clients"`
+	Message  string `json:"message"`
 }

@@ -529,3 +529,87 @@ func TestResetClientTrafficEndpoint(t *testing.T) {
 		t.Errorf("unknown client: status = %d, want 404", status)
 	}
 }
+
+// The settings endpoint stores the webhook, validates it, and never hands the
+// address or the secret back in full.
+func TestSettingsWebhookIsMasked(t *testing.T) {
+	app, m, _ := newTestAPI(t)
+
+	status, body := call(t, app, http.MethodGet, "/api/settings", "")
+	if status != http.StatusOK {
+		t.Fatalf("GET settings: %d (%s)", status, body)
+	}
+	if !strings.Contains(string(body), `"enabled":false`) {
+		t.Errorf("fresh settings = %s", body)
+	}
+
+	// Nothing configured yet, so there is nothing to test: the button is not
+	// a way to make the panel POST somewhere of the caller's choosing.
+	if status, _ := call(t, app, http.MethodPost, "/api/settings/webhook/test", ""); status != http.StatusBadRequest {
+		t.Errorf("test with no webhook: %d, want 400", status)
+	}
+
+	status, body = call(t, app, http.MethodPut, "/api/settings",
+		`{"webhook":{"enabled":true,"url":"https://ntfy.sh/very-secret-topic","secret":"s3cret"}}`)
+	if status != http.StatusOK {
+		t.Fatalf("PUT settings: %d (%s)", status, body)
+	}
+	if strings.Contains(string(body), "very-secret-topic") || strings.Contains(string(body), "s3cret") {
+		t.Errorf("the answer handed the webhook back: %s", body)
+	}
+	if !strings.Contains(string(body), `"has_secret":true`) || !strings.Contains(string(body), `https://ntfy.sh/…`) {
+		t.Errorf("masked settings = %s", body)
+	}
+	if stored := m.Settings().Webhook; stored.URL != "https://ntfy.sh/very-secret-topic" || stored.Secret != "s3cret" {
+		t.Errorf("stored = %+v", stored)
+	}
+
+	status, body = call(t, app, http.MethodPut, "/api/settings", `{"webhook":{"url":"ftp://example.com/x"}}`)
+	if status != http.StatusBadRequest {
+		t.Errorf("an ftp address: %d (%s)", status, body)
+	}
+	status, body = call(t, app, http.MethodPut, "/api/settings", `{"webhook":{"events":["client.sneezed"]}}`)
+	if status != http.StatusBadRequest {
+		t.Errorf("an unpublished event: %d (%s)", status, body)
+	}
+
+}
+
+// The diagnostics page answers with checks even on a machine with no tunnel.
+func TestDiagnosticsListsChecks(t *testing.T) {
+	app, _, _ := newTestAPI(t)
+
+	status, body := call(t, app, http.MethodGet, "/api/system/diagnostics", "")
+	if status != http.StatusOK {
+		t.Fatalf("GET diagnostics: %d (%s)", status, body)
+	}
+	var diag api.Diagnostics
+	if err := json.Unmarshal(body, &diag); err != nil {
+		t.Fatalf("diagnostics body: %v", err)
+	}
+	if len(diag.Checks) == 0 || diag.GeneratedAt == 0 {
+		t.Fatalf("diagnostics = %+v", diag)
+	}
+
+	seen := map[string]bool{}
+	for _, check := range diag.Checks {
+		seen[check.ID] = true
+		if check.Severity == "" || check.Title == "" {
+			t.Errorf("malformed check: %+v", check)
+		}
+	}
+	for _, want := range []string{"tools", "tun", "servers", "endpoint", "proxy"} {
+		if !seen[want] {
+			t.Errorf("no %q check in %+v", want, diag.Checks)
+		}
+	}
+}
+
+// With auditing off there is no log, and the page says so rather than handing
+// out an empty file.
+func TestAuditLogDownload404WhenOff(t *testing.T) {
+	app, _, _ := newTestAPI(t)
+	if status, _ := call(t, app, http.MethodGet, "/api/system/audit-log", ""); status != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", status)
+	}
+}

@@ -106,7 +106,7 @@ func (a *Auth) submitLogin(c fiber.Ctx) error {
 	}
 
 	if !a.Check(user, c.FormValue("password")) {
-		a.limiter.fail(a.clientIP(c))
+		a.noteFailure(c)
 		a.audit.Record(audit.Event{
 			Event:  audit.EventLoginFailed,
 			User:   user,
@@ -128,7 +128,7 @@ func (a *Auth) submitLogin(c fiber.Ctx) error {
 	// was - the person who mistyped their own code knows, and anybody else
 	// learns nothing.
 	if !a.secondFactorValid(c.FormValue("totp")) {
-		a.limiter.fail(a.clientIP(c))
+		a.noteFailure(c)
 		a.audit.Record(audit.Event{
 			Event:  audit.EventLoginFailed,
 			User:   user,

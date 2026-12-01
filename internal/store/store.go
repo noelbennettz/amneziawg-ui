@@ -26,6 +26,11 @@ type AppConfig struct {
 	// Clients slice of the server it belongs to. There is no second copy to
 	// keep in sync.
 	Servers []api.Server `json:"servers"`
+
+	// Settings is the panel's own configuration - the webhook today. It lives
+	// beside the servers so that a backup of the volume carries it, and so
+	// that a restore brings it back with everything else.
+	Settings api.PanelSettings `json:"settings"`
 }
 
 // Store reads and writes the config file at one path.

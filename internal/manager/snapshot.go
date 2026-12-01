@@ -78,6 +78,13 @@ func (m *Manager) ClientCount() int {
 	return n
 }
 
+// ServerCount is how many servers the panel holds.
+func (m *Manager) ServerCount() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return len(m.cfg.Servers)
+}
+
 // copyServers returns a detached copy of the current server list.
 func (m *Manager) copyServers() []api.Server {
 	m.mu.RLock()

@@ -132,6 +132,10 @@ func main() {
 		auth.WithTrustProxy(settings.TrustProxy),
 		auth.WithTOTP(secondFactor),
 		auth.WithFirstRunPassword(settings.FirstRunPasswordFile),
+		// An address blocked after five wrong passwords is an attack in
+		// progress; the operator hears about it through the same webhook as
+		// everything else rather than finding it in the audit log later.
+		auth.WithBlockedHook(mgr.PublishLoginBlocked),
 	)
 	app.Use(guard.Middleware())
 	// A write has to prove it came from this page, not from one that made

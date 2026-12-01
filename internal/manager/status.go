@@ -70,6 +70,18 @@ func (m *Manager) noteServerStatus(iface, status string) {
 	m.statuses[iface] = seen
 }
 
+// lastObserved reports the last state this process recorded for the interface,
+// however old it is. The status cache expires after statusTTL so that callers
+// get a fresh answer, but the observation itself is the only memory of an
+// interface having been up: the watchdog asks this, not the cache, or an
+// interface that died while nobody was looking would look like one that was
+// never started.
+func (m *Manager) lastObserved(iface string) string {
+	m.statusMu.Lock()
+	defer m.statusMu.Unlock()
+	return m.statuses[iface].status
+}
+
 // interfaceUptime is how long the interface has been up, in seconds, as far
 // as this process has seen it: zero for one that is down or never observed.
 // The record outlives statusTTL on purpose - the cache expiring is not the
