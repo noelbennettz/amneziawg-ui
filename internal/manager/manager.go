@@ -12,6 +12,7 @@ import (
 
 	"amneziawg-web-ui/internal/awg"
 	"amneziawg-web-ui/internal/config"
+	"amneziawg-web-ui/internal/dnsproxy"
 	"amneziawg-web-ui/internal/events"
 	"amneziawg-web-ui/internal/notify"
 	"amneziawg-web-ui/internal/publicip"
@@ -80,6 +81,17 @@ type Manager struct {
 	diag   api.Diagnostics
 	diagAt time.Time
 	diagMu sync.Mutex
+
+	// forwarders are the DNS proxies answering on the servers' tunnel
+	// addresses, keyed by interface. A nil map means "no forwarders in this
+	// manager", which is what the hand-built test managers get; production
+	// initialises it in New.
+	forwarders   map[string]*dnsproxy.Forwarder
+	forwardersMu sync.Mutex
+	// forwardersOpMu serialises start/stop/reconcile as a whole. A toggle
+	// and a stop arriving together must not leave a listener behind after
+	// the switch was turned off.
+	forwardersOpMu sync.Mutex
 }
 
 // New loads the config from st and brings it up to the current schema. It
@@ -91,12 +103,13 @@ type Manager struct {
 // client and private key with it.
 func New(settings config.Settings, st *store.Store, tools *awg.Tools) (*Manager, error) {
 	m := &Manager{
-		settings: settings,
-		store:    st,
-		tools:    tools,
-		host:     sysinfo.Default(settings.WireguardConfigDir),
-		started:  time.Now(),
-		statuses: map[string]statusObservation{},
+		settings:   settings,
+		store:      st,
+		tools:      tools,
+		host:       sysinfo.Default(settings.WireguardConfigDir),
+		started:    time.Now(),
+		statuses:   map[string]statusObservation{},
+		forwarders: map[string]*dnsproxy.Forwarder{},
 		detect: func() string {
 			return publicip.Detect(tools.RouteSourceIP, tools.RouteSourceIP6)
 		},
@@ -146,6 +159,11 @@ func (m *Manager) Start() {
 	if m.settings.AutoStart {
 		m.autoStartServers()
 	}
+
+	// A server that was already up when this process started - a restart in
+	// host-network mode leaves the interface behind - still needs its DNS
+	// proxy, even though auto-start has nothing to do for it.
+	m.reconcileDNSForwarders()
 
 	if m.notifier != nil {
 		go m.notifier.Run()

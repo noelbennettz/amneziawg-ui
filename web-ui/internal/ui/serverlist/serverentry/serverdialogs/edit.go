@@ -31,9 +31,24 @@ func ShowEdit(e *env.Env, srv api.Server) {
 	mtu := widgets.EntryWithText(strconv.Itoa(srv.MTU))
 	autoStart := widgets.NewSwitch(srv.AutoStart, nil)
 
+	// The stored list stays visible either way; it is simply not what a client
+	// receives while the server answers DNS itself.
+	if srv.DNSViaServer {
+		dns.Disable()
+	}
+	dnsViaServer := widgets.NewSwitch(srv.DNSViaServer, func(on bool) {
+		if on {
+			dns.Disable()
+			return
+		}
+		dns.Enable()
+	})
+
 	content := container.NewVBox(
 		widgets.Field(lang.L("Endpoint"), endpoint,
 			lang.L("host or address clients connect to; empty follows the detected public IP")),
+		widgets.ToggleRow(lang.L("Use this server as the clients' DNS resolver"), dnsViaServer),
+		widgets.MutedNote(lang.L("Clients get this server's tunnel address as DNS; the server forwards their queries to its own system resolver.")),
 		// DNS and MTU are the same three letters in every language and are
 		// not translated, so they are not run through lang.L.
 		widgets.Field("DNS", dns,
@@ -55,7 +70,8 @@ func ShowEdit(e *env.Env, srv api.Server) {
 			}
 
 			resolvers := splitResolvers(dns.Text)
-			if len(resolvers) == 0 {
+			dnsOn := dnsViaServer.Checked()
+			if !dnsOn && len(resolvers) == 0 {
 				e.Notify.Fail(errors.New(lang.L("At least one DNS server is required")))
 				return false
 			}
@@ -74,10 +90,11 @@ func ShowEdit(e *env.Env, srv api.Server) {
 
 			start := autoStart.Checked()
 			req := api.UpdateServerRequest{
-				Endpoint:  &endpointText,
-				DNS:       &resolvers,
-				MTU:       &mtuValue,
-				AutoStart: &start,
+				Endpoint:     &endpointText,
+				DNS:          &resolvers,
+				DNSViaServer: &dnsOn,
+				MTU:          &mtuValue,
+				AutoStart:    &start,
 			}
 
 			go func() {

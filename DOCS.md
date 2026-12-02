@@ -121,12 +121,13 @@ their stored parameters have no flags, and the absence of a flag means "off".
 *   **Client management**: generate and download client configs, suspend and reactivate a client on a running server, and give a client an expiry or a traffic allowance — either one suspends it on its own, see [Expiry and traffic allowance](#expiry-and-traffic-allowance)
 *   **Monitoring**: server status, traffic and connections refresh automatically by polling the REST API
 *   **Notifications**: one webhook, told about the things worth waking up for - a client that expired, an allowance that ran out, a server that stopped on its own, an address blocked at login - signed, so the receiver can prove where it came from
-*   **Diagnostics**: a page that checks the tunnel device, the tools, the firewall, the public address, the last handshake and the proxy setting, and says what to do about each
+*   **Diagnostics**: a page that checks the tunnel device, the tools, the firewall, the public address, the DNS proxy, the last handshake and the proxy setting, and says what to do about each
 *   **Backup**: the whole panel in one encrypted file, and a restore that refuses to run under a live tunnel
 *   **Download bundle**: every client's `.conf`, its `vpn://` link, its QR image and a CSV of the clients in one `.zip`
 *   **Auto-start**: servers come up automatically when the container restarts
 *   **iptables automation**: firewall rules without manual work
 *   **Your own values**: MTU, subnet, port, DNS, endpoint and any AmneziaWG 3.x obfuscation parameter are configurable per server
+*   **DNS through the server**: a new server hands its own tunnel address to clients by default and forwards their queries to the resolver the container already uses — see [DNS](#dns)
 *   **QR code**: a client config can be viewed, copied and downloaded as text, as a `.conf` file or as a QR code
 *   **Native AmneziaVPN link**: export a client config as a `vpn://…` link that the official app recognises as AmneziaWG 3.x
 *   **Config viewer**: both server and client configs open straight from the UI
@@ -287,6 +288,35 @@ address automatically.
     appends the addresses to the `.conf` files on startup (the `Address` line
     and the peers' `AllowedIPs`), so servers do not have to be recreated.
 
+## DNS
+
+By default a new server is its clients' DNS resolver. The client configs carry
+the server's tunnel address — `10.x.x.1`, plus the ULA address when IPv6 is on
+— instead of `8.8.8.8`, and the panel runs a small DNS proxy on those
+addresses. The proxy forwards queries to the nameservers in
+`/etc/resolv.conf`: the host's resolvers on Docker's default bridge, Docker's
+embedded resolver (`127.0.0.11`) on a user-defined network, or the host's own
+resolver with `network_mode: host`. Nothing has to be installed or
+published, and the listener is bound to the tunnel addresses only, so it is not
+an open resolver on the host's uplink. The upstream is whatever the container
+itself uses; to change it, set Docker's `dns:` for the service or the host's
+resolver, not a per-server field.
+
+The create form's **Use this server as the clients' DNS resolver** switch is on
+by default. Turning it off writes the server's own `DNS` list (what
+`DEFAULT_DNS` seeds) into client configs instead. The list is kept while the
+switch is on, so turning it back off needs no retyping. The same switch is in
+the server's edit dialog; a server created before this feature keeps its custom
+list until it is turned on. A config already imported by a client is not
+rewritten: download and import it again after changing the switch.
+
+A client whose `AllowedIPs` is narrowed so that it does not include the
+server's tunnel address cannot reach the proxy. The default
+`0.0.0.0/0, ::/0` does. With `network_mode: host`, a resolver already listening
+on `0.0.0.0:53` on the host has the port before the panel does; the
+Diagnostics page reports the missing listener, and the default bridge mode does
+not have this conflict.
+
 ## Architecture
 
 ### Components
@@ -306,6 +336,9 @@ address automatically.
 *   `internal/awg` — the only place that shells out: `awg`, `awg-quick`,
     `ip link`, the iptables scripts — behind the `Runner` interface, which the
     tests replace with the fake from `internal/awg/awgtest`
+*   `internal/dnsproxy` — the per-server DNS listener on the tunnel addresses:
+    UDP and TCP, forwarding to the nameservers in `/etc/resolv.conf`, with a
+    SERVFAIL when no upstream answers. See [DNS](#dns)
 *   `internal/wgconf` — the `.conf` text: rendering the `[Interface]` and the
     client config (one shared AmneziaWG 3.x parameter block for both sides),
     peer-block markers, suspended blocks, the default I1–I5
@@ -554,6 +587,7 @@ Content-Type: application/json
   "mtu": 1280,
   "endpoint": "vpn.example.com",
   "dns": "8.8.8.8,1.1.1.1",
+  "dns_via_server": true,
   "obfuscation": true,
   "auto_start": true,
   "obfuscation_params": {
@@ -574,7 +608,10 @@ Content-Type: application/json
 ```
 
 `endpoint` and `dns` are optional: without them the detected public IP and
-`DEFAULT_DNS` are used. `dns` accepts either a comma separated string or an
+`DEFAULT_DNS` are used. `dns_via_server` is on by default: the `dns` list is
+then stored but not written into client configs, which receive the server's
+tunnel address instead; set it to `false` to put the list back in the configs.
+`dns` accepts either a comma separated string or an
 array of strings, on either stack (`2606:4700:4700::1111` is a resolver like
 any other). `endpoint` is a host on its own — a name, an IPv4 address, or an
 IPv6 literal with or without brackets — and a value carrying a port
@@ -745,6 +782,7 @@ Content-Type: application/json
 {
   "endpoint": "vpn.example.com",
   "dns": ["8.8.8.8", "2606:4700:4700::1111"],
+  "dns_via_server": true,
   "mtu": 1280,
   "auto_start": true
 }
@@ -752,9 +790,10 @@ Content-Type: application/json
 
 Every field is optional and an omitted one is left alone. `endpoint` is the
 host clients dial; an empty string clears it, so the server follows the
-detected public address again. `dns` and `mtu` are what new client configs are
-generated from, and `auto_start` is whether the server comes up with the
-container.
+detected public address again. `dns` is the stored custom list, `dns_via_server`
+switches between that list and the server's own tunnel address, and `mtu` is
+what new client configs are generated from. `auto_start` is whether the server
+comes up with the container.
 
 `mtu` may only change while the interface is down (`409` otherwise: the
 interface has to be re-created), and the new value is validated against the
@@ -1257,7 +1296,7 @@ the two failures that happen before anything is logged by the panel itself.
 | `DEFAULT_MTU` | `1280` | Default MTU for new servers: what the panel's form defaults to, and what an API request that omits `mtu` gets. With obfuscation enabled the usable ceiling is 1425, because `S4` has to leave the whole packet under a 1500-byte path |
 | `DEFAULT_SUBNET` | `10.0.0.0/24` | Default subnet for new servers: the first one the panel's form offers — a second server moves to the next `/24` of the same block — and what an API request that omits `subnet` gets |
 | `DEFAULT_PORT` | `54844` | Default port for new servers: what the panel's form defaults to, and what an API request that omits `port` gets. `docker-compose.yml` publishes exactly this one over UDP |
-| `DEFAULT_DNS` | `8.8.8.8,1.1.1.1` | Default DNS servers for clients: what the panel's form defaults to, and what an API request that omits `dns` gets. IPv4 and IPv6 resolvers are both accepted — a client on an IPv6-only network needs a v6 one |
+| `DEFAULT_DNS` | `8.8.8.8,1.1.1.1` | Default DNS servers for clients: what the panel's form defaults to, and what an API request that omits `dns` gets. A new server stores this list but, while its **Use this server as the clients' DNS resolver** switch is on (the default), client configs receive the server's tunnel address instead; the list is what the switch falls back to. IPv4 and IPv6 resolvers are both accepted — a client on an IPv6-only network needs a v6 one |
 
 ### Compose parameters
 

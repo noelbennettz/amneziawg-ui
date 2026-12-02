@@ -80,6 +80,11 @@ func TestCreateServer(t *testing.T) {
 	if !slices.Equal(server.DNS, wantDNS) {
 		t.Errorf("dns = %v, want DEFAULT_DNS %v", server.DNS, wantDNS)
 	}
+	// The stored list is not what clients receive unless the switch is off:
+	// a new server answers DNS itself by default.
+	if !server.DNSViaServer {
+		t.Error("a new server did not default to answering DNS itself")
+	}
 	// The simple mode sends no endpoint, so the server stores none and follows
 	// the detected public IP - which is what makes Refresh IP reach the configs
 	// it generates. A value copied in here would freeze the address for good.

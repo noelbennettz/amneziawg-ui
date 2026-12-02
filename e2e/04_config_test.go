@@ -36,6 +36,11 @@ func TestClientConfig(t *testing.T) {
 	if !strings.Contains(configs.CleanConfig, clients[0].ClientIPV6+"/128") {
 		t.Errorf("clean_config lacks the client's IPv6 address %s:\n%s", clients[0].ClientIPV6, configs.CleanConfig)
 	}
+	// The client is handed the server's own tunnel address, not the stored
+	// public resolver list.
+	if !strings.Contains(configs.CleanConfig, "DNS = "+server.ServerIP) {
+		t.Errorf("clean_config does not use the server as DNS:\n%s", configs.CleanConfig)
+	}
 	serverConfig := getJSON[api.ServerConfig](t, "/api/servers/"+server.ID+"/config")
 	if !strings.Contains(serverConfig.ConfigContent, clients[0].ClientIPV6+"/128") {
 		t.Errorf("the server does not route the client's IPv6 address:\n%s", serverConfig.ConfigContent)

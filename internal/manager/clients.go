@@ -54,6 +54,7 @@ func (m *Manager) ClientConfig(serverID, clientID string, includeComments bool) 
 	if err != nil {
 		return "", err
 	}
+	srv.DNS = m.effectiveDNS(&srv)
 	return wgconf.ClientConf(&srv, &client, m.endpointFor(&srv), includeComments), nil
 }
 
@@ -63,6 +64,7 @@ func (m *Manager) ClientLink(serverID, clientID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	srv.DNS = m.effectiveDNS(&srv)
 	return amnezialink.Build(&srv, &client, m.endpointFor(&srv))
 }
 
@@ -86,6 +88,7 @@ func (m *Manager) clientConfigOf(serverID string, client *api.Client) string {
 	if !ok {
 		return ""
 	}
+	srv.DNS = m.effectiveDNS(&srv)
 	return wgconf.ClientConf(&srv, client, m.endpointFor(&srv), true)
 }
 

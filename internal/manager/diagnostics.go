@@ -116,6 +116,7 @@ func (m *Manager) collectDiagnostics() api.Diagnostics {
 
 	out.Checks = append(out.Checks, diskCheck(out.Host.Storage))
 	out.Checks = append(out.Checks, m.endpointCheck())
+	out.Checks = append(out.Checks, m.dnsCheck())
 	out.Checks = append(out.Checks, m.serversCheck(&out))
 	return out
 }

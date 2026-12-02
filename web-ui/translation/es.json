@@ -42,6 +42,7 @@
   "Client name": "Nombre del cliente",
   "Clients": "Clientes",
   "Clients ({{.Count}})": "Clientes ({{.Count}})",
+  "Clients get this server's tunnel address as DNS; the server forwards their queries to its own system resolver.": "Los clientes reciben la dirección de túnel de este servidor como DNS; el servidor reenvía sus consultas a su propio resolución del sistema.",
   "Close": "Close",
   "Commit": "Commit",
   "Contents": "Contenido",
@@ -56,6 +57,7 @@
   "Created: {{.When}}": "Creado: {{.When}}",
   "Creating…": "Creando…",
   "DNS servers": "Servidores DNS",
+  "DNS via server": "DNS vía servidor",
   "Default I-settings": "I-settings predeterminados",
   "Delete \"{{.Name}}\" and all of its clients?": "¿Eliminar «{{.Name}}» y todos sus clientes?",
   "Delete \"{{.Name}}\"?": "¿Eliminar «{{.Name}}»?",
@@ -215,6 +217,7 @@
   "Traffic: {{.Used}} of {{.Limit}}": "Tráfico: {{.Used}} de {{.Limit}}",
   "ULA /64, e.g. fd42:ab12::/64; empty picks a free one. Clients get an address here and reach IPv6 through NAT6.": "ULA /64, p. ej. fd42:ab12::/64; vacío elige una libre. Los clientes reciben una dirección aquí y llegan a IPv6 mediante NAT6.",
   "Unticking everything is the same as ticking everything: a webhook with no list gets every event.": "Desmarcar todo equivale a marcarlo todo: un webhook sin lista recibe todos los eventos.",
+  "Use this server as the clients' DNS resolver": "Usar este servidor como resolución DNS de los clientes",
   "Used": "Usado",
   "VPN traffic, last 5 minutes": "Tráfico VPN, últimos 5 minutos",
   "Valid IPv6 subnet is required (e.g. fd42:ab12::/64), or leave it empty": "Se requiere una subred IPv6 válida (p. ej. fd42:ab12::/64), o déjala vacía",
@@ -332,8 +335,8 @@
   "{{.Count}} clients": "{{.Count}} clients",
   "{{.Count}} cores": "{{.Count}} cores",
   "{{.Count}} need attention": {
-    "one": "{{.Count}} cliente requiere atención",
     "many": "{{.Count}} de clientes requieren atención",
+    "one": "{{.Count}} cliente requiere atención",
     "other": "{{.Count}} clientes requieren atención"
   },
   "{{.Count}}d": "{{.Count}}d",

@@ -131,6 +131,9 @@ func TestSimpleModePayloadIsValid(t *testing.T) {
 	if req.DNS != DefaultDNS {
 		t.Errorf("DNS = %v, want %q", req.DNS, DefaultDNS)
 	}
+	if req.DNSViaServer == nil || !*req.DNSViaServer {
+		t.Errorf("DNSViaServer = %v, want the simple mode to use the server itself", req.DNSViaServer)
+	}
 	if req.Endpoint != "" {
 		t.Errorf("Endpoint = %q, want it left to the backend's detected public IP", req.Endpoint)
 	}

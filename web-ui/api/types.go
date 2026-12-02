@@ -95,10 +95,15 @@ type Server struct {
 	ObfuscationParams  *ObfuscationParams `json:"obfuscation_params"`
 	AutoStart          bool               `json:"auto_start"`
 	DNS                []string           `json:"dns"`
-	Clients            []Client           `json:"clients"`
-	UnboundNATIPs      []string           `json:"unbound_nat_ips"`
-	UnboundNATIPsV6    []string           `json:"unbound_nat_ips_v6"`
-	CreatedAt          float64            `json:"created_at"`
+	// DNSViaServer makes the server itself the clients' resolver: their
+	// configs carry the server's tunnel address, and the server forwards
+	// their queries to the resolver it was started with. DNS above stays
+	// stored so turning the switch off brings the custom list back.
+	DNSViaServer    bool     `json:"dns_via_server"`
+	Clients         []Client `json:"clients"`
+	UnboundNATIPs   []string `json:"unbound_nat_ips"`
+	UnboundNATIPsV6 []string `json:"unbound_nat_ips_v6"`
+	CreatedAt       float64  `json:"created_at"`
 }
 
 // Client holds a WireGuard client configuration.
@@ -146,13 +151,17 @@ type Client struct {
 
 // CreateServerRequest is the payload to create a new server.
 type CreateServerRequest struct {
-	Name              string             `json:"name"`
-	Port              int                `json:"port"`
-	Subnet            string             `json:"subnet"`
-	SubnetV6          string             `json:"subnet_v6"`
-	MTU               int                `json:"mtu"`
-	Endpoint          string             `json:"endpoint"`
-	DNS               any                `json:"dns"`
+	Name     string `json:"name"`
+	Port     int    `json:"port"`
+	Subnet   string `json:"subnet"`
+	SubnetV6 string `json:"subnet_v6"`
+	MTU      int    `json:"mtu"`
+	Endpoint string `json:"endpoint"`
+	DNS      any    `json:"dns"`
+	// DNSViaServer is the create form's switch: nil means on, because a new
+	// server without a reason to use a public resolver should use the one
+	// the container already has.
+	DNSViaServer      *bool              `json:"dns_via_server"`
 	Obfuscation       *bool              `json:"obfuscation"`
 	ObfuscationParams *ObfuscationParams `json:"obfuscation_params"`
 	AutoStart         *bool              `json:"auto_start"`
@@ -200,8 +209,12 @@ type UpdateServerRequest struct {
 	// Endpoint is the host clients dial; "" clears it, so the server follows
 	// the detected public address again.
 	Endpoint *string `json:"endpoint"`
-	// DNS is the resolver list written into new client configs.
+	// DNS is the resolver list written into new client configs. It is kept
+	// while DNSViaServer is on, so turning the switch off restores it.
 	DNS *[]string `json:"dns"`
+	// DNSViaServer switches the clients between that list and the server's
+	// own tunnel address.
+	DNSViaServer *bool `json:"dns_via_server"`
 	// MTU may only change while the interface is down.
 	MTU       *int  `json:"mtu"`
 	AutoStart *bool `json:"auto_start"`
@@ -284,8 +297,12 @@ type ServerInfo struct {
 	Clients            []Client           `json:"clients"`
 	CreatedAt          float64            `json:"created_at"`
 	PublicKey          string             `json:"public_key"`
-	DNS                []string           `json:"dns"`
-	DefaultISettings   ISettings          `json:"default_i_settings"`
+	// DNS is what a client config receives, so it is the server's tunnel
+	// address while DNSViaServer is on. The stored custom list is not
+	// repeated here; the edit dialog reads it from the server itself.
+	DNS              []string  `json:"dns"`
+	DNSViaServer     bool      `json:"dns_via_server"`
+	DefaultISettings ISettings `json:"default_i_settings"`
 }
 
 // ServerConfig is the payload of GET /api/servers/:id/config.

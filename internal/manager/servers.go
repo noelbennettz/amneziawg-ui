@@ -82,7 +82,8 @@ func (m *Manager) ServerInfo(id string) (api.ServerInfo, error) {
 		Clients:            clients,
 		CreatedAt:          srv.CreatedAt,
 		PublicKey:          srv.ServerPublicKey,
-		DNS:                srv.DNS,
+		DNS:                m.effectiveDNS(&srv),
+		DNSViaServer:       srv.DNSViaServer,
 		DefaultISettings:   wgconf.DefaultISettings(),
 	}, nil
 }
@@ -173,9 +174,20 @@ func (m *Manager) CreateServer(req api.CreateServerRequest) (*api.Server, error)
 		endpoint = host
 	}
 
+	// A new server uses the resolver the container already has unless the
+	// caller says otherwise. The custom list is still stored, so turning the
+	// switch off later needs no retyping.
+	dnsViaServer := true
+	if req.DNSViaServer != nil {
+		dnsViaServer = *req.DNSViaServer
+	}
+
 	dnsServers := parseDNS(req.DNS)
 	if len(dnsServers) == 0 {
 		dnsServers = m.settings.DNSServers
+	}
+	if !dnsViaServer && len(dnsServers) == 0 {
+		return nil, fmt.Errorf("%w: at least one DNS server is required when the server does not answer DNS itself", ErrInvalid)
 	}
 	normalizedDNS, err := normalizeDNS(dnsServers)
 	if err != nil {
@@ -299,6 +311,7 @@ func (m *Manager) CreateServer(req api.CreateServerRequest) (*api.Server, error)
 		ObfuscationParams:  obfParams,
 		AutoStart:          autoStart,
 		DNS:                dnsServers,
+		DNSViaServer:       dnsViaServer,
 		Clients:            []api.Client{},
 		UnboundNATIPs:      []string{},
 		UnboundNATIPsV6:    []string{},
@@ -343,16 +356,26 @@ func (m *Manager) UpdateServer(serverID string, req api.UpdateServerRequest) (*a
 		endpoint = &value
 	}
 
+	dnsViaServer := srv.DNSViaServer
+	if req.DNSViaServer != nil {
+		dnsViaServer = *req.DNSViaServer
+	}
+
 	var dns []string
 	if req.DNS != nil {
 		normalized, err := normalizeDNS(*req.DNS)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 		}
-		if len(normalized) == 0 {
+		if len(normalized) == 0 && !dnsViaServer {
 			return nil, fmt.Errorf("%w: at least one DNS server is required", ErrInvalid)
 		}
 		dns = normalized
+	}
+	// Turning the switch off on a server that has no custom list would leave
+	// its clients with no resolver at all.
+	if req.DNSViaServer != nil && !dnsViaServer && req.DNS == nil && len(srv.DNS) == 0 {
+		return nil, fmt.Errorf("%w: at least one DNS server is required before the server can stop answering DNS itself", ErrInvalid)
 	}
 
 	mtu := srv.MTU
@@ -415,12 +438,18 @@ func (m *Manager) UpdateServer(serverID string, req api.UpdateServerRequest) (*a
 	if dns != nil {
 		current.DNS = dns
 	}
+	if req.DNSViaServer != nil {
+		current.DNSViaServer = *req.DNSViaServer
+	}
 	if req.AutoStart != nil {
 		current.AutoStart = *req.AutoStart
 	}
 	m.mu.Unlock()
 
 	m.saveOrLog("server update")
+	// A toggle changes a running server without restarting it: start or stop
+	// its proxy now rather than waiting for the next start.
+	m.reconcileDNSForwarders()
 
 	updated, ok := m.Server(serverID)
 	if !ok {
@@ -542,6 +571,10 @@ func (m *Manager) DeleteServer(serverID string) error {
 			return fmt.Errorf("stopping the server first: %w", err)
 		}
 	}
+	// A proxy can outlive the status field in a hand-edited config; removing
+	// the server must not leave a listener on an address that is about to
+	// stop existing.
+	m.stopDNSForwarder(srv.Interface)
 
 	if !m.removeServerLocked(serverID) {
 		return serverNotFound(serverID)
@@ -622,6 +655,12 @@ func (m *Manager) StartServer(serverID string) error {
 	}
 	reportNAT(srv, status)
 	m.setServerStatus(serverID, "running")
+	// The address exists once awg-quick has brought the interface up, so
+	// this is the first moment the DNS proxy can bind to it. A proxy that
+	// fails is logged and shown on the diagnostics page; the tunnel itself
+	// stays up rather than a start failing after the interface is already
+	// there.
+	m.startDNSForwarder(srv)
 	// The traffic poll may have marked this interface quiet while it was
 	// down; a server that just came up should not wait out that mark before
 	// its first numbers appear.
@@ -677,6 +716,11 @@ func (m *Manager) StopServer(serverID string) error {
 	if m.serverStatus(srv.Interface) != "running" {
 		return fmt.Errorf("server %s is not running: %w", serverID, ErrConflict)
 	}
+
+	// Stop answering DNS before the address disappears, so a client that
+	// asks during the transition gets a closed socket rather than a query
+	// routed into a tunnel that is on its way down.
+	m.stopDNSForwarder(srv.Interface)
 
 	if err := m.tools.CleanupIPTables(srv.Interface, srv.Subnet, srv.SubnetV6); err != nil {
 		// Worse than on the way up: the interface is going down with rules

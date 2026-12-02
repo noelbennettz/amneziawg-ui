@@ -516,3 +516,100 @@ func TestUpdateServerRefusesAnMTUChangeWhileRunning(t *testing.T) {
 		t.Fatalf("running MTU change = %v, want ErrConflict", err)
 	}
 }
+
+// A new server uses itself as the clients' resolver unless the request says
+// otherwise: the client config carries the tunnel address, not the custom
+// list that is still stored for the day the switch is turned off.
+func TestCreateServerDefaultsToItselfAsDNS(t *testing.T) {
+	m, _ := newTestManager(t)
+
+	srv, err := m.CreateServer(api.CreateServerRequest{
+		Name: "dns", Port: 54846, Subnet: "10.30.0.0/24", MTU: 1280,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !srv.DNSViaServer {
+		t.Fatal("a new server did not default to DNS via itself")
+	}
+	if len(srv.DNS) == 0 {
+		t.Fatal("the custom list was not kept for the switch to restore")
+	}
+
+	client, _, err := m.AddClient(srv.ID, api.AddClientRequest{Name: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf, err := m.ClientConfig(srv.ID, client.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(conf, "DNS = "+srv.ServerIP) {
+		t.Fatalf("client config does not carry the server's tunnel address:\n%s", conf)
+	}
+	if strings.Contains(conf, "DNS = "+strings.Join(srv.DNS, ", ")) {
+		t.Fatalf("client config still carries the custom list:\n%s", conf)
+	}
+}
+
+// Switching a running server between the custom list and itself changes what
+// the next client config gets without recreating anything.
+func TestUpdateServerTogglesDNSBetweenCustomAndServer(t *testing.T) {
+	m, _ := newTestManager(t)
+
+	no := false
+	custom := []string{"9.9.9.9"}
+	srv, err := m.CreateServer(api.CreateServerRequest{
+		Name: "custom", Port: 54846, Subnet: "10.31.0.0/24", MTU: 1280,
+		DNS: "9.9.9.9", DNSViaServer: &no,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if srv.DNSViaServer || !slices.Equal(srv.DNS, custom) {
+		t.Fatalf("created server = %+v, want the custom list and the switch off", srv)
+	}
+
+	client, _, err := m.AddClient(srv.ID, api.AddClientRequest{Name: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf, err := m.ClientConfig(srv.ID, client.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(conf, "DNS = 9.9.9.9") {
+		t.Fatalf("custom resolver did not reach the config:\n%s", conf)
+	}
+
+	yes := true
+	srv, err = m.UpdateServer(srv.ID, api.UpdateServerRequest{DNSViaServer: &yes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !srv.DNSViaServer {
+		t.Fatal("the switch did not turn on")
+	}
+	conf, err = m.ClientConfig(srv.ID, client.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(conf, "DNS = "+srv.ServerIP) {
+		t.Fatalf("server address did not reach the config after the toggle:\n%s", conf)
+	}
+
+	srv, err = m.UpdateServer(srv.ID, api.UpdateServerRequest{DNSViaServer: &no})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if srv.DNSViaServer {
+		t.Fatal("the switch did not turn off")
+	}
+	conf, err = m.ClientConfig(srv.ID, client.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(conf, "DNS = 9.9.9.9") {
+		t.Fatalf("the stored custom list did not come back:\n%s", conf)
+	}
+}

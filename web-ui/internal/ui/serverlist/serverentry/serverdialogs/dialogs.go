@@ -48,6 +48,7 @@ func presentConfig(e *env.Env, info api.ServerInfo) {
 		{lang.L("Protocol"), info.Protocol},
 		{lang.L("Clients"), fmt.Sprintf("%d", info.ClientsCount)},
 		{"DNS", strings.Join(info.DNS, ", ")},
+		{lang.L("DNS via server"), onOff(info.DNSViaServer)},
 		{lang.L("Public key"), info.PublicKey},
 	}
 

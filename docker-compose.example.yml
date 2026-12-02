@@ -78,7 +78,7 @@ services:
       # DEFAULT_MTU: "1280"
       # DEFAULT_SUBNET: "10.0.0.0/24"
       # DEFAULT_PORT: "54844"
-      # DEFAULT_DNS: "8.8.8.8,1.1.1.1"
+      # DEFAULT_DNS: "8.8.8.8,1.1.1.1"   # stored list; new clients use the server itself by default
 
     volumes:
       # Servers, client configs and web_config.json. Back this up and the panel

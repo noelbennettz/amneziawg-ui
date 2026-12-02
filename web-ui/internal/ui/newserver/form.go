@@ -37,6 +37,10 @@ const (
 	// has always brought one up as it is created, and AUTO_START_SERVERS=false
 	// is what turns that off.
 	DefaultAutoStart = true
+	// DefaultDNSViaServer is what a new server does about DNS: clients get
+	// the server's tunnel address, and the server forwards their queries to
+	// its own resolver. The create form's switch starts here.
+	DefaultDNSViaServer = true
 )
 
 // DefaultMTU is the MTU used until /api/system/status reports what the
@@ -105,8 +109,9 @@ type Form struct {
 	extras       *fyne.Container
 	simpleNote   *widget.Label
 
-	autoStart   *widgets.Switch
-	obfuscation *widgets.Switch
+	autoStart    *widgets.Switch
+	obfuscation  *widgets.Switch
+	dnsViaServer *widgets.Switch
 
 	jc, jmin, jmax *widget.Entry
 	s1, s2, s3, s4 *widget.Entry
@@ -191,6 +196,7 @@ func New(e *env.Env, state State, reflow func()) *Form {
 	f.autoStartSeed = state.DefaultAutoStart()
 	f.autoStart = widgets.NewSwitch(f.autoStartSeed, nil)
 	f.obfuscation = widgets.NewSwitch(true, func(bool) { f.showObfuscation() })
+	f.dnsViaServer = widgets.NewSwitch(DefaultDNSViaServer, f.dnsModeChanged)
 
 	// The two fields the simple mode asks for sit side by side; the rest of
 	// them only exist in the advanced mode and keep the usual form rows.
@@ -232,6 +238,8 @@ func New(e *env.Env, state State, reflow func()) *Form {
 
 	content := container.NewVBox(
 		basics,
+		widgets.ToggleRow(lang.L("Use this server as the clients' DNS resolver"), f.dnsViaServer),
+		widgets.MutedNote(lang.L("Clients get this server's tunnel address as DNS; the server forwards their queries to its own system resolver.")),
 		widgets.ToggleRow(lang.L("Advanced settings"), f.advancedMode),
 		f.simpleNote,
 		f.extras,
@@ -243,6 +251,7 @@ func New(e *env.Env, state State, reflow func()) *Form {
 	// Start collapsed down to name and port; setAdvanced owns every piece of
 	// the layout the two modes disagree about.
 	f.setAdvanced(false)
+	f.dnsModeChanged(DefaultDNSViaServer)
 
 	// A hand-rolled disclosure rather than widget.Accordion: collapsing has
 	// to tell the page to re-clamp its scroll offset, otherwise the viewport
@@ -259,16 +268,17 @@ func New(e *env.Env, state State, reflow func()) *Form {
 	// Names the browser suite uses to reach the form: a coordinate would move
 	// the moment a field is added or a hint grows a line.
 	for id, obj := range map[string]fyne.CanvasObject{
-		"form.toggle":   f.toggle,
-		"form.advanced": f.advancedMode,
-		"form.name":     f.name,
-		"form.port":     f.port,
-		"form.subnet":   f.subnet,
-		"form.subnetV6": f.subnetV6,
-		"form.mtu":      f.mtu,
-		"form.dns":      f.dns,
-		"form.endpoint": f.endpoint,
-		"form.create":   f.create,
+		"form.toggle":         f.toggle,
+		"form.advanced":       f.advancedMode,
+		"form.name":           f.name,
+		"form.port":           f.port,
+		"form.subnet":         f.subnet,
+		"form.subnetV6":       f.subnetV6,
+		"form.mtu":            f.mtu,
+		"form.dns":            f.dns,
+		"form.dns_via_server": f.dnsViaServer,
+		"form.endpoint":       f.endpoint,
+		"form.create":         f.create,
 	} {
 		testhook.Register(id, obj)
 	}
@@ -405,6 +415,26 @@ func (f *Form) setAdvanced(on bool) {
 
 	f.showObfuscation()
 	f.reflow()
+}
+
+// dnsIsViaServer is the switch's value, with the built-in default for the
+// tests that exercise generated() on a Form they built by hand.
+func (f *Form) dnsIsViaServer() bool {
+	if f.dnsViaServer == nil {
+		return DefaultDNSViaServer
+	}
+	return f.dnsViaServer.Checked()
+}
+
+// dnsModeChanged makes the custom list editable only when it is the thing
+// clients will actually receive. The value stays in the request either way,
+// so switching the toggle off brings the list back without retyping it.
+func (f *Form) dnsModeChanged(on bool) {
+	if on {
+		f.dns.Disable()
+		return
+	}
+	f.dns.Enable()
 }
 
 // showObfuscation keeps the parameter block visible only where it can be
@@ -689,15 +719,17 @@ func (f *Form) build() (api.CreateServerRequest, []string) {
 
 	autoStart := f.autoStart.Checked()
 	obfuscation := f.obfuscation.Checked()
+	dnsViaServer := f.dnsIsViaServer()
 	req := api.CreateServerRequest{
-		Name:        name,
-		Port:        port,
-		Subnet:      strings.TrimSpace(f.subnet.Text),
-		SubnetV6:    strings.TrimSpace(f.subnetV6.Text),
-		Endpoint:    strings.TrimSpace(f.endpoint.Text),
-		DNS:         strings.TrimSpace(f.dns.Text),
-		AutoStart:   &autoStart,
-		Obfuscation: &obfuscation,
+		Name:         name,
+		Port:         port,
+		Subnet:       strings.TrimSpace(f.subnet.Text),
+		SubnetV6:     strings.TrimSpace(f.subnetV6.Text),
+		Endpoint:     strings.TrimSpace(f.endpoint.Text),
+		DNS:          strings.TrimSpace(f.dns.Text),
+		DNSViaServer: &dnsViaServer,
+		AutoStart:    &autoStart,
+		Obfuscation:  &obfuscation,
 	}
 
 	if _, err := api.ParseSubnet(req.Subnet); err != nil {
@@ -724,11 +756,13 @@ func (f *Form) build() (api.CreateServerRequest, []string) {
 	req.MTU = mtu
 
 	servers := splitList(strings.TrimSpace(f.dns.Text))
-	if len(servers) == 0 {
+	if !dnsViaServer && len(servers) == 0 {
 		problems = append(problems, lang.L("At least one DNS server is required"))
 	}
 	for _, dns := range servers {
 		// Either stack: a resolver the client cannot reach is no resolver.
+		// A value the operator typed is checked even while the switch means
+		// it is not what clients receive.
 		if _, ok := api.CanonicalIPAddress(dns); !ok {
 			problems = append(problems, lang.L("Invalid DNS server IP: {{.IP}}", map[string]any{"IP": dns}))
 			break
@@ -759,15 +793,17 @@ func (f *Form) build() (api.CreateServerRequest, []string) {
 // "keep it but hide it".
 func (f *Form) generated(name string, port int) api.CreateServerRequest {
 	autoStart, obfuscation := f.state.DefaultAutoStart(), true
+	dnsViaServer := f.dnsIsViaServer()
 	mtu := f.state.ServerMTU()
 	return api.CreateServerRequest{
-		Name:      name,
-		Port:      port,
-		Subnet:    f.nextFreeSubnet(),
-		MTU:       mtu,
-		DNS:       f.state.DefaultDNS(),
-		Endpoint:  "", // the backend fills in the detected public IP
-		AutoStart: &autoStart,
+		Name:         name,
+		Port:         port,
+		Subnet:       f.nextFreeSubnet(),
+		MTU:          mtu,
+		DNS:          f.state.DefaultDNS(),
+		DNSViaServer: &dnsViaServer,
+		Endpoint:     "", // the backend fills in the detected public IP
+		AutoStart:    &autoStart,
 		// The simple mode has no switch to offer, so it takes the default
 		// shape: four separate paddings, the same as the advanced mode's
 		// switch, which starts on.

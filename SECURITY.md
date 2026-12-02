@@ -139,3 +139,8 @@ The container runs the userspace implementation (amneziawg-go) and needs
 `NET_ADMIN` alone — no `SYS_MODULE`, no host network by default. A client that
 is connected to a server can reach that server's subnet and, through NAT, the
 internet. It cannot reach another server's subnet unless you route it there.
+
+When a server answers DNS for its clients, the panel also listens on UDP and TCP
+port 53 **on that server's tunnel addresses only**. The listener is not bound to
+the host's uplink and is not published by compose; only peers of that tunnel can
+reach it. Its upstream is the resolver in the container's `/etc/resolv.conf`.
