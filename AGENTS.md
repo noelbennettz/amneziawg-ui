@@ -13,9 +13,10 @@ amnezialink, publicip, config, sysinfo}`:
 - `auth` — the way into the panel: the credential check against
   `WEB_UI_USER`/`WEB_UI_PASSWORD` (constant time), the signed `awg_session`
   cookie, the double-submit token, the login page embedded from
-  `internal/auth/login.html` with its four strings in `i18n.go` (picked per
-  request from `Accept-Language`), and the middleware that guards every route
-  but `/status`, `/login` and `/logout`
+  `internal/auth/login.html` with its strings in `i18n.go` (picked per request
+  from `Accept-Language`), the first-run page that shares that document and
+  its strings from `setup.go`, and the middleware that guards every route but
+  `/status`, `/login`, `/logout` and `/setup`
 - `security` — the response headers and the CSP nonce, which is generated once
   per process and written into the loader page
 - `audit` — logins, logouts, rejected writes and API changes, as JSON lines in
@@ -280,9 +281,11 @@ password: the session key is an HMAC over the hash in force, so a rewritten
 `admin.hash` — which the store re-reads at most once a second, so
 `reset-password` needs no restart — ends every session and empties the cache.
 
-Three paths are public: `/status` (the docker health check), `/login` (GET renders
-the page, POST checks the form) and `/logout` (GET or POST, drops the cookie and
-redirects to `/login`). Everything else — the wasm bundle and `/debug/pprof`
+Four paths are public: `/status` (the docker health check), `/login` (GET renders
+the page, POST checks the form), `/logout` (GET or POST, drops the cookie and
+redirects to `/login`), and `/setup` (the first run: GET renders it with the
+token, POST stores the password; it redirects to `/login` once `setup-pending`
+is gone). Everything else — the wasm bundle and `/debug/pprof`
 included — needs either the `awg_session` cookie or an `Authorization: Basic`
 header. The cookie is `HttpOnly`, `SameSite=Strict`, `Secure` according to
 `WEB_UI_SECURE_COOKIE` (unset: the request and `X-Forwarded-Proto`), lives 12

@@ -329,11 +329,13 @@ not have this conflict.
     frontend served from `./web-ui/wasm`, listens on `WEB_UI_PORT`
 *   `internal/httpapi` — REST API route handlers: request decoding and turning
     the manager's typed errors into status codes. It touches neither the disk
-    nor the host
+    nor the host. `app.go` also builds the Fiber config and the listener from
+    the TLS settings, and `tls.go` holds the certificate loader that follows
+    the files on disk
 *   `internal/manager` — business logic: the server and client lifecycle,
     suspension, traffic, interface status. The only owner of the config lock;
-    split by file: `servers.go`, `clients.go`, `suspend.go`, `status.go`,
-    `traffic.go`, `system.go`
+    split by file: `servers.go`, `clients.go`, `import.go`, `suspend.go`,
+    `status.go`, `traffic.go`, `system.go`
 *   `internal/awg` — the only place that shells out: `awg`, `awg-quick`,
     `ip link`, the iptables scripts — behind the `Runner` interface, which the
     tests replace with the fake from `internal/awg/awgtest`
@@ -342,25 +344,31 @@ not have this conflict.
     SERVFAIL when no upstream answers. See [DNS](#dns)
 *   `internal/wgconf` — the `.conf` text: rendering the `[Interface]` and the
     client config (one shared AmneziaWG 3.x parameter block for both sides),
-    peer-block markers, suspended blocks, the default I1–I5
+    peer-block markers, suspended blocks, the default I1–I5, and reading a
+    server config written somewhere else (`import.go`, strict about what it
+    will keep — see [Import a server](#import-a-server))
 *   `internal/amnezialink` — `vpn://` export in AmneziaVPN's native format
 *   `internal/store` — reading and atomically writing `web_config.json` and the
     one-shot schema migrations (`migrations.go`)
 *   `internal/config` — environment variables → `Settings`; the only place with
-    `os.Getenv`
+    `os.Getenv`, and `tls.go` is where the five TLS variables are parsed and
+    validated before the listener opens
 *   `internal/auth` — the way into the panel: the credential check (constant
     time, against `WEB_UI_USER` and the hash `internal/adminpw` holds), the
     signed session cookie, the per-address login limiter
     (`WEB_UI_LOGIN_RATE_LIMIT`), the login page embedded from
-    `internal/auth/login.html`, the double-submit CSRF token and the middleware
-    that lets `/status`, `/login` and `/logout` through and answers everything
-    else — see [Security](#security)
+    `internal/auth/login.html` (the first-run page is the same document with
+    `pageData.Setup` set, and its six translations live in `setup.go`), the
+    double-submit CSRF token and the middleware that lets `/status`, `/login`,
+    `/logout` and `/setup` through and answers everything else — see
+    [Security](#security)
 *   `internal/adminpw` — the admin password: the argon2id hash format, the
     `admin.hash` file on the config volume, the one-time setup token a first
     start prints (its digest in `setup-pending`, removed the moment a password
     is set), and the `hash-password` / `reset-password` subcommands
 *   `internal/security` — the response headers: the CSP and the nonce the
-    loading page carries, `X-Frame-Options`, `nosniff`, `Referrer-Policy`
+    loading page carries, `X-Frame-Options`, `nosniff`, `Referrer-Policy`, and
+    `Strict-Transport-Security` on a TLS response
 *   `internal/audit` — the opt-in security log (`WEB_UI_AUDIT_LOG`): logins,
     logouts, rejected writes and API changes as JSON lines, kept to a window of
     time (`WEB_UI_AUDIT_RETENTION_HOURS`)
@@ -564,9 +572,9 @@ itself when that is not set.
 
 ## API endpoints
 
-Every route except `/status`, `/login` and `/logout` needs a session cookie or
-an `Authorization: Basic` header (see [Security](#security)). A request that
-carries neither and asks for JSON — anything under `/api` or `/debug`, or any
+Every route except `/status`, `/login`, `/logout` and `/setup` needs a session
+cookie or an `Authorization: Basic` header (see [Security](#security)). A request
+that carries neither and asks for JSON — anything under `/api` or `/debug`, or any
 request with `Accept: application/json` — is answered with `401` and
 `{"error":"authentication required"}`; a browser navigation is redirected to the
 login page instead.
@@ -1295,7 +1303,8 @@ docker build --build-arg AWG_GO_VERSION=vX.Y.Z --build-arg AWG_TOOLS_VERSION=vX.
   then — on the first start — the banner carrying the one-time setup link
   (`/setup?token=…`), the
   `=== Environment Configuration ===` block, any `Auto-starting server:` lines,
-  `Serving the frontend from …` and `Listening on :54845`. The token is in that
+  `Serving the frontend from …` and `Listening on :54845` — with TLS on, one
+  more line naming the certificate or the ACME domain. The token is in that
   banner and nowhere else; it works once and expires an hour after it is
   printed, so a restart of the container issues a new one:
   `docker compose logs app | grep -A3 'first start'`.
@@ -1771,7 +1780,7 @@ The checks, in the order they appear:
 |---|---|
 | amneziawg-tools | `awg` or `awg-quick` is missing: servers can be configured and none can be started |
 | Tunnel device | `/dev/net/tun` is absent: no tunnel can be created |
-| First-start password | the generated password is still on the volume — log in once and it is deleted |
+| First run | the panel has no admin password yet: the `/setup` page and the token in the log are the only way in |
 | Second factor | no `WEB_UI_TOTP_SECRET`: the password alone opens the panel (info) |
 | Audit log | `WEB_UI_AUDIT_LOG` is off, so logins and changes are not recorded (info) |
 | Storage | the volume is 85 % full (warn) or 95 % (fail) |
@@ -1896,7 +1905,7 @@ What each command removes:
 | --- | --- | --- |
 | `docker compose stop` | the running container (process) | container, volume, image, `.env` |
 | `docker compose down` | the container and the compose network | the `data` volume, the image, `.env`, `docker-compose.yml` |
-| `docker compose down -v` | the above **and the `data` volume**: every server, every client, every private key and obfuscation parameter, `web_config.json` and `audit.log` | the image, `.env`, the compose file |
+| `docker compose down -v` | the above **and the `data` volume**: every server, every client, every private key and obfuscation parameter, `web_config.json` and `audit.log`, plus the ACME certificate cache under `acme/` and a `setup-pending` that a first run left behind | the image, `.env`, the compose file |
 | `docker image rm ghcr.io/noelbennettz/amneziawg-ui:latest` | the downloaded image only | — |
 
 `down -v` cannot be undone: the client private keys are not stored anywhere
@@ -1963,16 +1972,22 @@ directory that did not make it into the image, a container without
 
 The application is exposed directly on `WEB_UI_PORT` (`54845` by default) with
 the login built into the Fiber application itself
-(`internal/auth`, registered before every route and the assets). Three paths
-answer without credentials: `/status` (the container health check), `/login`
-and `/logout`. Everything else, the wasm bundle and `/debug/pprof` included,
-needs a session cookie or an `Authorization: Basic` header.
+(`internal/auth`, registered before every route and the assets). Four paths
+answer without credentials: `/status` (the container health check), `/login`,
+`/logout`, and `/setup` — which exists only while the first run is unfinished,
+needs the token printed at startup, and is the only place a password can be set
+([The admin password](#the-admin-password)). Everything else, the wasm bundle and
+`/debug/pprof` included, needs a session cookie or an `Authorization: Basic`
+header.
 
 ## The login page
 
 A browser that asks for any guarded path is redirected (`303`) to
 `/login?next=<the path it asked for>` and lands back on that path once logged
-in. The page is a single server-rendered HTML document embedded in the
+in. The same document is the first-run page: with `pageData.Setup` set it asks
+for a new password twice instead of a login (see
+[The admin password](#the-admin-password)). It is a single server-rendered HTML
+document embedded in the
 binary from `internal/auth/login.html`: no JavaScript and no external assets, so
 it renders on a host with no route to the internet. It is drawn in the panel's
 Material 3 dark palette (background `#131314`, surface `#1e1f20`, filled inputs
@@ -2186,7 +2201,15 @@ string, and compose reads `$` as the start of a variable, so in a compose file
 and in `.env` alike every `$` of the hash is written `$$`.
 `reset-password` writes `admin.hash`, and a panel that is already running
 notices the rewritten file within a second and adopts it — no restart. With
-`WEB_UI_PASSWORD` set the variable still wins, and the command says so.
+`WEB_UI_PASSWORD` set the variable still wins, and the command says so. It also
+removes a pending `setup-pending`, so an installation whose first run was never
+finished is reachable through the login page afterwards.
+
+The third subcommand, `api healthcheck`, is what the image's `HEALTHCHECK` runs:
+it asks `127.0.0.1:$WEB_UI_PORT/status` over the scheme the panel is served with
+and exits non-zero when the answer is not a `200`. It lives in the binary rather
+than in a shell line because the image has no `curl`, and a `wget http://…`
+against a panel with TLS on can only fail.
 
 Three refusals at startup: a hash in the base64(SHA-256) format that earlier
 releases used (the message says to make a new one with `hash-password`), a hash
@@ -2315,8 +2338,9 @@ custom one; `GET /api/system/status` reports the same fact as
 ### Do I need HTTPS, and how do I enable it?
 
 The container speaks plain HTTP unless `WEB_UI_TLS_MODE` is set. The login page
-is what stands in front of every route except `/status`, and only that page
-posts the credentials, so the browser never shows its own password prompt.
+is what stands in front of every route except `/status` and the first-run page,
+and only those pages post credentials, so the browser never shows its own
+password prompt.
 
 For anything reachable from the internet, pick one of the two:
 
@@ -2339,7 +2363,17 @@ Publishing the port on the host's loopback
 `WEB_UI_BIND` is for `network_mode: host` and must stay unset with published
 ports.
 
+### How do I move a server from another installation here?
 
+Paste its `.conf` into **Import a .conf** in the create form, or post it to
+`/api/servers/import` ([Import a server](#import-a-server)). The interface keeps
+its private key, addresses, port, MTU and obfuscation parameters, and every
+`[Peer]` becomes a client, so the devices that already hold a config keep
+working without touching them. Two things to know before doing it: the imported
+peers have no private key on this panel, so their `.conf` and `vpn://` link
+cannot be produced again, and the config has to be AmneziaWG 3.x — a 2.0-era
+config (no `HeaderProtectionKey`) is refused, because this panel cannot
+reproduce the packet shape its clients expect.
 
 # Support
 
