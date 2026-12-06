@@ -181,7 +181,7 @@ func importAddresses(entries []string) (subnet, serverIP, subnetV6, serverIPV6 s
 	for _, entry := range entries {
 		ip, network, parseErr := net.ParseCIDR(entry)
 		if parseErr != nil {
-			return "", "", "", "", fmt.Errorf("Address %q is not a CIDR", entry)
+			return "", "", "", "", fmt.Errorf("address %q is not a CIDR", entry)
 		}
 		if ip.To4() != nil {
 			if subnet != "" {
