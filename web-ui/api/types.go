@@ -125,6 +125,13 @@ type Client struct {
 	ISettings          map[string]string  `json:"i_settings"`
 	AllowedIPs         string             `json:"allowed_ips"`
 
+	// Imported marks a peer that came in with a server .conf from another
+	// installation: the panel knows its public key, because that is all a
+	// server config carries, and never had its private key. Such a peer can
+	// be suspended, capped and deleted, but its own config cannot be handed
+	// out again - the peer already has one.
+	Imported bool `json:"imported,omitempty"`
+
 	// SuspendAt is when the client expires, in epoch seconds; the pass that
 	// fires it suspends the client and clears the field, so a client switched
 	// back on by hand afterwards stays on.
@@ -165,6 +172,20 @@ type CreateServerRequest struct {
 	Obfuscation       *bool              `json:"obfuscation"`
 	ObfuscationParams *ObfuscationParams `json:"obfuscation_params"`
 	AutoStart         *bool              `json:"auto_start"`
+}
+
+// ImportServerRequest is a server .conf written by another installation: the
+// panel keeps its interface parameters and its peers exactly as they are, so
+// the clients already holding a config keep working.
+type ImportServerRequest struct {
+	// Name is what the card is called; empty takes the name in the config's
+	// header comment, or "Imported server".
+	Name string `json:"name"`
+	// Config is the .conf itself.
+	Config string `json:"config"`
+	// AutoStart is whether the server is brought up as it is imported; nil
+	// follows AUTO_START_SERVERS, like every other server.
+	AutoStart *bool `json:"auto_start"`
 }
 
 // AddClientRequest is the payload to add a new client.

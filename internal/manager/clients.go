@@ -78,6 +78,14 @@ func (m *Manager) serverAndClient(serverID, clientID string) (api.Server, api.Cl
 	if !ok {
 		return api.Server{}, api.Client{}, clientNotFound(clientID)
 	}
+	// An imported peer came in with its server's .conf, which carries public
+	// keys only: this panel has never had the private half, so there is
+	// nothing to hand out - the device already has its config.
+	if client.Imported {
+		return api.Server{}, api.Client{}, fmt.Errorf(
+			"client %s was imported with its server, so its private key is not on this panel; the config it uses is already on the device: %w",
+			client.Name, ErrNoKey)
+	}
 	return srv, client, nil
 }
 

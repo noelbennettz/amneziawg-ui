@@ -27,6 +27,11 @@ var (
 	// right now - above all, that no public address could be detected, so the
 	// address already in force has to stay. Answered with 503.
 	ErrUnavailable = errors.New("not available")
+
+	// ErrNoKey means the panel does not hold the private key an answer would
+	// need: a client that came in with an imported server, whose config
+	// already exists on the device using it. Answered with 409.
+	ErrNoKey = errors.New("no private key on this panel")
 )
 
 // serverNotFound and clientNotFound name what was missing while staying

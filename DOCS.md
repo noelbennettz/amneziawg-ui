@@ -119,6 +119,7 @@ their stored parameters have no flags, and the absence of a flag means "off".
 *   **Web management**: a clear interface for managing VPN servers and clients
 *   **AmneziaWG 3.1 by default**: header protection, random trailers, disabled cookies, junk packets, message padding and header obfuscation are always fully configured — see above
 *   **Client management**: generate and download client configs, suspend and reactivate a client on a running server, and give a client an expiry or a traffic allowance — either one suspends it on its own, see [Expiry and traffic allowance](#expiry-and-traffic-allowance)
+*   **Import an existing server**: paste a server's `.conf` and it becomes a server with the same keys, addresses, obfuscation parameters and peers, so the clients that already hold a config keep working — see [Import a server](#import-a-server)
 *   **Monitoring**: server status, traffic and connections refresh automatically by polling the REST API
 *   **Notifications**: one webhook, told about the things worth waking up for - a client that expired, an allowance that ran out, a server that stopped on its own, an address blocked at login - signed, so the receiver can prove where it came from
 *   **Diagnostics**: a page that checks the tunnel device, the tools, the firewall, the public address, the DNS proxy, the last handshake and the proxy setting, and says what to do about each
@@ -639,6 +640,41 @@ or `240.0.0.0/4`. A wider block — `0.0.0.0/0` above all — would put a route 
 it (for `/0`, the default route) on the interface when the server starts, which
 takes the host itself off the network. `10.0.0.0/8` is still allowed: a large
 private range is a deployment choice, a default route is not.
+
+#### Import a server
+
+```yaml
+POST /api/servers/import
+Content-Type: application/json
+
+{
+  "name": "old box",
+  "config": "[Interface]\nPrivateKey = ...\nAddress = 10.9.0.1/24\nListenPort = 54844\n...",
+  "auto_start": true
+}
+```
+
+A server `.conf` written by another installation becomes a server whose
+interface is kept as it is: the private key, the addresses, the listen port, the
+MTU and every obfuscation parameter (including `HeaderProtectionKey`), so the
+clients that already hold a config keep working. Every `[Peer]` becomes a
+client, with the public key, the preshared key and the address it had; a comment
+directly above a block names that client. `name` is optional and defaults to
+"Imported server", `auto_start` follows `AUTO_START_SERVERS`.
+
+An imported peer carries no private key - a server config never had one - so its
+own `.conf` and `vpn://` link cannot be produced again (`409`, and the client
+menu leaves those entries out): the device already has that config. Everything
+else about it works: it can be suspended, capped, reset and deleted, and the
+server can be started, stopped and edited like any other.
+
+What cannot be imported faithfully is refused with a `400` that says which line:
+`PostUp`/`PostDown`/`PreUp`/`PreDown`/`Table`/`FwMark` (an import cannot keep a
+script that runs as root), keys this panel does not know, two IPv4 addresses on
+one `Address` line, a peer whose `AllowedIPs` route a subnet rather than name
+itself, an address outside the server's subnet, and an AmneziaWG 2.0 config (one
+without `HeaderProtectionKey` and `H1`-`H4`), which this panel cannot reproduce.
+A port or subnet another server already holds answers `409`.
 
 #### AmneziaWG 3.1 (header protection, random trailers)
 

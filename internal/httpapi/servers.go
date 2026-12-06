@@ -28,6 +28,20 @@ func (h *Handlers) createServer(c fiber.Ctx) error {
 	return c.JSON(redactServer(*srv))
 }
 
+// importServer takes a server .conf from another installation and adds it as a
+// server, peers included.
+func (h *Handlers) importServer(c fiber.Ctx) error {
+	var req api.ImportServerRequest
+	if err := decode(c, &req); err != nil {
+		return fail(c, err)
+	}
+	srv, err := h.mgr.ImportServer(req)
+	if err != nil {
+		return fail(c, err)
+	}
+	return c.JSON(redactServer(*srv))
+}
+
 // updateServer changes the settings an existing server can change without
 // being recreated: its endpoint, its resolvers, its MTU and its auto-start.
 func (h *Handlers) updateServer(c fiber.Ctx) error {

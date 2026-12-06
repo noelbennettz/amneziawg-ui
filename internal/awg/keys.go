@@ -53,6 +53,22 @@ func (t *Tools) GeneratePresharedKey() string {
 	return key
 }
 
+// PublicKey derives the public half of a private key. An imported server brings
+// its own private key and there is no reason to ask awg for a derivation the
+// standard library already knows how to do.
+func PublicKey(private string) (string, error) {
+	raw, err := base64.StdEncoding.DecodeString(private)
+	if err != nil || len(raw) != 32 {
+		return "", fmt.Errorf("not a 32-byte base64 private key")
+	}
+	key, err := ecdh.X25519().NewPrivateKey(raw)
+	if err != nil {
+		return "", fmt.Errorf("private key: %w", err)
+	}
+
+	return base64.StdEncoding.EncodeToString(key.PublicKey().Bytes()), nil
+}
+
 // RandomKey is 32 bytes from the system's cryptographic source, base64
 // encoded: the shape of every WireGuard key, and what the header protection
 // key is made of.

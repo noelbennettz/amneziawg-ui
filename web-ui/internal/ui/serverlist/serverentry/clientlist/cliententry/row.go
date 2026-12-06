@@ -116,14 +116,7 @@ func New(e *env.Env, server api.Server, client api.Client) *Row {
 		toggleLabel = lang.L("Activate")
 	}
 
-	menu := widgets.MenuButton("client."+client.ID+".menu", []widgets.MenuItem{
-		{ID: "qr", Label: lang.L("QR / config"), Do: func() { clientdialogs.ShowConfig(e, server, client) }},
-		{ID: "download", Label: lang.L("Download .conf"), Do: func() { browser.OpenURL(e.Backend.ClientConfigURL(server.ID, client.ID)) }},
-		{ID: "edit", Label: lang.L("Edit"), Do: func() { clientdialogs.ShowEditor(e, server, &client) }},
-		{ID: "resetTraffic", Label: lang.L("Reset traffic"), Do: r.resetTraffic},
-		{ID: "toggle", Label: toggleLabel, Do: func() { r.setSuspended(client.Status != "suspended") }},
-		{ID: "delete", Label: lang.L("Delete…"), Do: r.confirmDelete},
-	})
+	menu := widgets.MenuButton("client."+client.ID+".menu", clientMenuItems(e, server, client, r, toggleLabel))
 	r.menu = menu
 	testhook.Register("client."+client.ID+".menu", menu)
 
@@ -399,6 +392,26 @@ func (r *Row) confirmDelete() {
 }
 
 // resetTraffic zeroes the counter behind a client's quota. The limit stays, so
+// clientMenuItems is what the overflow menu offers. A client that came in with
+// an imported server has no private key here, so the two entries that would
+// hand its config out are left out rather than offered and refused: the device
+// already has that config, and there is nothing to show.
+func clientMenuItems(e *env.Env, server api.Server, client api.Client, r *Row, toggleLabel string) []widgets.MenuItem {
+	items := make([]widgets.MenuItem, 0, 6)
+	if !client.Imported {
+		items = append(items,
+			widgets.MenuItem{ID: "qr", Label: lang.L("QR / config"), Do: func() { clientdialogs.ShowConfig(e, server, client) }},
+			widgets.MenuItem{ID: "download", Label: lang.L("Download .conf"), Do: func() { browser.OpenURL(e.Backend.ClientConfigURL(server.ID, client.ID)) }},
+		)
+	}
+	return append(items,
+		widgets.MenuItem{ID: "edit", Label: lang.L("Edit"), Do: func() { clientdialogs.ShowEditor(e, server, &client) }},
+		widgets.MenuItem{ID: "resetTraffic", Label: lang.L("Reset traffic"), Do: r.resetTraffic},
+		widgets.MenuItem{ID: "toggle", Label: toggleLabel, Do: func() { r.setSuspended(client.Status != "suspended") }},
+		widgets.MenuItem{ID: "delete", Label: lang.L("Delete…"), Do: r.confirmDelete},
+	)
+}
+
 // a client that was suspended for using it up is switched back on separately:
 // the two decisions are the operator's, not one.
 func (r *Row) resetTraffic() {

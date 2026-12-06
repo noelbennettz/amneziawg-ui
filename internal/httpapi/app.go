@@ -116,6 +116,7 @@ func (h *Handlers) RegisterRoutes(app *fiber.App) {
 	// Servers
 	r.Get("/servers", h.getServers)
 	r.Post("/servers", h.createServer)
+	r.Post("/servers/import", h.importServer)
 	r.Put("/servers/:id", h.updateServer)
 	r.Delete("/servers/:id", h.deleteServer)
 	r.Post("/servers/:id/start", h.startServer)
@@ -173,7 +174,7 @@ func fail(c fiber.Ctx, err error) error {
 		return respond(c, fiber.StatusNotFound, api.ErrorResponse{Error: err.Error()})
 	case errors.Is(err, manager.ErrInvalid):
 		return respond(c, fiber.StatusBadRequest, api.ErrorResponse{Error: err.Error()})
-	case errors.Is(err, manager.ErrConflict):
+	case errors.Is(err, manager.ErrConflict), errors.Is(err, manager.ErrNoKey):
 		return respond(c, fiber.StatusConflict, api.ErrorResponse{Error: err.Error()})
 	case errors.Is(err, manager.ErrUnavailable):
 		return respond(c, fiber.StatusServiceUnavailable, api.ErrorResponse{Error: err.Error()})

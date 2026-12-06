@@ -15,7 +15,9 @@
 WireGuard that gets past DPI blocks on VPN traffic. One container holds the
 panel and the VPN servers it manages: create servers, add clients, hand out a
 `.conf` file, a QR code or a `vpn://` link for the AmneziaVPN app, and watch
-traffic and handshakes in the browser. A client can carry an expiry and a
+traffic and handshakes in the browser. A server from somewhere else comes in by
+pasting its `.conf`, keys and obfuscation parameters included, so the clients it
+already has keep working. A client can carry an expiry and a
 traffic allowance, and either one suspends it without anyone watching. It is a
 single Go binary with a WebAssembly front end, about 41 MB, no Node.js, nginx or
 supervisor, licensed AGPL-3.0. AmneziaWG 3.1 (header protection, random

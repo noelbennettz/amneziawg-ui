@@ -173,6 +173,13 @@ func (b *Client) CreateServer(req api.CreateServerRequest) (api.Server, error) {
 	return out, b.post(apiBase+"/servers", req, &out)
 }
 
+// ImportServer sends a server .conf taken from another installation; the
+// answer is the server it became, peers included.
+func (b *Client) ImportServer(req api.ImportServerRequest) (api.Server, error) {
+	var out api.Server
+	return out, b.post(apiBase+"/servers/import", req, &out)
+}
+
 func (b *Client) UpdateServer(id string, req api.UpdateServerRequest) (api.Server, error) {
 	var out api.Server
 	return out, b.put(apiBase+"/servers/"+id, req, &out)

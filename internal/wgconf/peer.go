@@ -157,9 +157,20 @@ func RetagPeerBlock(block []string, client *api.Client) []string {
 // PeerBlock renders the block a server's .conf gets for one client, marker
 // included, with a leading blank line so it never runs into the previous
 // section.
+//
+// A client without a preshared key gets no PresharedKey line at all: the line
+// with an empty value is not a key, and awg refuses the whole config over it.
+// An empty key is what an imported peer has - the server config it came from
+// carried only the public key.
 func PeerBlock(client *api.Client, allowedIPs string) string {
-	return fmt.Sprintf("\n%s\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nAllowedIPs = %s\n",
-		PeerMarker(client.Name, client.ID), client.ClientPublicKey, client.PresharedKey, allowedIPs)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "\n%s\n[Peer]\nPublicKey = %s\n", PeerMarker(client.Name, client.ID), client.ClientPublicKey)
+	if client.PresharedKey != "" {
+		fmt.Fprintf(&sb, "PresharedKey = %s\n", client.PresharedKey)
+	}
+	fmt.Fprintf(&sb, "AllowedIPs = %s\n", allowedIPs)
+
+	return sb.String()
 }
 
 // peerValue returns the value of a "Key = value" line in a peer block.

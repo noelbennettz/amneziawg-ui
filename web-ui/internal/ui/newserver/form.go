@@ -134,8 +134,11 @@ type Form struct {
 	create  *widgets.Button
 
 	toggle *widgets.Button
-	body   *fyne.Container
-	panel  *fyne.Container
+	// importButton opens the dialog that takes a server .conf from another
+	// installation; it sits beside the disclosure, not inside the form.
+	importButton *widgets.Button
+	body         *fyne.Container
+	panel        *fyne.Container
 
 	// grids are the field grids whose column count depends on the window
 	// width: two fields side by side on a desktop, one on a phone.
@@ -273,7 +276,11 @@ func New(e *env.Env, state State, reflow func()) *Form {
 	f.toggle.Alignment = widget.ButtonAlignLeading
 	f.toggle.Importance = widget.LowImportance
 
-	f.panel = container.NewVBox(f.toggle, f.body)
+	f.importButton = widgets.NewButton(lang.L("Import a .conf"), theme.UploadIcon(), func() { ShowImport(f.env) })
+	f.importButton.Importance = widget.LowImportance
+	testhook.Register("form.import", f.importButton)
+
+	f.panel = container.NewVBox(container.NewBorder(nil, nil, nil, f.importButton, f.toggle), f.body)
 
 	// Names the browser suite uses to reach the form: a coordinate would move
 	// the moment a field is added or a hint grows a line.
