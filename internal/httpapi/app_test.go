@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+
+	"amneziawg-web-ui/internal/config"
 )
 
 // The panel has to answer on both stacks: Fiber's default listener is "tcp4",
@@ -14,7 +16,7 @@ import (
 // very network the app runs with and connects from both loopbacks, so a
 // regression in FiberConfig fails here rather than on a v6-only network.
 func TestFiberConfigListensOnBothStacks(t *testing.T) {
-	network := ListenConfig().ListenerNetwork
+	network := ListenConfig(config.TLS{}).ListenerNetwork
 	if network != fiber.NetworkTCP {
 		t.Fatalf("ListenerNetwork = %q, want %q (the dual-stack listener)", network, fiber.NetworkTCP)
 	}

@@ -132,6 +132,10 @@ type Settings struct {
 	// file so they never touch /etc.
 	ConfigFile string
 
+	// TLS is how the panel terminates TLS, when it does: off by default, and
+	// then a TLS proxy in front of it is the operator's own business.
+	TLS TLS
+
 	// WireguardConfigDir is where the per-interface .conf files are written.
 	WireguardConfigDir string
 }
@@ -165,6 +169,7 @@ func FromEnv() Settings {
 		SetupTokenFile:     SetupTokenFile,
 		ConfigFile:         ConfigFile,
 		WireguardConfigDir: WireguardConfigDir,
+		TLS:                tlsFromEnv(),
 	}
 	return s
 }

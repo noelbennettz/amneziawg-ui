@@ -105,10 +105,14 @@ Removing it later: `docker compose down` stops the container and keeps the
 server, client and key — and cannot be undone. [DOCS.md](DOCS.md#removing-it)
 lists what each command leaves behind.
 
-The container does not terminate TLS. Restrict port `54845` with a firewall or
-put a TLS proxy in front of it before exposing it — the
-[FAQ](DOCS.md#do-i-need-https-and-how-do-i-enable-it) has the two settings that
-matter behind a proxy.
+The container terminates TLS itself when asked. Set `WEB_UI_TLS_MODE=acme` with
+`WEB_UI_TLS_DOMAIN=vpn.example.com` and it obtains and renews a Let's Encrypt
+certificate over TLS-ALPN-01 on its own port (no port 80, no proxy), or
+`WEB_UI_TLS_MODE=cert` with `WEB_UI_TLS_CERT`/`WEB_UI_TLS_KEY` for a certificate
+you already have; a renewal is picked up without a restart. Off by default, and
+then restrict port `54845` with a firewall or put a TLS proxy in front of it.
+The [FAQ](DOCS.md#do-i-need-https-and-how-do-i-enable-it) has both routes and
+the two proxy settings that matter.
 
 ## Documentation
 

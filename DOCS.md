@@ -1253,7 +1253,8 @@ docker build --build-arg AWG_GO_VERSION=vX.Y.Z --build-arg AWG_TOOLS_VERSION=vX.
 ### After `up`: what to expect
 
 - `docker compose ps` shows the container as `Up … (healthy)`; the image carries
-  a `HEALTHCHECK` that asks `127.0.0.1:54845/status` every 30 s.
+  a `HEALTHCHECK` that runs `api healthcheck` every 30 s, which asks
+  `127.0.0.1:$WEB_UI_PORT/status` over the scheme the panel is served with.
 - `docker compose logs -f app` prints `AmneziaWG Web UI (Go/Fiber) starting...`,
   then — on the first start — the banner carrying the one-time setup link
   (`/setup?token=…`), the
@@ -1286,7 +1287,12 @@ the two failures that happen before anything is logged by the panel itself.
 | `WEB_UI_BIND` | *every address* | Address the panel binds **inside the container**. Unset means `[::]` with `v6only` off, one listener for both stacks. With published ports this has to stay unset — Docker forwards to the container's address, not to its loopback — and the restriction belongs on the host side of the mapping (`"127.0.0.1:54845:54845/tcp"`). It exists for `network_mode: host`, where there is no mapping |
 | `WEB_UI_USER` | `admin` | Login name for the panel's login page and for `curl -u` |
 | `WEB_UI_PASSWORD` | *unset* | Login password, as a hash and never as the password itself: an argon2id PHC string (`$argon2id$v=19$m=…`, what `api hash-password` prints). Unset — the default — means the panel has no password on its first start: it prints a one-time link to `/setup` (works once, an hour, a restart prints a new one), serves nothing else until a password is chosen there, and keeps only that password's hash in `/etc/amnezia/admin.hash`. Set it to override the stored hash, and a pending first run is dropped. `changeme` is refused at startup, and so is the old base64(SHA-256) format |
-| `WEB_UI_SECURE_COOKIE` | *auto* | `true` marks every cookie `Secure`, `false` never does, unset follows the request and `X-Forwarded-Proto`. Behind a TLS proxy the container sees plain HTTP, so `true` (or a proxy that sends the header) is what makes the flag appear at all |
+| `WEB_UI_SECURE_COOKIE` | *auto* | `true` marks every cookie `Secure`, `false` never does, unset follows the request and `X-Forwarded-Proto`. Behind a TLS proxy the container sees plain HTTP, so `true` (or a proxy that sends the header) is what makes the flag appear at all. With `WEB_UI_TLS_MODE` set the request is TLS, so leaving this unset is right |
+| `WEB_UI_TLS_MODE` | `off` | How the panel is served. `off` is plain HTTP (a TLS proxy in front, or a firewall); `cert` serves `WEB_UI_TLS_CERT`/`WEB_UI_TLS_KEY` from disk, reloading them when either file changes; `acme` obtains and renews a Let's Encrypt certificate for `WEB_UI_TLS_DOMAIN` over TLS-ALPN-01 on the panel's own port. `custom` is accepted as another spelling of `cert`, `letsencrypt` of `acme`. A mode that cannot work — a missing file, a certificate that does not parse, no domain — stops the container at startup |
+| `WEB_UI_TLS_CERT` / `WEB_UI_TLS_KEY` | *unset* | The PEM certificate (chain) and its private key; required by `WEB_UI_TLS_MODE=cert`. A renewal that replaces the files takes effect on the next handshake, and a half-written one leaves the certificate already loaded in place — a broken renewal does not take the panel down |
+| `WEB_UI_TLS_DOMAIN` | *unset* | The name the ACME certificate is issued for; required by `WEB_UI_TLS_MODE=acme`. It must resolve to this host and reach the panel's own port: the challenge is TLS-ALPN-01, so port 80 is not involved. The certificate is only ever obtained for this name |
+| `WEB_UI_TLS_CACHE` | `/etc/amnezia/acme` | Where an ACME deployment keeps the certificate and its account key, on the config volume: a cache on a scratch layer requests a new certificate on every restart, which is how a deployment reaches Let's Encrypt's rate limits. Created at startup (mode `0700`) |
+| `WEB_UI_TLS_MIN_VERSION` | `1.2` | The oldest TLS version accepted: `1.2` or `1.3`. Anything else stops the container at startup; 1.0 and 1.1 are not offered at all |
 | `WEB_UI_AUDIT_LOG` | `false` | Append logins, logouts and every change made through the API to `/etc/amnezia/audit.log`: time, address, user, route, status. Off by default — it records who reached the panel |
 | `WEB_UI_AUDIT_RETENTION_HOURS` | `24` | How long an entry stays in that file: a value below `1` is raised to `1`, one above `720` (30 days) is lowered to `720`, and anything that is not a number falls back to `24`. The file is swept on startup, on an hourly timer and after an event at most once an hour, and rewritten atomically only when something has aged out |
 | `WEB_UI_LOGIN_RATE_LIMIT` | `true` | Five failed logins from one address block it for 15 minutes; the second block lasts 30, and each one after that doubles, up to 24 hours. A blocked address gets `429` and `Retry-After` on the login form, on the API and on a basic-auth header alike, and is refused **before** any password hash is computed — guessing cannot spend the server's CPU once it is blocked. On by default; `false` turns it off, which is the right setting only behind a proxy that does not forward the client address — every request then looks like one address, and the limiter would lock the operator out along with the attacker. Any value other than `false`/`0`/`no`/`off` leaves it on |
@@ -2050,7 +2056,11 @@ the page was one word too many.
 ## Security headers
 
 Every response carries `Content-Security-Policy`, `X-Frame-Options: DENY`,
-`X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
+`X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. A
+response that arrived over TLS — the panel's own listener, or a proxy that sent
+`X-Forwarded-Proto: https` — also carries
+`Strict-Transport-Security: max-age=31536000`; over plain HTTP it is not sent,
+because a browser ignores it there and a proxy is the right place for it.
 
 The policy allows the panel's own origin and nothing else, plus what the wasm
 bundle needs: `'wasm-unsafe-eval'` for `WebAssembly.instantiate`, and one inline
@@ -2268,13 +2278,26 @@ custom one; `GET /api/system/status` reports the same fact as
 
 ### Do I need HTTPS, and how do I enable it?
 
-The container speaks plain HTTP; the login page is what stands in front of every
-route except `/status`, and only that page posts the credentials, so the browser
-never shows its own password prompt. For anything reachable from the internet,
-put a TLS-terminating proxy (Caddy, nginx, Traefik) in front of it, or restrict
-port `54845` with a firewall. Behind a proxy the container sees plain HTTP, so
-either set `WEB_UI_SECURE_COOKIE=true` or let the proxy send
-`X-Forwarded-Proto: https`, which the panel follows when the variable is unset.
+The container speaks plain HTTP unless `WEB_UI_TLS_MODE` is set. The login page
+is what stands in front of every route except `/status`, and only that page
+posts the credentials, so the browser never shows its own password prompt.
+
+For anything reachable from the internet, pick one of the two:
+
+- **Let the panel terminate TLS.** `WEB_UI_TLS_MODE=acme` with
+  `WEB_UI_TLS_DOMAIN=vpn.example.com` obtains and renews a Let's Encrypt
+  certificate by itself over TLS-ALPN-01 on the panel's own port — no port 80,
+  no proxy, and the cache on the config volume means a restart does not request
+  a new one. `WEB_UI_TLS_MODE=cert` with `WEB_UI_TLS_CERT` and `WEB_UI_TLS_KEY`
+  serves a certificate you already have; a renewal by certbot is picked up on
+  the next handshake, without a restart. Either way the cookies are marked
+  `Secure` on their own and `Strict-Transport-Security` is sent.
+- **Put a TLS-terminating proxy** (Caddy, nginx, Traefik) in front of it, or
+  restrict port `54845` with a firewall. Behind a proxy the container sees plain
+  HTTP, so either set `WEB_UI_SECURE_COOKIE=true` or let the proxy send
+  `X-Forwarded-Proto: https`, which the panel follows when the variable is unset.
+  With a proxy in front, leave `WEB_UI_TLS_MODE` off: two layers of TLS is a
+  handshake nobody needs, and the proxy is what holds the certificate.
 Publishing the port on the host's loopback
 (`"127.0.0.1:54845:54845/tcp"`) is the right way to keep it off the network —
 `WEB_UI_BIND` is for `network_mode: host` and must stay unset with published

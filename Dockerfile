@@ -214,7 +214,7 @@ ENV WEB_UI_PORT=54845
 ENV WG_QUICK_USERSPACE_IMPLEMENTATION=proxy
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD wget -q -O /dev/null http://127.0.0.1:$WEB_UI_PORT/status || exit 1
+    CMD ["/usr/bin/api", "healthcheck"]
 
 # tini becomes the real PID 1 in the container: it reaps any orphaned
 # grandchild processes (e.g. leftover from awg-quick internals) that would

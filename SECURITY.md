@@ -80,7 +80,13 @@ How the panel addresses that model:
   it is what keeps `curl -u` working.
 * A CSP that allows exactly one inline script, by nonce, plus
   `'wasm-unsafe-eval'` for the wasm bundle; `frame-ancestors`/`X-Frame-Options:
-  DENY`, `nosniff`, `no-referrer`.
+  DENY`, `nosniff`, `no-referrer`, and `Strict-Transport-Security` on any
+  response that arrived over TLS.
+* TLS is either the panel's own (`WEB_UI_TLS_MODE=cert` with a certificate and
+  key it reloads, or `acme` for Let's Encrypt over TLS-ALPN-01, with the
+  certificate cache on the config volume) or a proxy's. The first is off by
+  default so that the zero-configuration deployment stays a plain listener; in
+  that mode the panel is exactly as protected as the network it sits in.
 * Request bodies are never logged. The API's own log line carries the method,
   the route, the status and the address; the URIs and private keys travel in
   response bodies only, and a list, a status answer or the result of an edit

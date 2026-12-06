@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"golang.org/x/crypto/acme/autocert"
 
+	"amneziawg-web-ui/internal/config"
 	"amneziawg-web-ui/internal/manager"
 	"amneziawg-web-ui/web-ui/api"
 )
@@ -69,8 +71,29 @@ func FiberConfig() fiber.Config {
 // matter how the host or the container published the port. "tcp" binds [::]
 // with v6only off, so one listener answers both families, and falls back to
 // 0.0.0.0 by itself on a kernel with no IPv6 at all.
-func ListenConfig() fiber.ListenConfig {
-	return fiber.ListenConfig{ListenerNetwork: fiber.NetworkTCP}
+func ListenConfig(t config.TLS) fiber.ListenConfig {
+	cfg := fiber.ListenConfig{ListenerNetwork: fiber.NetworkTCP}
+
+	switch t.Mode {
+	case config.TLSCert:
+		// Fiber loads the pair itself; the loader in tls.go is what makes a
+		// renewed certificate take effect without restarting the container.
+		cfg.CertFile, cfg.CertKeyFile = t.CertFile, t.KeyFile
+		cfg.TLSMinVersion = t.MinVersion
+		cfg.TLSConfigFunc = newCertLoader(t.CertFile, t.KeyFile).install
+	case config.TLSAcme:
+		// TLS-ALPN-01 on the panel's own port: Let's Encrypt answers on the
+		// handshake, so no port 80 and no proxy is involved. The cache is on
+		// the config volume, so a restart does not request a new certificate.
+		cfg.AutoCertManager = &autocert.Manager{
+			Prompt:     autocert.AcceptTOS,
+			HostPolicy: autocert.HostWhitelist(t.Domain),
+			Cache:      autocert.DirCache(t.CacheDir),
+		}
+		cfg.TLSMinVersion = t.MinVersion
+	}
+
+	return cfg
 }
 
 // RegisterRoutes attaches all API routes to the Fiber app.

@@ -40,11 +40,12 @@ services:
       # published port unreachable.
       # WEB_UI_BIND: "127.0.0.1"
       WEB_UI_USER: "admin"
-      # Leave WEB_UI_PASSWORD out and the panel generates a password on its
-      # first start, writes it to /etc/amnezia/first-run-password (0600) and
-      # stores only its argon2id hash in /etc/amnezia/admin.hash. Read it with
-      #   docker compose exec app cat /etc/amnezia/first-run-password
-      # The first successful login deletes that file.
+      # Leave WEB_UI_PASSWORD out and the panel has no password on its first
+      # start: it prints a one-time link to /setup in the log
+      #   docker compose logs app | grep -A3 'first start'
+      # and serves nothing else until a password is chosen there. The link works
+      # once and expires an hour after it is printed; only the argon2id hash of
+      # the password you choose is stored, in /etc/amnezia/admin.hash.
       #
       # To set your own, hash it with the image:
       #   printf '%s' 'your-password' | docker run --rm -i \
@@ -57,6 +58,20 @@ services:
       # Behind a TLS proxy that does not send X-Forwarded-Proto, say so here or
       # the session cookie goes out without Secure.
       # WEB_UI_SECURE_COOKIE: "true"
+      # Or let the panel terminate TLS itself, in which case port 54845 is
+      # reached over https and WEB_UI_SECURE_COOKIE can stay unset:
+      #   acme  obtains and renews a Let's Encrypt certificate over
+      #         TLS-ALPN-01 on this port - no port 80, no proxy. The domain has
+      #         to resolve here.
+      #   cert  serves a certificate and key you already have; a renewal is
+      #         picked up on the next handshake.
+      # WEB_UI_TLS_MODE: "acme"
+      # WEB_UI_TLS_DOMAIN: "vpn.example.com"
+      # WEB_UI_TLS_CACHE: "/etc/amnezia/acme"
+      # WEB_UI_TLS_MODE: "cert"
+      # WEB_UI_TLS_CERT: "/etc/amnezia/tls/fullchain.pem"
+      # WEB_UI_TLS_KEY: "/etc/amnezia/tls/privkey.pem"
+      # WEB_UI_TLS_MIN_VERSION: "1.2"   # or 1.3; nothing older is offered
       # One JSON line per login, logout and API change, in /etc/amnezia/audit.log.
       # WEB_UI_AUDIT_LOG: "true"
       # WEB_UI_AUDIT_RETENTION_HOURS: "24"

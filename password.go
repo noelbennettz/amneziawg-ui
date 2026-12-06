@@ -78,6 +78,7 @@ func usage(w io.Writer) {
 	fmt.Fprintf(w, "                   (for WEB_UI_PASSWORD; in a compose file $ is written as $$)\n")
 	fmt.Fprintln(w, "  reset-password   generate a password, store its hash in /etc/amnezia/admin.hash,")
 	fmt.Fprintln(w, "                   print it, and end every session the running panel issued")
+	fmt.Fprintln(w, "  healthcheck      ask this panel's /status over loopback; exit 1 when it does not answer")
 	fmt.Fprintln(w, "  help             print this")
 }
 

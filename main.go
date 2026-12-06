@@ -52,6 +52,14 @@ func main() {
 		case "help", "-h", "--help":
 			usage(os.Stdout)
 			return
+		case "healthcheck":
+			// The container's health check: asks this panel's own /status
+			// over the scheme it is served with.
+			if err := healthcheck(os.Stdout); err != nil {
+				fmt.Fprintf(os.Stderr, "healthcheck: %v\n", err)
+				os.Exit(1)
+			}
+			return
 		default:
 			fmt.Fprintf(os.Stderr, "unknown command %q\n", os.Args[1])
 			usage(os.Stderr)
@@ -65,6 +73,9 @@ func main() {
 
 	settings := config.FromEnv()
 	settings.EnsureDirectories()
+	if err := settings.TLS.Validate(); err != nil {
+		log.Fatalf("TLS: %v", err)
+	}
 
 	// The admin password: WEB_UI_PASSWORD when it is set, the stored hash
 	// otherwise, and on a volume with neither, a placeholder hash and a first
@@ -174,6 +185,9 @@ func main() {
 		addr = net.JoinHostPort(settings.WebUIBind, strconv.Itoa(settings.WebUIPort))
 	}
 	fmt.Printf("Listening on %s\n", addr)
+	if line := settings.TLS.Describe(); line != "" {
+		fmt.Printf("%s\n", line)
+	}
 	if settings.AuditLog {
 		fmt.Printf("Audit log: %s\n", config.AuditFile)
 	}
@@ -183,5 +197,5 @@ func main() {
 	if settings.SecureCookie == config.SecureOn {
 		fmt.Println("Cookies will be marked Secure: the panel must be reached over HTTPS")
 	}
-	log.Fatal(app.Listen(addr, httpapi.ListenConfig()))
+	log.Fatal(app.Listen(addr, httpapi.ListenConfig(settings.TLS)))
 }

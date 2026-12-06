@@ -46,6 +46,12 @@ func Headers(nonce string) fiber.Handler {
 		c.Set(fiber.HeaderXFrameOptions, "DENY")
 		c.Set(fiber.HeaderXContentTypeOptions, "nosniff")
 		c.Set(fiber.HeaderReferrerPolicy, "no-referrer")
+		// HSTS only on a connection that is already TLS: sent over plain
+		// HTTP it is ignored, and a deployment behind a proxy that
+		// terminates TLS gets the header from that proxy.
+		if c.Secure() {
+			c.Set(fiber.HeaderStrictTransportSecurity, "max-age=31536000")
+		}
 		return c.Next()
 	}
 }
