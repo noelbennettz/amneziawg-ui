@@ -6,10 +6,13 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/lang"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
 
 	"amneziawg-web-ui/web-ui/api"
 	"amneziawg-web-ui/web-ui/internal/ui/env"
 	"amneziawg-web-ui/web-ui/internal/ui/serverlist/serverentry"
+	"amneziawg-web-ui/web-ui/internal/ui/testhook"
 	"amneziawg-web-ui/web-ui/internal/ui/widgets"
 )
 
@@ -23,8 +26,11 @@ type List struct {
 	// alone would leave the card's surface drawn around nothing - a layout
 	// measures a stack's invisible children too, and a card is a stack.
 	emptyCard fyne.CanvasObject
-	cards     map[string]*serverentry.Card
-	narrow    bool
+	// create is the empty card's button, kept for the tests that check it
+	// reaches the page's form.
+	create *widgets.Button
+	cards  map[string]*serverentry.Card
+	narrow bool
 
 	object fyne.CanvasObject
 }
@@ -33,8 +39,26 @@ type List struct {
 func New(e *env.Env) *List {
 	l := &List{env: e, box: container.NewVBox(), cards: map[string]*serverentry.Card{}}
 
-	hint := widgets.MutedNote(lang.L("No servers created yet. Create your first server above."))
-	l.emptyCard = widgets.Card(container.NewCenter(hint))
+	// The empty state is the one place a first-time operator stands still and
+	// asks what next, so it answers with the three steps and a way into the
+	// first of them. It is a card of text, not a wizard: the form it opens is
+	// the same form every other path opens.
+	l.create = widgets.NewButton(lang.L("Create your first server"), theme.ConfirmIcon(), func() {
+		if e.OpenCreate != nil {
+			e.OpenCreate()
+		}
+	})
+	l.create.Importance = widget.HighImportance
+	testhook.Register("empty.create", l.create)
+
+	hint := container.NewVBox(
+		widgets.SectionTitle(lang.L("No servers yet")),
+		widgets.MutedNote(lang.L("1. Create a server: a name and a port are enough, everything else is generated.")),
+		widgets.MutedNote(lang.L("2. Open its card and press Add client.")),
+		widgets.MutedNote(lang.L("3. Scan the QR code, or take the .conf or vpn:// link.")),
+		l.create,
+	)
+	l.emptyCard = widgets.Card(hint)
 
 	l.object = container.NewVBox(l.box, l.emptyCard)
 	return l

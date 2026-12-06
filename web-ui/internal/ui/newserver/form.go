@@ -108,6 +108,11 @@ type Form struct {
 	advancedMode *widgets.Switch
 	extras       *fyne.Container
 	simpleNote   *widget.Label
+	// portNote is the hint under the port field. docker-compose.yml publishes
+	// DEFAULT_PORT and nothing else, so a second server - which walks up to
+	// the next free port - listens inside the container and from nowhere
+	// else until the operator publishes that port too.
+	portNote fyne.CanvasObject
 
 	autoStart    *widgets.Switch
 	obfuscation  *widgets.Switch
@@ -197,6 +202,9 @@ func New(e *env.Env, state State, reflow func()) *Form {
 	f.autoStart = widgets.NewSwitch(f.autoStartSeed, nil)
 	f.obfuscation = widgets.NewSwitch(true, func(bool) { f.showObfuscation() })
 	f.dnsViaServer = widgets.NewSwitch(DefaultDNSViaServer, f.dnsModeChanged)
+	f.portNote = widgets.MutedNote(lang.L("This port also has to be reachable from outside: publish it in docker-compose.yml, " +
+		"or, with host networking, leave it free on the host."))
+	f.port.OnChanged = func(string) { f.showPortNote() }
 
 	// The two fields the simple mode asks for sit side by side; the rest of
 	// them only exist in the advanced mode and keep the usual form rows.
@@ -238,6 +246,7 @@ func New(e *env.Env, state State, reflow func()) *Form {
 
 	content := container.NewVBox(
 		basics,
+		f.portNote,
 		widgets.ToggleRow(lang.L("Use this server as the clients' DNS resolver"), f.dnsViaServer),
 		widgets.MutedNote(lang.L("Clients get this server's tunnel address as DNS; the server forwards their queries to its own system resolver.")),
 		widgets.ToggleRow(lang.L("Advanced settings"), f.advancedMode),
@@ -252,6 +261,7 @@ func New(e *env.Env, state State, reflow func()) *Form {
 	// the layout the two modes disagree about.
 	f.setAdvanced(false)
 	f.dnsModeChanged(DefaultDNSViaServer)
+	f.showPortNote()
 
 	// A hand-rolled disclosure rather than widget.Accordion: collapsing has
 	// to tell the page to re-clamp its scroll offset, otherwise the viewport
@@ -310,6 +320,15 @@ func (f *Form) toggleOpen() {
 	f.reflow()
 }
 
+// Open expands the form. The empty state's button calls it through the page,
+// which also scrolls back to the top: the card holding that button sits below
+// the form, so expanding alone would leave the fields off screen.
+func (f *Form) Open() {
+	if !f.body.Visible() {
+		f.toggleOpen()
+	}
+}
+
 // SeedDefaults fills the fields the backend has a default for - a new server's
 // port, subnet and DNS - with what /api/system/status reported, which is what
 // DEFAULT_PORT, DEFAULT_SUBNET and DEFAULT_DNS were read into. The widgets are
@@ -320,6 +339,7 @@ func (f *Form) toggleOpen() {
 // over stays.
 func (f *Form) SeedDefaults() {
 	f.seed(f.port, &f.portSeed, strconv.Itoa(f.state.DefaultPort()))
+	f.showPortNote()
 	f.seed(f.subnet, &f.subnetSeed, f.state.DefaultSubnet())
 	f.seed(f.dns, &f.dnsSeed, f.state.DefaultDNS())
 	f.seedSwitch(f.autoStart, &f.autoStartSeed, f.state.DefaultAutoStart())
@@ -352,6 +372,25 @@ func (f *Form) seedSwitch(sw *widgets.Switch, written *bool, provided bool) {
 func (f *Form) seedPort() {
 	f.portSeed = f.nextFreePort()
 	f.port.SetText(f.portSeed)
+	f.showPortNote()
+}
+
+// showPortNote reveals the hint when the field holds a port other than the one
+// docker-compose.yml publishes by default. It is the failure this project kept
+// running into: the second server's port is reachable inside the container and
+// from nowhere else, and nothing in the tunnel itself says so.
+func (f *Form) showPortNote() {
+	port, err := strconv.Atoi(strings.TrimSpace(f.port.Text))
+	show := err == nil && port != f.state.DefaultPort()
+	if f.portNote.Visible() == show {
+		return
+	}
+	if show {
+		f.portNote.Show()
+	} else {
+		f.portNote.Hide()
+	}
+	f.reflow()
 }
 
 // seedSubnet does the same for a subnet an existing server already holds.

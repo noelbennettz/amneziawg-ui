@@ -1,6 +1,7 @@
 package newserver
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -331,9 +332,57 @@ func TestCreateFormGivesItsNotesTheRoomTheyNeed(t *testing.T) {
 	}
 }
 
-// eachParagraph visits every Paragraph in a tree, stepping into containers and
+// docker-compose.yml publishes DEFAULT_PORT and nothing else, so a server on
+// any other port listens inside the container and from nowhere else. The form
+// says so exactly while the field holds such a port.
+func TestPortOutsideThePublishedDefaultIsCalledOut(t *testing.T) {
+	test.NewApp()
+
+	f := New(&env.Env{}, pageState{}, func() {})
+	if f.portNote.Visible() {
+		t.Error("the hint is shown while the port is the one docker-compose.yml publishes")
+	}
+
+	f.port.SetText("54846")
+	if !f.portNote.Visible() {
+		t.Error("the hint is hidden for a port docker-compose.yml does not publish")
+	}
+
+	f.port.SetText(fmt.Sprint(DefaultPort))
+	if f.portNote.Visible() {
+		t.Error("the hint stayed after the port came back to the published default")
+	}
+}
+
+// The operator's own DEFAULT_PORT is the published one in their deployment, so
+// the hint follows that value and not the built-in number.
+func TestPortHintFollowsTheConfiguredDefault(t *testing.T) {
+	test.NewApp()
+
+	f := New(&env.Env{}, pageState{port: 5555}, func() {})
+	if f.portNote.Visible() {
+		t.Error("the hint is shown while the port is the operator's DEFAULT_PORT")
+	}
+
+	f.port.SetText(fmt.Sprint(DefaultPort))
+	if !f.portNote.Visible() {
+		t.Error("the hint is hidden for the built-in default while DEFAULT_PORT is 5555")
+	}
+
+	f.port.SetText("5555")
+	if f.portNote.Visible() {
+		t.Error("the hint is shown for DEFAULT_PORT itself")
+	}
+}
+
+// Each paragraph visits every Paragraph in a tree, stepping into containers and
 // into the objects the widgets around them draw.
 func eachParagraph(obj fyne.CanvasObject, visit func(*widgets.Paragraph)) {
+	if obj != nil && !obj.Visible() {
+		// Something the page hid cannot overlap anything: the port hint and
+		// the advanced block are both invisible in the mode this walks.
+		return
+	}
 	switch node := obj.(type) {
 	case *widgets.Paragraph:
 		visit(node)

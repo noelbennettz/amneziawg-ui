@@ -27,6 +27,11 @@ type Env struct {
 	// DefaultI is the I1-I5 set the backend gives a new client, as last
 	// reported by it. The client editor shows it as placeholders.
 	DefaultI func() api.ISettings
+
+	// OpenCreate expands the create-server form and brings it into view. The
+	// empty state's button calls it; a component built without a page (a test)
+	// leaves it nil, and the button then does nothing.
+	OpenCreate func()
 }
 
 // Notifier is the page's feedback channel: a transient note in the footer

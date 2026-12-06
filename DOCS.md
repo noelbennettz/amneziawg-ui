@@ -1266,8 +1266,9 @@ docker build --build-arg AWG_GO_VERSION=vX.Y.Z --build-arg AWG_TOOLS_VERSION=vX.
   and needs no credentials. `curl -u admin:<password> http://127.0.0.1:54845/api/servers`
   answers a JSON list that is empty on a fresh volume.
 - `http://<server>:54845/` serves the login page; after signing in with the
-  credentials the container was started with, the server list is empty and
-  **Create server** is the only action.
+  credentials the container was started with, the server list is empty and the
+  empty card states the three steps to a first client, with **Create your first
+  server** opening the create form below it.
 - **Create server → Add client** produces a `.conf`, a QR code and a `vpn://`
   link. A client that imports one shows the server as reachable within a few
   seconds, and the panel's server row gains a handshake time and traffic in the
@@ -1308,7 +1309,7 @@ spelled out and the optional ones commented. What each key does:
 | Key | Meaning |
 | --- | --- |
 | `image` | The image to run. `${IMAGE:-ghcr.io/noelbennettz/amneziawg-ui:latest}` lets `make run` and `make deploy` substitute their own build; only the newest build is kept, so `docker save` the image locally if an upgrade has to wait |
-| `ports` | `"host address:host port:container port"`. Naming the host address (`127.0.0.1:54845:54845/tcp`) binds that address only — the usual setup behind a local TLS proxy. A UDP range (`54844-54864:54844-54864/udp`) publishes several servers at once |
+| `ports` | `"host address:host port:container port"`. Naming the host address (`127.0.0.1:54845:54845/tcp`) binds that address only — the usual setup behind a local TLS proxy. A UDP range (`54844-54864:54844-54864/udp`) publishes several servers at once: each server keeps a port of its own, a second one walks up to the next free port, and a port the host does not publish answers nothing from outside. The create form says so whenever the port it holds is not `DEFAULT_PORT` |
 | `environment` / `env_file` | The variables from the table above. `.env` is optional (`required: false`) because every one of them has a default; when no password is set, one is generated on the first start and written to `/etc/amnezia/first-run-password` |
 | `volumes` | `/etc/amnezia` holds `web_config.json` and `audit.log`, plus the servers' `.conf` files under `amneziawg/`, `suspended/` included, and `admin.hash` (and `first-run-password` until the first login). A named volume or a host directory both work; this is the only state to back up |
 | `cap_add: NET_ADMIN` | Needed to write iptables rules, create the interface and manage routes inside the container's network namespace |

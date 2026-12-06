@@ -121,6 +121,7 @@ func New(w fyne.Window) *UI {
 func (u *UI) Build() fyne.CanvasObject {
 	u.charts = dashboard.New(trafficInterval, u.clampScroll)
 	u.form = newserver.New(u.env, u.state, u.clampScroll)
+	u.env.OpenCreate = u.openCreateForm
 	u.list = serverlist.New(u.env)
 
 	body := container.NewVBox(
@@ -448,6 +449,18 @@ func (u *UI) clampScroll() {
 		widgets.Relayout(content)
 	}
 	u.scroll.Refresh()
+}
+
+// openCreateForm is what the empty state's button runs: it expands the form
+// and takes the page back to the top, where the form is.
+func (u *UI) openCreateForm() {
+	if u.form == nil {
+		return
+	}
+	u.form.Open()
+	if u.scroll != nil {
+		u.scroll.ScrollToTop()
+	}
 }
 
 // ── Compact layout ───────────────────────────────────────────────────────────
