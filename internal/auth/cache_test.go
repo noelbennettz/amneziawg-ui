@@ -158,7 +158,7 @@ func TestRewrittenPasswordIsAdoptedWithoutARestart(t *testing.T) {
 	token := a.issue(now)
 
 	if !a.Check(testUser, oldPassword) {
-		t.Fatal("the generated password was refused")
+		t.Fatal("the password the file holds was refused")
 	}
 	if !a.sessionValid(token, now) {
 		t.Fatal("a session issued under the first password is not valid")

@@ -268,8 +268,10 @@ startup in this order: `WEB_UI_PASSWORD`, which holds a hash — **argon2id**
 (`$argon2id$v=19$m=19456,t=2,p=1$…`, what `api hash-password` prints); the
 base64-of-SHA-256 format releases before it used is refused at startup; then
 `/etc/amnezia/admin.hash` on the config volume (`0600`); and with neither, a
-password generated on the first start, printed once in the log, with only its
-hash stored. There is no user table. A hash that verifies `changeme` is refused
+first run with no password at all: a placeholder hash nobody knows the input to,
+plus `setup-pending` holding the digest and expiry of a token printed once in the
+log, and the `/setup` page as the only way in until it is finished. There is no
+user table. A hash that verifies `changeme` is refused
 at startup.
 
 Two things bound what verifying costs, because argon2id allocates 19 MiB per
