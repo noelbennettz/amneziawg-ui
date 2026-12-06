@@ -33,9 +33,9 @@ const (
 //
 // Two kinds of request are exempt. One that proves itself with an
 // Authorization header is not ambient - no browser attaches one by itself -
-// which keeps "curl -u admin:<password> -X DELETE ..." working. The login form
-// is the other: it carries the token as a field, checked where the
-// credentials are, in submitLogin.
+// which keeps "curl -u admin:<password> -X DELETE ..." working. A form is the
+// other: the login form and the first-run page carry the token as a field,
+// checked where the credentials are, in submitLogin and in submitSetup.
 func (a *Auth) CSRF() fiber.Handler {
 	return func(c fiber.Ctx) error {
 		switch c.Method() {
@@ -45,7 +45,7 @@ func (a *Auth) CSRF() fiber.Handler {
 		if c.Get(fiber.HeaderAuthorization) != "" {
 			return c.Next()
 		}
-		if p := c.Path(); p == LoginPath || p == LogoutPath {
+		if p := c.Path(); p == LoginPath || p == LogoutPath || p == SetupPath {
 			return c.Next()
 		}
 		if a.csrfValid(c) {

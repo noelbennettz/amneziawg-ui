@@ -79,7 +79,17 @@ var defaultLoginText = loginTexts["en"]
 // highest q that the panel speaks wins, and English is the fallback - the same
 // rule the Fyne side follows, so the page and the panel agree.
 func loginTextFor(header string) loginText {
-	best, bestQ := defaultLoginText, 0.0
+	if text, ok := loginTexts[bestTag(header)]; ok {
+		return text
+	}
+
+	return defaultLoginText
+}
+
+// bestTag is that same choice reduced to the tag: the language the panel will
+// answer this request in, or "" when it speaks none of them.
+func bestTag(header string) string {
+	best, bestQ := "", 0.0
 
 	for entry := range strings.SplitSeq(header, ",") {
 		tag, params, _ := strings.Cut(entry, ";")
@@ -99,8 +109,8 @@ func loginTextFor(header string) loginText {
 			continue
 		}
 
-		if text, ok := loginTexts[languageTag(tag)]; ok {
-			best, bestQ = text, q
+		if tag := languageTag(tag); tag != "" {
+			best, bestQ = tag, q
 		}
 	}
 

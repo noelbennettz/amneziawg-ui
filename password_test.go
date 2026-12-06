@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"amneziawg-web-ui/internal/adminpw"
 )
@@ -45,10 +46,17 @@ func TestHashPasswordNeedsStdin(t *testing.T) {
 // the password once. With WEB_UI_PASSWORD set it also says that the variable
 // still wins, which is the one way the command can look like it did nothing.
 func TestResetPassword(t *testing.T) {
-	path := filepath.Join(t.TempDir(), adminpw.FileName)
+	dir := t.TempDir()
+	path := filepath.Join(dir, adminpw.FileName)
+	setupPath := filepath.Join(dir, "setup-pending")
+	// A first run nobody finished: reset-password is one of the ways out of
+	// it, so it has to drop the pending link along with writing the hash.
+	if err := os.WriteFile(setupPath, []byte(`{"expires":1,"token_sha256":"00"}`), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
 
 	var out bytes.Buffer
-	if err := resetPassword(path, false, &out); err != nil {
+	if err := resetPassword(path, setupPath, false, &out); err != nil {
 		t.Fatalf("resetPassword: %v", err)
 	}
 	if strings.Contains(out.String(), "WEB_UI_PASSWORD") {
@@ -65,12 +73,12 @@ func TestResetPassword(t *testing.T) {
 	if len(printed) != adminpw.PasswordLength {
 		t.Fatalf("the printed password is %q", printed)
 	}
-	store, generated, err := adminpw.Open(path, "")
+	store, firstRun, err := adminpw.Open(path, "")
 	if err != nil {
 		t.Fatalf("adminpw.Open: %v", err)
 	}
-	if generated != "" {
-		t.Errorf("the file was missing its hash: %q", generated)
+	if firstRun {
+		t.Error("the file was missing its hash")
 	}
 	hash, _ := store.Hash()
 	if !hash.Verify(printed) {
@@ -86,63 +94,38 @@ func TestResetPassword(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := resetPassword(path, true, &out); err != nil {
+	if err := resetPassword(path, setupPath, true, &out); err != nil {
 		t.Fatalf("resetPassword: %v", err)
 	}
 	if !strings.Contains(out.String(), "WEB_UI_PASSWORD") {
 		t.Errorf("resetPassword did not mention that WEB_UI_PASSWORD wins:\n%s", out.String())
 	}
+
+	// The pending first run is over: the file is gone, so the panel serves
+	// the login page instead of /setup.
+	if _, err := os.Stat(setupPath); !os.IsNotExist(err) {
+		t.Errorf("%s still exists after reset-password", setupPath)
+	}
 }
 
-// The banner has to say where the password went and how to read it, and it
-// must not be a copy of the password itself.
-func TestAnnounceGeneratedPassword(t *testing.T) {
+// The banner has to say where the setup link is and what it is worth, and it
+// must never carry a password: only the token, which expires.
+func TestAnnounceSetupToken(t *testing.T) {
 	var out bytes.Buffer
-	announceGeneratedPassword(&out, "admin", "/etc/amnezia/first-run-password")
+	expires := time.Date(2026, 12, 6, 15, 4, 0, 0, time.UTC)
+	announceSetupToken(&out, "admin", "the-token", expires)
 
-	for _, want := range []string{"admin", "/etc/amnezia/first-run-password", "0600", "cat ", "deleted", "reset-password", "/etc/amnezia/admin.hash"} {
+	for _, want := range []string{
+		"admin", "/setup?token=the-token", "works once",
+		"expires at " + expires.Local().Format("2006-01-02 15:04"),
+		"admin.hash", "WEB_UI_PASSWORD",
+	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("the banner does not mention %q:\n%s", want, out.String())
 		}
 	}
-	if strings.Contains(out.String(), "Password:  ") && !strings.Contains(out.String(), "not in this log") {
+	if strings.Contains(out.String(), "Password:  ") {
 		t.Errorf("the banner still reads like a password line:\n%s", out.String())
-	}
-}
-
-// A first-run password reaches the operator through a file on the volume, mode
-// 0600, and nothing else: the file is the only copy of the plaintext, and it is
-// deleted again on the first successful login.
-func TestFirstRunPasswordFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "first-run-password")
-
-	if err := adminpw.WritePasswordFile(path, "generated-password"); err != nil {
-		t.Fatalf("WritePasswordFile: %v", err)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("stat: %v", err)
-	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Errorf("%s has mode %o, want 600", path, perm)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
-	if got := strings.TrimSpace(string(data)); got != "generated-password" {
-		t.Errorf("%s holds %q, want the generated password", path, got)
-	}
-
-	if err := adminpw.RemovePasswordFile(path); err != nil {
-		t.Fatalf("RemovePasswordFile: %v", err)
-	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatalf("%s still exists after RemovePasswordFile", path)
-	}
-	// Deleting it twice is what two logins in the same second look like.
-	if err := adminpw.RemovePasswordFile(path); err != nil {
-		t.Errorf("RemovePasswordFile on a missing file = %v, want nil", err)
 	}
 }
 

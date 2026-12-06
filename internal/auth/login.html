@@ -165,6 +165,13 @@
 		font-size: 14px;
 	}
 
+	.intro {
+		margin: -12px 0 24px;
+		font-size: 14px;
+		line-height: 1.5;
+		color: var(--muted);
+	}
+
 	.source {
 		margin: 20px 0 0;
 		text-align: center;
@@ -191,6 +198,28 @@
 <body>
 	<main class="card">
 		<h1>AmneziaWG Web UI</h1>
+		{{if .Setup}}
+		<p class="intro">{{.Setup.Intro}}</p>
+		{{if .Expired}}<p class="error" role="alert">{{.Setup.Expired}}</p>{{end}}
+		{{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
+		{{if .Token}}
+		<form method="post" action="/setup">
+			<input type="hidden" name="token" value="{{.Token}}">
+			<input type="hidden" name="csrf" value="{{.CSRF}}">
+			<div class="field">
+				<label for="password">{{.Setup.Password}}</label>
+				<input id="password" name="password" type="password" autocomplete="new-password"
+					minlength="12" required autofocus>
+			</div>
+			<div class="field">
+				<label for="confirm">{{.Setup.Repeat}}</label>
+				<input id="confirm" name="confirm" type="password" autocomplete="new-password"
+					minlength="12" required>
+			</div>
+			<button type="submit">{{.Setup.Save}}</button>
+		</form>
+		{{end}}
+		{{else}}
 		{{if .Failed}}<p class="error" role="alert">{{.Text.Error}}</p>{{end}}
 		{{if .RateLimited}}<p class="error" role="alert">{{.Text.TooMany}}</p>{{end}}
 		<form method="post" action="/login">
@@ -215,6 +244,7 @@
 			{{end}}
 			<button type="submit">{{.Text.SignIn}}</button>
 		</form>
+		{{end}}
 		<p class="source">
 			<a href="https://github.com/noelbennettz/amneziawg-ui" target="_blank" rel="noopener noreferrer">Source code (AGPL-3.0)</a>
 		</p>

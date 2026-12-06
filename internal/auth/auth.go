@@ -15,7 +15,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"log"
 	"net"
 	"net/url"
 	"strconv"
@@ -41,6 +40,11 @@ const (
 	// StatusPath is the container health check, which has to answer without
 	// credentials: docker has none to offer.
 	StatusPath = "/status"
+	// SetupPath is the first-run page: it is served while the panel has no
+	// password of its own, takes the token printed at startup, and writes the
+	// password the operator chooses. Everything else redirects here until
+	// that has happened.
+	SetupPath = "/setup"
 	// CookieName is the session cookie. Nothing else in the panel sets a
 	// cookie, so the name needs no prefix.
 	CookieName = "awg_session"
@@ -87,10 +91,9 @@ type Auth struct {
 	// The panel turns that into an event: an attack the operator never
 	// hears about is an attack they find in the log later.
 	onBlock func(address string, wait time.Duration)
-	// firstRunPassword is the file holding the first-start password in the
-	// clear; the first accepted credential deletes it.
-	firstRunPassword string
-	dropOnce         sync.Once
+	// setup is the pending first run, nil when nobody offered one: while it
+	// reports Pending, the panel serves the setup page and nothing else.
+	setup *adminpw.Setup
 	// totp is the optional second factor, nil when none is configured.
 	totp *totp.Key
 	// totpMu guards the last step a code was accepted for. A code is single
@@ -165,13 +168,12 @@ func WithTrustProxy(enabled bool) Option {
 	return func(a *Auth) { a.trustProxy = enabled }
 }
 
-// WithFirstRunPassword names the file the first-start password was written to,
-// so that the first accepted credential deletes it. The plaintext is on the
-// config volume only until somebody has proved they have read it - a file that
-// stayed there would be a second copy of the password, in the clear, for as
-// long as the volume lives.
-func WithFirstRunPassword(path string) Option {
-	return func(a *Auth) { a.firstRunPassword = path }
+// WithSetup hands the guard the pending first run. While its pending file
+// exists the panel has no password yet: every path except the setup page and
+// the health check redirects there, and the page only accepts the token printed
+// at startup.
+func WithSetup(setup *adminpw.Setup) Option {
+	return func(a *Auth) { a.setup = setup }
 }
 
 // WithBlockedHook reports addresses the login limiter has blocked, so the
@@ -284,9 +286,6 @@ func (a *Auth) Check(user, password string) bool {
 	// is memory only: nothing is written anywhere.
 	cacheKey := a.verified.key(user, password)
 	if a.verified.get(cacheKey, generation, a.now()) {
-		if userOK {
-			a.dropFirstRunPassword()
-		}
 		return userOK
 	}
 
@@ -296,27 +295,15 @@ func (a *Auth) Check(user, password string) bool {
 
 	if userOK && passOK {
 		a.verified.put(cacheKey, generation, a.now())
-		a.dropFirstRunPassword()
 	}
 
 	return userOK && passOK
 }
 
-// dropFirstRunPassword deletes the file the first start left the generated
-// password in, once and only after a credential was accepted: a wrong password
-// must not be able to remove the operator's only way in. A failed delete is not
-// worth failing a login over - the password that just verified is proof enough
-// that the file has been read - so it is reported and the flag stays set.
-func (a *Auth) dropFirstRunPassword() {
-	a.dropOnce.Do(func() {
-		if err := adminpw.RemovePasswordFile(a.firstRunPassword); err != nil {
-			log.Printf("warning: could not remove the first-run password file %s: %v", a.firstRunPassword, err)
-			return
-		}
-		if a.firstRunPassword != "" {
-			log.Printf("first-run password file %s deleted: the login it held is now the one in admin.hash", a.firstRunPassword)
-		}
-	})
+// setupPending reports whether the first run is unfinished, which is what turns
+// the panel into the setup page and nothing else.
+func (a *Auth) setupPending() bool {
+	return a.setup != nil && a.setup.Pending()
 }
 
 // Middleware rejects everything that carries neither a session cookie nor a
@@ -325,10 +312,22 @@ func (a *Auth) dropFirstRunPassword() {
 func (a *Auth) Middleware() fiber.Handler {
 	return func(c fiber.Ctx) error {
 		if public(c.Path()) {
-			// The health check and the login page have nothing to write
-			// and nobody to write as: no session, no token, no cookie in
-			// the response.
+			// The health check, the login page and the first-run page have
+			// nothing to write and nobody to write as: no session, no token,
+			// no cookie in the response.
 			return c.Next()
+		}
+		if a.setupPending() {
+			// No password exists yet, so a login is not the way in and the
+			// bundle is not what the browser should be loading. A request
+			// for data is told so; a navigation goes to the page that
+			// finishes the first run.
+			if wantsJSON(c) {
+				return c.Status(fiber.StatusServiceUnavailable).JSON(api.ErrorResponse{
+					Error: "the panel has no admin password yet: open " + SetupPath + " with the token printed at startup",
+				})
+			}
+			return c.Redirect().To(SetupPath)
 		}
 		if a.authenticated(c) {
 			// A page that is about to write needs the token that goes with
@@ -371,13 +370,15 @@ func (a *Auth) Middleware() fiber.Handler {
 	}
 }
 
-// Register adds the three public handlers. It has to be called after
-// Middleware, which skips exactly these paths.
+// Register adds the public handlers. It has to be called after Middleware,
+// which skips exactly these paths.
 func (a *Auth) Register(app *fiber.App) {
 	app.Get(LoginPath, a.showLogin)
 	app.Post(LoginPath, a.submitLogin)
 	app.Get(LogoutPath, a.logout)
 	app.Post(LogoutPath, a.logout)
+	app.Get(SetupPath, a.showSetup)
+	app.Post(SetupPath, a.submitSetup)
 }
 
 // authenticated reports whether the request carries proof of identity: a valid
@@ -464,7 +465,7 @@ func (a *Auth) secondFactorValid(code string) bool {
 // public lists the paths that need no credentials.
 func public(path string) bool {
 	switch path {
-	case StatusPath, LoginPath, LogoutPath:
+	case StatusPath, LoginPath, LogoutPath, SetupPath:
 		return true
 	}
 	return false

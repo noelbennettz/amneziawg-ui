@@ -44,7 +44,8 @@ An attacker is **not** assumed to have root or docker access on the host, to be
 able to read the container's environment or its log, or to be on the path
 between the browser and the panel after TLS is terminated. If they have any of
 those, the password's hash is readable in `docker inspect` and in
-`/etc/amnezia/admin.hash`, the generated password may still be in the log, and
+`/etc/amnezia/admin.hash`, the first-start token may still be in the log within
+the hour it lives, and
 `WEB_UI_PASSWORD` in the compose file is the least of the problems.
 
 How the panel addresses that model:
@@ -52,10 +53,13 @@ How the panel addresses that model:
 * One credential pair, no user table: `WEB_UI_USER` and one password. It is
   kept as an argon2id hash (19 MiB, `t=2`, `p=1`) — in `admin.hash` on the
   config volume, or in `WEB_UI_PASSWORD` — and compared in constant time. The
-  hash is never the password: with no variable and no file the panel generates
-  one on the first start, writes it to `/etc/amnezia/first-run-password`
-  (mode `0600`, not the log) and stores only its hash; the first successful
-  login deletes the file. The base64 of a SHA-256 that earlier releases
+  hash is never the password: with no variable and no file the panel has no
+  password at all, stores a placeholder hash nobody holds the input to, and
+  serves one page — `/setup` — until the token it printed at startup is
+  exchanged for a password the operator chooses. That token is 256 bits, stored
+  only as a digest, single use, and expires an hour after it is printed.
+
+  The base64 of a SHA-256 that earlier releases
   accepted is refused at startup — the format is fast to compute, and therefore
   fast to attack — and so is a hash that verifies `changeme`.
 * Verifying a password is expensive by design, so it is bounded: no more than
@@ -117,14 +121,17 @@ Written down rather than left to be discovered:
   whatever step it falls in. There is no WebAuthn and no recovery codes, and one
   account, so the secret in the environment (or in the compose file) is the
   whole of the second factor's storage.
-* **The generated password is readable on the volume until the first login.**
-  The first start writes it to `/etc/amnezia/first-run-password` (mode `0600`)
-  and does not print it, so the container log is not a copy; the file is deleted
-  by the first successful login, so the plaintext lives only until somebody has
-  read it. Anyone who can read the volume before that login can read it too —
-  which is the same access that can read every client private key there.
-  `api reset-password` replaces it and ends every session, which is the right
-  answer if the volume has been copied.
+* **The setup token is readable in the container log until it expires.** The
+  first start prints `/setup?token=…` once, on stdout, and serves nothing else
+  until a password is chosen there. The token is single use and expires an hour
+  after it is printed; a restart prints a new one and the old one stops working,
+  so a log that is kept around holds an expired link rather than a credential
+  that is still live. Anyone who reads the log inside that hour is the operator,
+  or somebody with the same access the container's stdout already gives. The
+  digest and the expiry sit in `/etc/amnezia/setup-pending` (mode `0600`); the
+  token itself is not written anywhere. `api reset-password` replaces the
+  password afterwards and ends every session, which is the right answer if the
+  volume or the log has been copied.
 * **No CSRF token on `GET /logout`.** It is a state change, it is reachable
   from another site, and `SameSite=Strict` is what keeps that from mattering.
 * **The audit log is opt-in.** `WEB_UI_AUDIT_LOG=true` appends to

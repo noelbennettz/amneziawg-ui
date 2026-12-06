@@ -47,6 +47,9 @@ const (
 	EventLogout       = "logout"
 	EventCSRFRejected = "csrf-rejected"
 	EventChange       = "change"
+	// EventSetup is the first run being finished: the password the operator
+	// chose was stored, and the token that authorised it stopped working.
+	EventSetup = "setup"
 )
 
 // Log writes events to path when it is enabled. A nil *Log accepts every

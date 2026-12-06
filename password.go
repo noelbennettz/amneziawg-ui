@@ -5,8 +5,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"amneziawg-web-ui/internal/adminpw"
+	"amneziawg-web-ui/internal/auth"
 )
 
 // programName is how the banner and the usage line spell the binary. The image
@@ -39,9 +41,16 @@ func hashPassword(r io.Reader, w io.Writer) error {
 // resetPassword writes a new random password's hash to path and prints the
 // password itself. A panel already running against that file picks it up
 // without a restart, and every session it issued stops being accepted.
-func resetPassword(path string, envSet bool, w io.Writer) error {
+func resetPassword(path, setupPath string, envSet bool, w io.Writer) error {
 	password, err := adminpw.Reset(path)
 	if err != nil {
+		return err
+	}
+
+	// A hash has just been written, so a first run that nobody finished is
+	// over: the pending setup link would otherwise keep the panel on the page
+	// that sets a password it now already has.
+	if err := adminpw.NewSetup(setupPath, path).Clear(); err != nil {
 		return err
 	}
 
@@ -72,30 +81,29 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "  help             print this")
 }
 
-// announceGeneratedPassword tells the operator where the panel left the
-// password it generated on the first start, and how to read it. The password
-// itself is not printed: a container log outlives the process, is copied
-// around by `docker logs` and by anything that gathers logs, and is the least
-// protected copy of everything the panel holds. The file is mode 0600 on the
-// config volume and is deleted the first time a login succeeds.
-func announceGeneratedPassword(w io.Writer, user, path string) {
+// announceSetupToken tells the operator how to finish a first start: the panel
+// has no password, and the setup page is the only way in. The token is printed
+// once, expires an hour later, and is replaced - never extended - by the next
+// start, so a log that outlives the process holds a link that has stopped
+// working rather than a password that has not.
+func announceSetupToken(w io.Writer, user, token string, expires time.Time) {
 	line := "================================================================"
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, line)
-	fmt.Fprintln(w, "  AmneziaWG Web UI: admin password generated")
+	fmt.Fprintln(w, "  AmneziaWG Web UI: first start, no admin password yet")
 	fmt.Fprintln(w, line)
-	fmt.Fprintf(w, "  User:      %s\n", user)
-	fmt.Fprintf(w, "  Password:  in %s (mode 0600), not in this log\n", path)
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "  Read it with:")
-	fmt.Fprintf(w, "    docker compose exec app cat %s\n", path)
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "  The file is deleted as soon as a login succeeds. Only the")
-	fmt.Fprintln(w, "  argon2id hash stays on the volume, in /etc/amnezia/admin.hash,")
-	fmt.Fprintln(w, "  and the password cannot be read back out of it.")
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "  To replace it with one of your own:")
-	fmt.Fprintf(w, "    docker compose exec app %s reset-password\n", programName())
+	fmt.Fprintf(w, "  User:  %s\n", user)
+	fmt.Fprintln(w, "")
+	fmt.Fprintln(w, "  Open this on the panel's own address and choose a password:")
+	fmt.Fprintf(w, "    %s?token=%s\n", auth.SetupPath, token)
+	fmt.Fprintln(w, "")
+	fmt.Fprintf(w, "  The link works once and expires at %s.\n", expires.Local().Format("2006-01-02 15:04 MST"))
+	fmt.Fprintln(w, "  Restarting the container prints a new one; nothing is stored")
+	fmt.Fprintln(w, "  in the clear, and only the argon2id hash of the password you")
+	fmt.Fprintln(w, "  choose is kept, in admin.hash on the config volume.")
+	fmt.Fprintln(w, "")
+	fmt.Fprintln(w, "  To set the password without the page, hash one and start the")
+	fmt.Fprintln(w, "  container with WEB_UI_PASSWORD=<that hash>.")
 	fmt.Fprintln(w, line)
 	fmt.Fprintln(w)
 }
@@ -108,12 +116,11 @@ func explainDefaultPassword(w io.Writer, path string) {
 	fmt.Fprintln(w, "The image used to ship that password, and anyone who reaches the port can")
 	fmt.Fprintln(w, "type it. Pick one of these:")
 	fmt.Fprintln(w)
-	fmt.Fprintf(w, "  * remove WEB_UI_PASSWORD, delete %s if the volume has one, and let the\n", path)
-	fmt.Fprintln(w, "    panel generate a password on the next start (it writes it to")
-	fmt.Fprintln(w, "    /etc/amnezia/first-run-password, mode 0600, and deletes that file on")
-	fmt.Fprintln(w, "    the first login):")
+	fmt.Fprintf(w, "  * remove WEB_UI_PASSWORD, delete %s if the volume has one, and restart:\n", path)
+	fmt.Fprintln(w, "    the panel then has no password of its own and prints a one-time link,")
+	fmt.Fprintln(w, "    /setup?token=…, where you choose one:")
 	fmt.Fprintln(w, "      docker compose up -d")
-	fmt.Fprintln(w, "      docker compose exec app cat /etc/amnezia/first-run-password")
+	fmt.Fprintln(w, "      docker compose logs app | grep -A3 'first start'")
 	fmt.Fprintln(w, "  * or, when the stored file is what holds the old password, replace it in")
 	fmt.Fprintln(w, "    place - a running panel adopts it within a second:")
 	fmt.Fprintf(w, "      docker compose exec app %s reset-password\n", programName())

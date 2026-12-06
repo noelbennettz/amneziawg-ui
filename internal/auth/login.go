@@ -44,12 +44,27 @@ type pageData struct {
 	TOTP bool
 	// Text is the page's wording, in the language the browser asked for.
 	Text loginText
+	// Setup marks the first-run page: the form asks for a new password twice
+	// and posts it with the token, instead of asking for a login.
+	Setup *setupText
+	// Token is the first-run token the form carries back.
+	Token string
+	// Expired marks a setup link that is missing, wrong or past its window:
+	// the page says so and offers no form.
+	Expired bool
+	// Problem is what was wrong with the password that was submitted.
+	Problem string
 }
 
 // showLogin renders the form. Someone who is already logged in is sent on
 // rather than offered a second login, and a blocked address is told to wait:
 // the form would only invite another guess that costs the server a hash.
 func (a *Auth) showLogin(c fiber.Ctx) error {
+	if a.setupPending() {
+		// There is no password to log in with yet: the first-run page is
+		// the only thing that can finish this installation.
+		return c.Redirect().To(SetupPath)
+	}
 	if a.authenticated(c) {
 		return c.Redirect().To(safeNext(c.Query("next")))
 	}
@@ -71,6 +86,9 @@ func (a *Auth) showLogin(c fiber.Ctx) error {
 // a 401: the status is the truth about the request, and the page is what a
 // person needs to try once more.
 func (a *Auth) submitLogin(c fiber.Ctx) error {
+	if a.setupPending() {
+		return c.Redirect().To(SetupPath)
+	}
 	next := safeNext(c.FormValue("next"))
 
 	// A form that does not carry this browser's token was not rendered by
@@ -183,14 +201,17 @@ func (a *Auth) logout(c fiber.Ctx) error {
 // render writes the page with an explicit status, in the language the request
 // asked for.
 func (a *Auth) render(c fiber.Ctx, status int, data pageData) error {
-	data.Text = loginTextFor(c.Get(fiber.HeaderAcceptLanguage))
-	// The second factor is a property of the guard, not of the caller: every
-	// render decides it here, so a failure page can never offer a field the
-	// panel does not check, or hide one it does.
-	if data.TOTP = a.totp != nil; data.TOTP {
-		// One message for the pair: saying which half was wrong would tell
-		// somebody guessing passwords when they had found the right one.
-		data.Text.Error = data.Text.ErrorCode
+	if data.Setup == nil {
+		data.Text = loginTextFor(c.Get(fiber.HeaderAcceptLanguage))
+		// The second factor is a property of the guard, not of the caller:
+		// every render decides it here, so a failure page can never offer a
+		// field the panel does not check, or hide one it does.
+		if data.TOTP = a.totp != nil; data.TOTP {
+			// One message for the pair: saying which half was wrong would
+			// tell somebody guessing passwords when they had found the
+			// right one.
+			data.Text.Error = data.Text.ErrorCode
+		}
 	}
 
 	var page bytes.Buffer

@@ -84,14 +84,14 @@ func (m *Manager) collectDiagnostics() api.Diagnostics {
 			"Run the container with --device /dev/net/tun and --cap-add NET_ADMIN."))
 	}
 
-	if _, err := os.Stat(m.settings.FirstRunPasswordFile); err == nil {
+	if _, err := os.Stat(m.settings.SetupTokenFile); err == nil {
 		out.Checks = append(out.Checks, diagCheck("firstrun", "warn",
-			"First-start password",
-			"The password generated on the first start is still on the volume.",
-			"Log in once: the file is deleted after the first successful login."))
+			"First run",
+			"The panel has no admin password yet: the first-run page is the only way in.",
+			"Open /setup with the token from the container log (grep 'first start')."))
 	} else {
 		out.Checks = append(out.Checks, diagCheck("firstrun", "ok",
-			"First-start password", "There is no first-start password left on the volume.", ""))
+			"First run", "The admin password is set.", ""))
 	}
 
 	if m.settings.TOTPSecret == "" {

@@ -21,12 +21,12 @@ const (
 	// the rest of the state so that it survives a container restart - and so
 	// that "reset-password" can rewrite it from outside the process.
 	AdminHashFile = "/etc/amnezia/admin.hash"
-	// FirstRunPasswordFile is where the password generated on the first start
-	// is left for the operator, in the clear and mode 0600. It lives on the
-	// same volume as the rest of the state so that it is deleted together with
-	// it - and so that the first successful login can delete it without
-	// needing to know anything else about the deployment.
-	FirstRunPasswordFile = "/etc/amnezia/first-run-password"
+	// SetupTokenFile marks a first run that has not been finished: it exists
+	// while the panel has no password of its own, holds the digest and expiry
+	// of the token printed at startup, and is removed the moment one is set.
+	// On the same volume as the rest of the state, so a restart of the
+	// container neither forgets nor duplicates it.
+	SetupTokenFile = "/etc/amnezia/setup-pending"
 	// AuditFile is where the security log is appended when it is switched on.
 	// It lives on the same volume as the config, so it survives a restart of
 	// the container and is the operator's to read.
@@ -123,10 +123,10 @@ type Settings struct {
 	// a temp file so they never touch /etc.
 	AdminHashFile string
 
-	// FirstRunPasswordFile is where the password of the first start is written
-	// in the clear for the operator to read, and deleted again by the first
-	// successful login.
-	FirstRunPasswordFile string
+	// SetupTokenFile is where the pending first run is recorded; the setup
+	// page writes the operator's chosen hash to AdminHashFile and removes
+	// this file. Tests point both at a temp directory.
+	SetupTokenFile string
 
 	// ConfigFile is where web_config.json lives. Tests point it at a temp
 	// file so they never touch /etc.
@@ -157,15 +157,14 @@ func FromEnv() Settings {
 		SuspendCheckInterval: time.Minute,
 		Pprof:                parseBool(os.Getenv("WEB_UI_PPROF")),
 		User:                 getenv("WEB_UI_USER", "admin"),
-		// Unset by default: with no hash configured the panel generates a
-		// password on its first start and leaves it in
-		// FirstRunPasswordFile. A default here would be a password
-		// everybody knows.
-		PasswordHash:         os.Getenv("WEB_UI_PASSWORD"),
-		AdminHashFile:        AdminHashFile,
-		FirstRunPasswordFile: FirstRunPasswordFile,
-		ConfigFile:           ConfigFile,
-		WireguardConfigDir:   WireguardConfigDir,
+		// Unset by default: with no hash configured the panel has no
+		// password, and its first run serves a page that sets one. A
+		// default here would be a password everybody knows.
+		PasswordHash:       os.Getenv("WEB_UI_PASSWORD"),
+		AdminHashFile:      AdminHashFile,
+		SetupTokenFile:     SetupTokenFile,
+		ConfigFile:         ConfigFile,
+		WireguardConfigDir: WireguardConfigDir,
 	}
 	return s
 }

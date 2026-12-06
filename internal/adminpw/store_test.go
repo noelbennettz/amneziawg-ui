@@ -36,12 +36,12 @@ func TestOpenFromEnv(t *testing.T) {
 		t.Fatalf("HashPassword: %v", err)
 	}
 
-	store, generated, err := Open(path, envHash)
+	store, firstRun, err := Open(path, envHash)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	if generated != "" {
-		t.Errorf("Open generated a password although WEB_UI_PASSWORD is set: %q", generated)
+	if firstRun {
+		t.Error("Open called this a first run although WEB_UI_PASSWORD is set")
 	}
 	hash, _ := store.Hash()
 	if !hash.Verify("from-the-environment") {
@@ -58,12 +58,12 @@ func TestOpenUsesTheStoredHash(t *testing.T) {
 		t.Fatalf("WriteHash: %v", err)
 	}
 
-	store, generated, err := Open(path, "")
+	store, firstRun, err := Open(path, "")
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	if generated != "" {
-		t.Errorf("Open printed a password although one was stored: %q", generated)
+	if firstRun {
+		t.Error("Open called this a first run although the volume holds a hash")
 	}
 	hash, _ := store.Hash()
 	if !hash.Verify(testPassword) {
@@ -71,15 +71,19 @@ func TestOpenUsesTheStoredHash(t *testing.T) {
 	}
 }
 
-func TestOpenGeneratesOnFirstRun(t *testing.T) {
+// A volume with neither a hash nor WEB_UI_PASSWORD is a first run: Open leaves
+// a placeholder hash behind - in the format the rest of the panel expects, and
+// with nothing that opens it - and reports firstRun, which is what makes main
+// print the setup token.
+func TestOpenStartsAFirstRun(t *testing.T) {
 	path := storePath(t)
 
-	store, generated, err := Open(path, "")
+	store, firstRun, err := Open(path, "")
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	if len(generated) != PasswordLength {
-		t.Fatalf("generated password %q is %d characters, want %d", generated, len(generated), PasswordLength)
+	if !firstRun {
+		t.Fatal("Open did not call an empty volume a first run")
 	}
 
 	info, err := os.Stat(path)
@@ -93,19 +97,24 @@ func TestOpenGeneratesOnFirstRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
 	}
-	if strings.Contains(string(data), generated) {
-		t.Fatal("the password itself is in the hash file")
+	if !strings.HasPrefix(string(data), "$argon2id$") {
+		t.Errorf("the placeholder is not an argon2id hash: %q", data)
 	}
 	stored, err := Parse(string(data))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if !stored.Verify(generated) {
-		t.Error("the stored hash does not verify the generated password")
+	if stored.Verify("") || stored.Verify("changeme") {
+		t.Error("the placeholder verifies a guessable password")
 	}
-	hash, _ := store.Hash()
-	if !hash.Verify(generated) {
-		t.Error("the store does not verify the password it just generated")
+	if hash, _ := store.Hash(); hash.String() != stored.String() {
+		t.Error("the store did not adopt the hash it just wrote")
+	}
+
+	// The next start finds a hash and is not a first run any more, which is
+	// what stops every restart from printing a second setup link.
+	if _, again, err := Open(path, ""); err != nil || again {
+		t.Errorf("the second Open = (%v, %v), want (nil, false)", again, err)
 	}
 }
 
@@ -166,13 +175,20 @@ func TestOpenRejectsTheLegacyFormat(t *testing.T) {
 
 func TestStoreAdoptsARewrittenFile(t *testing.T) {
 	path := storePath(t)
-	store, generated, err := Open(path, "")
+	password, err := Reset(path)
+	if err != nil {
+		t.Fatalf("Reset: %v", err)
+	}
+	store, _, err := Open(path, "")
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 	before, generation := store.Hash()
+	if !before.Verify(password) {
+		t.Fatal("the hash Reset wrote does not verify its password")
+	}
 
-	password, err := Reset(path)
+	next, err := Reset(path)
 	if err != nil {
 		t.Fatalf("Reset: %v", err)
 	}
@@ -185,17 +201,21 @@ func TestStoreAdoptsARewrittenFile(t *testing.T) {
 	if after.String() == before.String() {
 		t.Fatal("the store kept the old hash")
 	}
-	if after.Verify(generated) {
+	if after.Verify(password) {
 		t.Error("the old password still verifies")
 	}
-	if !after.Verify(password) {
+	if !after.Verify(next) {
 		t.Error("the new password does not verify")
 	}
 }
 
 func TestStoreKeepsThePasswordWhenTheFileBreaks(t *testing.T) {
 	path := storePath(t)
-	store, generated, err := Open(path, "")
+	password, err := Reset(path)
+	if err != nil {
+		t.Fatalf("Reset: %v", err)
+	}
+	store, _, err := Open(path, "")
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -207,7 +227,7 @@ func TestStoreKeepsThePasswordWhenTheFileBreaks(t *testing.T) {
 	// Unreadable is not the same as unusable: the panel keeps the password it
 	// had.
 	hash, _ := store.Hash()
-	if !hash.Verify(generated) {
+	if !hash.Verify(password) {
 		t.Error("a broken hash file dropped the password that was working")
 	}
 }
@@ -241,12 +261,12 @@ func TestReset(t *testing.T) {
 	if len(password) != PasswordLength {
 		t.Errorf("the new password is %d characters, want %d", len(password), PasswordLength)
 	}
-	store, generated, err := Open(path, "")
+	store, firstRun, err := Open(path, "")
 	if err != nil {
 		t.Fatalf("Open after Reset: %v", err)
 	}
-	if generated != "" {
-		t.Errorf("Open printed a password after Reset: %q", generated)
+	if firstRun {
+		t.Error("Open called the volume empty although Reset had written a hash")
 	}
 	hash, _ := store.Hash()
 	if !hash.Verify(password) {

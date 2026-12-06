@@ -39,15 +39,14 @@ hand.
 git clone https://github.com/noelbennettz/amneziawg-ui.git
 cd amneziawg-ui
 docker compose up -d
-docker compose exec app cat /etc/amnezia/first-run-password   # the generated admin password
+docker compose logs app | grep -A3 'first start'   # the one-time setup link
 ```
 
 `docker compose up -d` pulls `ghcr.io/noelbennettz/amneziawg-ui:latest` and
-starts it. The first start generates an admin password and writes it to
-`/etc/amnezia/first-run-password` inside the container (mode `0600`, on the
-config volume) — the log only says where it is, and the file is deleted on the
-first successful login. Read it with the `cat` above, open
-`http://<server-ip>:54845`, sign in as `admin` with it, then **Create server →
+starts it. The first start has no admin password: it prints a one-time link to
+`/setup` in the log — the line naming `/setup?token=…` — and nothing else opens
+until a password is set. Open `http://<server-ip>:54845/setup?token=…`, choose
+one (12 characters or more), sign in as `admin` with it, then **Create server →
 Add client** and take the `.conf`, the QR code or the `vpn://` link. Update
 with `docker compose pull && docker compose up -d`.
 
@@ -60,20 +59,22 @@ Check it came up:
 
 - `docker compose ps` shows `Up … (healthy)` within a minute.
 - `docker compose logs app` prints `AmneziaWG Web UI (Go/Fiber) starting...`,
-  then on the first start the banner naming `/etc/amnezia/first-run-password`,
-  the `=== Environment Configuration ===` block, and finally `Listening on :54845`.
+  then on the first start the banner carrying the setup link, the
+  `=== Environment Configuration ===` block, and finally `Listening on :54845`.
 - `curl -s http://127.0.0.1:54845/status` answers `Container Uptime: 0d 0h 0m 3s`
   without a login.
-- `http://<server-ip>:54845/` shows the login page; an empty server list, then
+- `http://<server-ip>:54845/` sends you to `/login`, or on a first start to
+  `/setup`, and the setup page asks for the token. After it, the empty server
+  list states three steps and **Create your first server** opens the form.
   **Create server → Add client** gives a `.conf`, a QR code and a `vpn://` link.
   A client that imports one shows a handshake and traffic in the panel within
   a few seconds.
 
 > [!IMPORTANT]
-> The generated password is never printed: it is written to
-> `/etc/amnezia/first-run-password` on the volume (mode `0600`) and deleted the
-> first time a login succeeds, so the only copy that stays is the argon2id hash
-> in `admin.hash`. Lose the password and the fix is
+> The setup link works **once**, for an hour, and a restart of the container
+> prints a new one — the log is the only place it appears. Only the argon2id
+> hash of the password you choose is stored, in `admin.hash` on the config
+> volume; the password itself is never written anywhere. Lose it and the fix is
 > `docker compose exec app api reset-password`, which writes a new one and
 > prints it.
 
@@ -91,12 +92,13 @@ writing every `$` of the hash as `$$`: compose reads `$` as the start of a
 variable in both files. Then `docker compose up -d`. Changing the password ends
 every session the panel had issued.
 
-To replace the generated password without leaving the container, use
+To replace the password without leaving the container, use
 `docker compose exec app api reset-password`: it writes a new hash to
 `/etc/amnezia/admin.hash`, prints the password once, ends every session, and the
 running panel adopts it within a second — no restart, unless
 `WEB_UI_PASSWORD` is set, in which case the variable still wins and has to be
-removed first.
+removed first. A first run that nobody finished is the same command: the pending
+setup link stops mattering once `reset-password` has written a hash.
 
 Removing it later: `docker compose down` stops the container and keeps the
 `/etc/amnezia` volume; `docker compose down -v` deletes that volume — every

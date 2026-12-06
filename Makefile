@@ -196,8 +196,9 @@ PPROF_HOST ?= localhost
 PPROF_PORT ?= 54845
 PPROF_USER ?= admin
 # The plaintext password of the running panel, not the hash that goes into
-# WEB_UI_PASSWORD. There is no default: the panel generates its password on the
-# first start (docker compose logs app prints it), and "changeme" is refused.
+# WEB_UI_PASSWORD. There is no default: on a first start the panel has no
+# password until one is chosen on /setup (docker compose logs app prints the
+# one-time link), and "changeme" is refused.
 PPROF_PASSWORD ?=
 # How long the CPU profile is collected for, in seconds.
 PPROF_SECONDS ?= 30

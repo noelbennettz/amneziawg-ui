@@ -45,7 +45,7 @@ func main() {
 			// The path is read here and not through config.FromEnv: the
 			// subcommand must work in a container whose directories are
 			// already in place, and never starts the manager.
-			if err := resetPassword(config.AdminHashFile, os.Getenv("WEB_UI_PASSWORD") != "", os.Stdout); err != nil {
+			if err := resetPassword(config.AdminHashFile, config.SetupTokenFile, os.Getenv("WEB_UI_PASSWORD") != "", os.Stdout); err != nil {
 				log.Fatalf("reset-password: %v", err)
 			}
 			return
@@ -67,10 +67,10 @@ func main() {
 	settings.EnsureDirectories()
 
 	// The admin password: WEB_UI_PASSWORD when it is set, the stored hash
-	// otherwise, and a generated password when there is neither. Only that
-	// last case writes anything down, and it writes a file on the config
-	// volume rather than a line in the log - the log is the copy that stays.
-	password, generated, err := adminpw.Open(settings.AdminHashFile, settings.PasswordHash)
+	// otherwise, and on a volume with neither, a placeholder hash and a first
+	// run that starts at the setup page. Only that last case issues a token,
+	// and the token - not the password - is what reaches the log.
+	password, firstRun, err := adminpw.Open(settings.AdminHashFile, settings.PasswordHash)
 	if err != nil {
 		log.Fatalf("admin password: %v", err)
 	}
@@ -78,11 +78,21 @@ func main() {
 		explainDefaultPassword(os.Stderr, settings.AdminHashFile)
 		os.Exit(1)
 	}
-	if generated != "" {
-		if err := adminpw.WritePasswordFile(settings.FirstRunPasswordFile, generated); err != nil {
-			log.Fatalf("write the first-run password to %s: %v", settings.FirstRunPasswordFile, err)
+	setup := adminpw.NewSetup(config.SetupTokenFile, settings.AdminHashFile)
+	if settings.PasswordHash != "" && setup.Pending() {
+		// A password in the environment wins over a pending first run: a
+		// file left behind by an earlier start must not lock the operator
+		// out of the panel they have just configured.
+		if err := setup.Clear(); err != nil {
+			log.Printf("warning: could not drop the pending first run: %v", err)
 		}
-		announceGeneratedPassword(os.Stdout, settings.User, settings.FirstRunPasswordFile)
+	}
+	if firstRun || setup.Pending() {
+		token, expires, err := setup.Issue()
+		if err != nil {
+			log.Fatalf("setup token: %v", err)
+		}
+		announceSetupToken(os.Stdout, settings.User, token, expires)
 	}
 
 	mgr, err := manager.New(settings, store.New(settings.ConfigFile), awg.New(awg.Shell{}))
@@ -131,7 +141,7 @@ func main() {
 		auth.WithLoginRateLimit(settings.LoginRateLimit),
 		auth.WithTrustProxy(settings.TrustProxy),
 		auth.WithTOTP(secondFactor),
-		auth.WithFirstRunPassword(settings.FirstRunPasswordFile),
+		auth.WithSetup(setup),
 		// An address blocked after five wrong passwords is an attack in
 		// progress; the operator hears about it through the same webhook as
 		// everything else rather than finding it in the audit log later.
