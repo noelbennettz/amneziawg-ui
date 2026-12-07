@@ -5,11 +5,12 @@
 > per-version documentation; each image records the commit it was built from
 > ([docs/versions/README.md](docs/versions/README.md)).
 
-A self-hosted web panel for **AmneziaWG** — the obfuscated, DPI-resistant fork
+A self-hosted web panel for **AmneziaWG**, the obfuscated, DPI-resistant fork
 of WireGuard. It is a single Go/Fiber binary: create several AmneziaWG servers,
-manage their clients and watch traffic from a single web interface, where
-**AmneziaWG 3.1 (header protection + random trailers) is the built-in,
-always-on obfuscation mode**.
+manage their clients and watch traffic from one web interface. The full
+AmneziaWG obfuscation parameter set, header protection included, is built in
+and on for every server; the protocol build behind it is pinned in the
+`Dockerfile`.
 
 All server configuration happens through the web interface or the REST API.
 The environment variables mostly set *defaults*: a create request can carry its
@@ -23,9 +24,10 @@ the panel starts.
 
 ## Contents
 
-- [AmneziaWG 3.1 — the essentials](#amneziawg-31--the-essentials)
+- [AmneziaWG obfuscation — the essentials](#amneziawg-obfuscation--the-essentials)
 - [Features](#features)
 - [IPv6 and NAT6](#ipv6-and-nat6)
+- [DNS](#dns)
 - [Architecture](#architecture)
 - [Building and running locally](#building-and-running-locally)
 - [API endpoints](#api-endpoints)
@@ -38,6 +40,7 @@ the panel starts.
 - [Backup and restore](#backup-and-restore)
 - [Removing it](#removing-it)
 - [Debugging commands](#debugging-commands)
+- [Security](#security)
 - [The login page](#the-login-page)
 - [The session cookie](#the-session-cookie)
 - [The CSRF token](#the-csrf-token)
@@ -46,12 +49,15 @@ the panel starts.
 - [The admin password](#the-admin-password)
 - [Basic auth for scripts](#basic-auth-for-scripts)
 - [FAQ](#faq)
+- [Support](#support)
 
-## AmneziaWG 3.1 — the essentials
+## AmneziaWG obfuscation — the essentials
 
-**Every server created here uses the full AmneziaWG 3.x parameter set.** There
-is no "basic obfuscation" 1.0/1.5/2.0 mode to select instead, no switch that
-turns the 3.x parameters on, and no way to create a server without them.
+**Every server created here uses the full obfuscation parameter set of the
+AmneziaWG build the image pins** (`AWG_GO_VERSION` and `AWG_TOOLS_VERSION` in
+the `Dockerfile`). There is no reduced-obfuscation mode to select instead, no
+switch that turns the header-protection parameters on, and no way to create a
+server without them.
 
 AmneziaWG 3.0 adds **header protection** on top of the junk-packet and padding
 obfuscation of the earlier AmneziaWG generations: the 16-byte WireGuard packet
@@ -73,9 +79,9 @@ What the application does for you automatically:
 *   Keeps the `HeaderProtectionKey` and every obfuscation parameter in sync
     between the server and each generated client config — nothing to copy by
     hand.
-*   Turns on both AmneziaWG 3.1 packet-shaping switches, `RandomTrailers` and
-    `DisableCookies`, for every new server and writes them into the matching
-    client configs (see below — these two must agree on both sides).
+*   Turns on both packet-shaping switches, `RandomTrailers` and `DisableCookies`,
+    for every new server and writes them into the matching client configs (see
+    below — these two must agree on both sides).
 *   Exposes the new optional AmneziaWG 3.0 "client-side" timing parameters
     (`ContentPaddingAddition`, `RekeyAfterTime`, `RekeyTimeout`,
     `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`,
@@ -85,10 +91,10 @@ What the application does for you automatically:
     defaults and the recommended ranges are in the
     [Obfuscation parameters](#obfuscation-parameters) section.
 
-### What AmneziaWG 3.1 adds
+### Header protection, random trailers, cookies
 
-3.1 is a small follow-up release on top of 3.0: two new switches in the
-`[Interface]` section; the existing parameters are unchanged:
+The two switches below arrived in a follow-up to header protection. They sit in
+the `[Interface]` section like the rest; the earlier parameters are unchanged:
 
 *   **`RandomTrailers`** — appends a random number of bytes to the end of every
     packet, guided by the peer's "UDP window", which the engine derives from
@@ -108,32 +114,48 @@ so it can be turned on at the server without touching the clients.
 
 The application writes both flags from the same stored values into the server
 config, into every client `.conf` and into the `vpn://` link, so they stay
-consistent — but a client older than AmneziaWG 3.1 (AmneziaVPN < 5.0.1.5)
-does not know these keys at all. Clear both checkboxes in the create-server
-form if such clients have to be supported. Existing servers are unaffected:
-their stored parameters have no flags, and the absence of a flag means "off".
+consistent — but a client built against an AmneziaWG older than these two
+switches does not know the keys at all. Clear both checkboxes in the create-server
+form for such clients; a missing key means "off".
 
 ## Features
 
-*   **Six UI languages**: English, Spanish, French, Russian, Simplified Chinese and Traditional Chinese, picked from the browser's language list
-*   **Web management**: a clear interface for managing VPN servers and clients
-*   **AmneziaWG 3.1 by default**: header protection, random trailers, disabled cookies, junk packets, message padding and header obfuscation are always fully configured — see above
-*   **Client management**: generate and download client configs, suspend and reactivate a client on a running server, and give a client an expiry or a traffic allowance — either one suspends it on its own, see [Expiry and traffic allowance](#expiry-and-traffic-allowance)
-*   **Import an existing server**: paste a server's `.conf` and it becomes a server with the same keys, addresses, obfuscation parameters and peers, so the clients that already hold a config keep working — see [Import a server](#import-a-server)
-*   **Monitoring**: server status, traffic and connections refresh automatically by polling the REST API
-*   **Notifications**: one webhook, told about the things worth waking up for - a client that expired, an allowance that ran out, a server that stopped on its own, an address blocked at login - signed, so the receiver can prove where it came from
-*   **Diagnostics**: a page that checks the tunnel device, the tools, the firewall, the public address, the DNS proxy, the last handshake and the proxy setting, and says what to do about each
-*   **Backup**: the whole panel in one encrypted file, and a restore that refuses to run under a live tunnel
-*   **Download bundle**: every client's `.conf`, its `vpn://` link, its QR image and a CSV of the clients in one `.zip`
-*   **Auto-start**: servers come up automatically when the container restarts
-*   **iptables automation**: firewall rules without manual work
-*   **Your own values**: MTU, subnet, port, DNS, endpoint and any AmneziaWG 3.x obfuscation parameter are configurable per server
-*   **DNS through the server**: a new server hands its own tunnel address to clients by default and forwards their queries to the resolver the container already uses — see [DNS](#dns)
-*   **QR code**: a client config can be viewed, copied and downloaded as text, as a `.conf` file or as a QR code
-*   **Native AmneziaVPN link**: export a client config as a `vpn://…` link that the official app recognises as AmneziaWG 3.x
-*   **Config viewer**: both server and client configs open straight from the UI
-*   **Client data**: traffic, the last handshake and the IP endpoint are shown and refresh automatically
-*   **IPv4 and IPv6 (NAT6)**: every server gets its own ULA `/64` (`fd42:…::/64`), the server takes the first address in it and clients the next ones; client configs carry addresses on both stacks, and `ip6tables` publishes IPv6 traffic outwards through NAT66. More in [IPv6 and NAT6](#ipv6-and-nat6)
+*   **Servers and clients**: create, edit, start and stop AmneziaWG servers on
+    one host, add clients, and hand out a `.conf` file, a QR code or a
+    `vpn://` link.
+*   **Obfuscation on by default**: header protection, random trailers,
+    disabled cookies, junk packets, padding and header values are generated
+    for every server and copied into each client config —
+    [obfuscation](#amneziawg-obfuscation--the-essentials).
+*   **Per-client limits**: an expiry, a traffic allowance, or both; the panel
+    suspends the client when either runs out — [limits](#expiry-and-traffic-allowance).
+*   **Your own values**: MTU, subnet, port, DNS and endpoint are set per
+    server, with the environment supplying the defaults.
+*   **Import an existing server**: paste its `.conf` and its keys, addresses,
+    parameters and peers are kept as they are — [import](#import-a-server).
+*   **Live traffic**: interface and peer counters, the last handshake and
+    every client's endpoint, refreshed while the page is open.
+*   **DNS through the server**: a new server answers its clients' queries on
+    its own tunnel address — [DNS](#dns).
+*   **IPv4 and IPv6**: the panel listens on both stacks and every server gets
+    a ULA `/64` with NAT6 — [IPv6 and NAT6](#ipv6-and-nat6).
+*   **Notifications**: one webhook for expired clients, used-up allowances,
+    servers that stop and blocked logins, signed so the receiver can verify it
+    — [Notifications](#notifications).
+*   **Diagnostics**: a page that checks the tunnel device, the tools, the
+    firewall, the public address, the DNS listener, the last handshake and the
+    proxy setting — [Diagnostics](#diagnostics).
+*   **Backup and restore**: the whole panel in one encrypted file; a restore
+    refuses to run under a live tunnel — [Backup and
+    restore](#backup-and-restore).
+*   **Download bundle**: every client's `.conf`, `vpn://` link, QR image and a
+    CSV of the clients in one `.zip`.
+*   **REST API**: every action the UI takes is an endpoint behind the same
+    login — [API endpoints](#api-endpoints).
+*   **Six UI languages**: English, Spanish, French, Russian, Simplified and
+    Traditional Chinese, from the browser's language list.
+*   **Auto-start**: servers come back up with the container, and the firewall
+    rules are written and removed with them.
 
 ## IPv6 and NAT6
 
@@ -160,15 +182,17 @@ address automatically.
     `ip6tables -t nat -A POSTROUTING -s <subnet> -o <uplink> -j MASQUERADE`,
     where `<uplink>` is the interface the IPv6 default route names. The same
     lookup, in reverse, removes the rule set.
-*   **The rules follow the uplink, family by family**: the tunnel rules
-    (`INPUT`, `FORWARD`, `OUTPUT` for the `awg` interface) are written for
-    every family the kernel has, because that is what the tunnel itself needs.
-    The forwarding and masquerade rules are written only for a family with a
-    default route **and** an address on that route — a masquerade onto an
-    interface with no address drops the packet where no counter is read. An
-    IPv4-only host therefore gets no IPv6 NAT rules and keeps working IPv4; an
-    IPv6-only host the other way round. A host never loses the family it has
-    because the other one is missing.
+*   **The firewall follows the uplink, family by family**: both scripts read the
+    interface from `ip route show default` and `ip -6 route show default` and
+    print what is missing when there is no default route at all; a rule scoped
+    with `-o eth+` — the container's bridge interface — matches nothing on a
+    host network, or on any host whose uplink has another name. The tunnel
+    rules (`INPUT`, `FORWARD`, `OUTPUT` for the `awg` interface) are written for
+    every family the kernel has. The forwarding and masquerade rules are written
+    only for a family with a default route **and** an address on that route: a
+    masquerade pointing at an interface without one drops every packet without
+    a counter. An IPv4-only host therefore gets no IPv6 NAT rules and keeps
+    working on IPv4, and an IPv6-only host the other way round.
 *   **`GET /api/system/iptables-test?server_id=…`** answers both questions: the
     rules that are there (`iptables_check`, keyed by the command that looked,
     read with `iptables -S` — the plain `-L` listing does not print the
@@ -192,12 +216,6 @@ address automatically.
     IPv6 switched off altogether cannot host an `awg` interface at all —
     `awg-quick` fails to add the server's IPv6 address — which is why the
     compose file turns it back on for the container.
-*   **The uplink is read, not assumed**: both scripts resolve the interface per
-    family from `ip route show default` and `ip -6 route show default`, and
-    print what is missing when there is no default route at all. A rule scoped
-    with `-o eth+` — the container's bridge interface — matches nothing on a
-    host-network deployment, or on any host whose uplink is called something
-    else, and no client reaches the internet on either stack.
 *   **What the container needs for IPv6 egress**: a global IPv6 address and a
     default route of its own. By default a container on a bridge network gets a
     unique local address at best (`fd00:…`/`fddd:…`), and Docker does not
@@ -328,14 +346,15 @@ not have this conflict.
     Fiber app, the login guard (`internal/auth`), the REST routes and the
     frontend served from `./web-ui/wasm`, listens on `WEB_UI_PORT`
 *   `internal/httpapi` — REST API route handlers: request decoding and turning
-    the manager's typed errors into status codes. It touches neither the disk
-    nor the host. `app.go` also builds the Fiber config and the listener from
+    the manager's typed errors into status codes. It starts no process; the
+    files it reads are the audit log, `/proc` for the uptime and the TLS
+    pair's timestamps. `app.go` also builds the Fiber config and the listener from
     the TLS settings, and `tls.go` holds the certificate loader that follows
     the files on disk
 *   `internal/manager` — business logic: the server and client lifecycle,
-    suspension, traffic, interface status. The only owner of the config lock;
-    split by file: `servers.go`, `clients.go`, `import.go`, `suspend.go`,
-    `status.go`, `traffic.go`, `system.go`
+    suspension, quota, DNS, backup, import, interface status and a watchdog.
+    The only owner of the config lock; one file per subject under
+    `internal/manager/`
 *   `internal/awg` — the only place that shells out: `awg`, `awg-quick`,
     `ip link`, the iptables scripts — behind the `Runner` interface, which the
     tests replace with the fake from `internal/awg/awgtest`
@@ -343,7 +362,7 @@ not have this conflict.
     UDP and TCP, forwarding to the nameservers in `/etc/resolv.conf`, with a
     SERVFAIL when no upstream answers. See [DNS](#dns)
 *   `internal/wgconf` — the `.conf` text: rendering the `[Interface]` and the
-    client config (one shared AmneziaWG 3.x parameter block for both sides),
+    client config (one shared obfuscation parameter block for both sides),
     peer-block markers, suspended blocks, the default I1–I5, and reading a
     server config written somewhere else (`import.go`, strict about what it
     will keep — see [Import a server](#import-a-server))
@@ -403,7 +422,7 @@ not have this conflict.
 *   The CJK faces are not in the bundle. Noto Sans SC (regular and bold, OFL)
     weighs 17 MB and only a browser reading Chinese, Japanese or Korean needs
     it, so `make web-ui` copies the two files to `web-ui/wasm/font/` and the
-    bundle fetches them when `navigator.languages` says it needs them - before
+    bundle fetches them when `navigator.languages` says it needs them — before
     the first widget, so no string is ever drawn as boxes. Every other browser
     downloads the bundle and stops: about 12 MB gzipped instead of 26
 *   Status and traffic refresh by REST polling: the counters every 5 seconds
@@ -428,62 +447,52 @@ not have this conflict.
 
 ```
 .
-├── main.go                    # Entry point: wiring the dependencies and the Fiber app
-├── internal/
-│   ├── httpapi/               # REST API route handlers
-│   ├── manager/               # Server/client lifecycle, status, traffic
-│   ├── awg/                   # Every shell command behind the Runner interface (+ awgtest)
-│   ├── wgconf/                # Rendering and editing .conf, peer blocks, I-settings
-│   ├── amnezialink/           # vpn:// export for AmneziaVPN
-│   ├── store/                 # web_config.json: loading, atomic writes, migrations
-│   ├── config/                # Environment variables → Settings
-│   ├── auth/                  # Credential check, session cookie, CSRF, login limiter
-│   ├── security/              # CSP nonce and the security response headers
-│   ├── audit/                 # Opt-in security log (WEB_UI_AUDIT_LOG)
-│   ├── frontend/              # Serving the frontend: gzip bundle, ETag
-│   ├── publicip/              # Public address detection
-│   ├── sysinfo/               # CPU, memory and disk readings of the host
-│   ├── netutil/               # Subnet arithmetic
-│   └── atomicfile/            # Atomic file writes
-├── web-ui/                    # Fyne frontend, its own Go module
-│   ├── FyneApp.toml           # Application metadata for "fyne package"
-│   ├── Icon.png               # Application icon
-│   ├── api/types.go           # Wire types shared with the backend (through replace)
-│   ├── wasm/                  # "fyne package" output: loader page + bundle (generated)
-│   ├── main.go                # Application entry: dark theme, window, lifecycle
-│   └── internal/ui/           # The application itself
-├── licenses/                  # Upstream licence text that travels with the tree
-├── AGENTS.md                  # Repository conventions for coding agents
-├── e2e/                       # Browser tests on playwright-go, its own Go module (see e2e/README.md)
-│   ├── main_test.go           # TestMain (driver, Chrome), coordinate clicks, REST API checks
-│   ├── 00_login_test.go       # The login page, and a request without a session
-│   ├── 01_smoke_test.go       # Page load, login, canvas rendering
-│   ├── 02_create_test.go      # Creating a server through the UI
-│   ├── 03_client_test.go      # Adding a client
-│   ├── 04_config_test.go      # Viewing configs and the QR code
-│   ├── 05_polling_test.go     # Traffic polling keeps going
-│   ├── 06_port_test.go        # A taken port is rejected by the form
-│   ├── 07_narrow_test.go      # The phone layout, 390 points wide
-│   ├── 08_resize_test.go      # Reflowing a desktop window without a reload
-│   ├── 09_dialog_test.go      # A dialog in a phone-sized window
-│   └── 10_defaults_test.go    # The second instance: defaults from the environment
-├── scripts/
-│   ├── start.sh               # Container entry point (started through tini)
-│   ├── setup_iptables.sh
-│   └── cleanup_iptables.sh
-├── .github/workflows/docker.yml # CI: building and publishing the image
-├── .github/ISSUE_TEMPLATE/    # Bug report, feature request, and the links they point at
-├── Dockerfile                 # Multi-stage build: the Go binary + pinned amneziawg-go and amneziawg-tools
-├── docker-compose.yml         # Base compose file (runs the ready image, no build)
-├── docker-compose.build.yml   # Overlay that adds `build: .` (used by `make run`)
-├── docker-compose.host.yml    # Overlay for network_mode: host (IPv4 and IPv6 egress)
-├── .env.example               # Documented copy of the optional `.env`
-└── Makefile
+├── main.go                  # wiring: environment, manager, Fiber app, auth guard, REST routes
+├── internal/                # one responsibility per package, see Components above
+│   ├── httpapi/             # REST handlers (starts no process)
+│   ├── manager/             # server and client lifecycle, quota, DNS, backup, import, watchdog
+│   ├── awg/                 # every shell command, behind Runner (+ awgtest)
+│   ├── wgconf/              # .conf text: rendering, peer blocks, I-settings
+│   ├── amnezialink/         # vpn:// export
+│   ├── store/               # web_config.json: loading, atomic writes, migrations
+│   ├── config/              # environment, including the TLS settings (tls.go)
+│   ├── auth/                # login page, session, CSRF, limiter, /setup
+│   ├── adminpw/             # the argon2id hash, admin.hash, the setup token
+│   ├── totp/                # RFC 6238 codes for the second factor
+│   ├── security/            # CSP nonce and the response headers
+│   ├── audit/               # opt-in security log
+│   ├── events/              # the ring of recent events and the one bus that publishes it
+│   ├── notify/              # the webhook: queue, cooldown, delivery log
+│   ├── dnsproxy/            # the per-server DNS listener on the tunnel addresses
+│   ├── frontend/            # the bundle, the CJK faces, the loading page
+│   ├── publicip/            # public address detection
+│   ├── sysinfo/             # CPU, memory and disk readings
+│   ├── netutil/             # subnet arithmetic
+│   ├── atomicfile/          # atomic writes
+│   └── version/             # what /api/version answers
+├── web-ui/                  # Fyne front end, its own Go module
+│   ├── main.go              # entry: translations, theme, window, lifecycle
+│   ├── api/                 # wire types and the AmneziaWG rules both sides share
+│   ├── internal/ui/         # the application itself
+│   ├── translation/         # one JSON file per language
+│   └── wasm/                # `fyne package` output (generated)
+├── e2e/                     # browser tests on playwright-go, its own Go module (e2e/README.md)
+├── scripts/                 # start.sh, the two iptables scripts, the licence and run-pruning helpers
+├── docs/versions/           # what a version means here
+├── licenses/                # upstream licence text that travels with the tree
+├── .github/workflows/       # five workflows: image, e2e, licences, lint, DCO
+├── Dockerfile               # multi-stage build with the pinned amneziawg-go and amneziawg-tools
+├── docker-compose.yml       # base: runs the published image, no build
+├── docker-compose.build.yml # overlay that adds `build: .` (used by `make run`)
+├── docker-compose.host.yml  # overlay for `network_mode: host`
+├── .env.example             # documented copy of the optional `.env`
+├── Makefile
+└── AGENTS.md                # repository conventions for coding agents
 ```
 
 ## Building and running locally
 
-Go 1.26+ is required. The frontend bundle is built by `make web-ui` (or
+The tree builds with the Go version `go.mod` names. The frontend bundle is built by `make web-ui` (or
 `make build`, which calls it first) — the `fyne` packaging tool is declared as a
 `tool` dependency of the `web-ui` module, so it does not have to be installed
 separately.
@@ -513,7 +522,7 @@ variables a deployment normally sets, with their defaults (the
 `.env` is read when it exists — a clone without one starts on `54845/tcp` for
 the web UI and `54844/udp` for the VPN, with no admin password: the first start
 prints a one-time link to `/setup` in the log (`docker compose logs app |
-grep -A3 'first start'`), where the password is chosen. The production
+grep -A5 'first start'`), where the password is chosen. The production
 settings (their own ports and `WEB_UI_PASSWORD`) live separately in `deploy/.env`
 — git ignores it, so create it once on the machine you deploy from: `make deploy`
 builds the image, saves it as `proxy.tar`, copies it together with that file and
@@ -527,8 +536,8 @@ tests in `e2e` click the centre of the one they mean and check the result
 through the REST API, saving a screenshot of every step into `e2e/shots/`. A
 widget that grows a row, moves into an overflow menu or changes its column
 count cannot silently send a click somewhere else. `07_narrow_test.go` runs the
-same page in a 390-point-wide touch context - phone layout, taps instead of
-clicks - and fails if anything reaches past the right edge;
+same page in a 390-point-wide touch context — phone layout, taps instead of
+clicks — and fails if anything reaches past the right edge;
 `09_dialog_test.go` opens the client config dialog in a phone-sized window.
 They are written in Go on
 [playwright-go](https://github.com/mxschmitt/playwright-go) and live in their
@@ -670,7 +679,7 @@ client, with the public key, the preshared key and the address it had; a comment
 directly above a block names that client. `name` is optional and defaults to
 "Imported server", `auto_start` follows `AUTO_START_SERVERS`.
 
-An imported peer carries no private key - a server config never had one - so its
+An imported peer carries no private key — a server config never had one — so its
 own `.conf` and `vpn://` link cannot be produced again (`409`, and the client
 menu leaves those entries out): the device already has that config. Everything
 else about it works: it can be suspended, capped, reset and deleted, and the
@@ -680,15 +689,16 @@ What cannot be imported faithfully is refused with a `400` that says which line:
 `PostUp`/`PostDown`/`PreUp`/`PreDown`/`Table`/`FwMark` (an import cannot keep a
 script that runs as root), keys this panel does not know, two IPv4 addresses on
 one `Address` line, a peer whose `AllowedIPs` route a subnet rather than name
-itself, an address outside the server's subnet, and an AmneziaWG 2.0 config (one
-without `HeaderProtectionKey` and `H1`-`H4`), which this panel cannot reproduce.
+itself, an address outside the server's subnet, and an AmneziaWG config written before
+header protection existed (no `HeaderProtectionKey`, no `H1`-`H4`), which this
+panel cannot reproduce.
 A port or subnet another server already holds answers `409`.
 
-#### AmneziaWG 3.1 (header protection, random trailers)
+#### Obfuscation: one mode, no flags
 
-There is one obfuscation mode: `"obfuscation": true` always enables the full
-AmneziaWG 3.x parameter set, header protection included. There are no
-1.0/1.5/2.0-only modes and no `awg2`/`awg3` request flags.
+There is one obfuscation mode: `"obfuscation": true` enables the full
+parameter set of the pinned AmneziaWG build, header protection included. There
+is no reduced mode to ask for and no `awg2`/`awg3` request flag.
 
 *   `S1`, `S2`, `S3`, `S4` must be **≥ 12** (the header protection cipher takes
     its 12-byte nonce from the start of that padding); otherwise the server
@@ -698,11 +708,10 @@ AmneziaWG 3.x parameter set, header protection included. There are no
     panel's advanced form can produce either. More in the
     [Obfuscation parameters](#obfuscation-parameters) section.
 *   `S4` rides on every transport packet, so the whole packet has to fit a
-    1500-byte path: `MTU + 60 + S4 ≤ 1500`. That leaves obfuscation usable up
-    to an MTU of 1425; `1426`–`1440` with obfuscation on answers `400`, because
-    the smallest padding the engine accepts would already overflow the path
-    and fragment every full-size packet. Choose a lower MTU, or turn
-    obfuscation off.
+    1500-byte path: `MTU + 60 + S4 ≤ 1500`, with `S4` at least 12. A padding of
+    12 to 15 therefore leaves room up to an MTU of 1428; from 1429 on no
+    padding the engine accepts keeps a full-size packet inside the path, and
+    the request answers `400`. Choose a lower MTU, or turn obfuscation off.
 *   A 32-byte `HeaderProtectionKey` in base64 is required; it is generated
     automatically if you do not pass one in `obfuscation_params`. It must match
     byte for byte between the server and each of its clients — for the configs
@@ -737,7 +746,7 @@ AmneziaWG 3.x parameter set, header protection included. There are no
     column is conservative jitter around the defaults, not an official
     recommendation: AmneziaWG does not publish one.
 
-*   The two AmneziaWG 3.1 packet-shaping switches, `RandomTrailers` and
+*   The two packet-shaping switches, `RandomTrailers` and
     `DisableCookies` — plain JSON booleans, both **on** when the server
     generates the parameters itself:
 
@@ -748,16 +757,16 @@ AmneziaWG 3.x parameter set, header protection included. There are no
 
     Pass `"RandomTrailers": false` (and/or `"DisableCookies": false`) in
     `obfuscation_params` to leave them off. A disabled flag is written as *the
-    complete absence of the line* rather than `= off`, because a parser older
-    than 3.1 rejects an unknown key outright and would refuse to import the
-    config.
+    complete absence of the line* rather than `= off`, because a parser that
+    predates these two keys rejects an unknown key outright and would refuse to
+    import the config.
 
 ```yaml
 POST /api/servers
 Content-Type: application/json
 
 {
-  "name": "My VPN Server (AWG 3.1)",
+  "name": "My VPN Server (header protection)",
   "port": 54844,
   "subnet": "10.0.1.0/24",
   "mtu": 1280,
@@ -777,19 +786,12 @@ Content-Type: application/json
 ```
 
 > [!NOTE]
-> **Moving an already running server**: existing servers keep working
-> unchanged — this only touches newly created ones. Rebuild the image
-> (`docker compose build` / `make run`) to get the pinned
-> `amneziawg-go`/`amneziawg-tools` 3.1 binaries; the new engine reads a 3.0-era
-> config exactly as before, and missing `RandomTrailers`/`DisableCookies` keys
-> mean "off". Servers created before AmneziaWG 3.0 support existed (without a
-> `HeaderProtectionKey` and possibly with `S1`-`S4` below 12) work as they did
-> too — nothing rewrites their configuration files automatically. To move such
-> a server to AmneziaWG 3.x, recreate it (or edit `web_config.json` and the
-> server `.conf` by hand, adding `S1`-`S4` ≥ 12 and a `HeaderProtectionKey`),
-> then hand out regenerated client configs — the old ones, without a matching
-> `HeaderProtectionKey`, cannot connect once header protection is on at the
-> server.
+> **Bringing an existing server onto these parameters** is a deliberate step.
+> Nothing rewrites a stored `.conf`: a server keeps the parameters it was
+> created with, and a missing `RandomTrailers` or `DisableCookies` key means
+> "off". To move one, recreate it and hand out the client configs again — an
+> old config has no matching `HeaderProtectionKey` and cannot connect once the
+> server sends one.
 
 #### List servers
 
@@ -1091,7 +1093,7 @@ A server's endpoint can also be set or cleared directly with the `PUT
 
 #### iptables check
 
-`GET /api/system/iptables-test?server_id=wg_abc123`
+`GET /api/system/iptables-test?server_id=abc123`
 
 Every rule `scripts/setup_iptables.sh` should have left, keyed by the command
 that looked for it, with `Found` or `Not found` as the value — read with
@@ -1250,7 +1252,7 @@ because the registry holds one image per tag. The package keeps only that newest
 build — an older version and its signature are deleted — so there is nothing to
 pin: to stay on a version, save the image locally (`docker save`) before the next
 build, and to go back, rebuild the commit `/api/version` names. A `v*.*.*` git
-tag does not start a build and produces no `3.1` / `3` images. The image is
+tag starts no build, so no version-named image appears. The image is
 `ghcr.io/<owner>/<repository>`, built with the workflow's built-in
 `GITHUB_TOKEN` — no secret has to be configured. Every build is also signed and
 accompanied by an SBOM: see
@@ -1277,17 +1279,16 @@ The package is public, so `docker pull ghcr.io/noelbennettz/amneziawg-ui:latest`
 needs no login. To run your own build instead, `make run` or
 `docker compose build` produce the image locally.
 
-The pulled image is about **41 MB** compressed — the figure the CI job's size
-report prints on every build, with a warning above 40 MB. No nginx, no
-supervisor, no language runtime beyond the shell `awg-quick` itself needs
-(bash, `ip`, `iptables`, `resolvconf`); most of the size is the frontend - the
-bundle ships gzipped at about 12 MB (37 MB uncompressed), and the two CJK faces
-at 15 MB (17 MB) are in the image for the browsers that ask for them.
+The CI job prints the pulled image's compressed size on every build, with a
+warning above 40 MB; it has been around 41 MB. No nginx, no supervisor, and no
+language runtime beyond what `awg-quick` itself needs (bash, `ip`, `iptables`,
+`resolvconf`). Most of the size is the front end; [Components](#components)
+breaks down the bundle and the two CJK faces.
 
 The upstream AmneziaWG versions are pinned in the `Dockerfile`
-(`AWG_GO_VERSION=v3.1.20260828`, `AWG_TOOLS_VERSION=v3.1.20260812`), so a
-rebuild cannot silently pick up an incompatible or broken commit from `master`.
-Both versions must belong to the same AmneziaWG generation. To build with
+(`AWG_GO_VERSION` and `AWG_TOOLS_VERSION`), so a rebuild cannot silently pick up
+an incompatible or broken commit from `master`. Both versions must belong to the
+same AmneziaWG generation. To build with
 different tags:
 
 ```bash
@@ -1307,7 +1308,7 @@ docker build --build-arg AWG_GO_VERSION=vX.Y.Z --build-arg AWG_TOOLS_VERSION=vX.
   more line naming the certificate or the ACME domain. The token is in that
   banner and nowhere else; it works once and expires an hour after it is
   printed, so a restart of the container issues a new one:
-  `docker compose logs app | grep -A3 'first start'`.
+  `docker compose logs app | grep -A5 'first start'`.
 - `curl -s http://127.0.0.1:54845/status` answers `Container Uptime: 0d 0h 0m 3s`
   and needs no credentials. `curl -u admin:<password> http://127.0.0.1:54845/api/servers`
   answers a JSON list that is empty on a fresh volume.
@@ -1345,7 +1346,7 @@ the two failures that happen before anything is logged by the panel itself.
 | `WEB_UI_TRUST_PROXY` | `false` | Take the client address from `X-Forwarded-For` instead of the connection: the left-most entry, and only when it parses as an IP. It feeds the limiter and the audit log. Only turn it on when every request arrives through a proxy that appends the address it saw — a client that can reach the panel directly sets that header itself, and a limiter counting a value the attacker picks is no limiter |
 | `WEB_UI_PPROF` | `false` | Enables the profiler at `/debug/pprof` (behind the same login). Parsed as a boolean (`1`, `true`, `t`); anything else is "off" |
 | `AUTO_START_SERVERS` | `true` | Bring servers up automatically: on container start, and for a server created in the panel — the form's "Auto-start server on creation" switch defaults to it |
-| `DEFAULT_MTU` | `1280` | Default MTU for new servers: what the panel's form defaults to, and what an API request that omits `mtu` gets. With obfuscation enabled the usable ceiling is 1425, because `S4` has to leave the whole packet under a 1500-byte path |
+| `DEFAULT_MTU` | `1280` | Default MTU for new servers: what the panel's form defaults to, and what an API request that omits `mtu` gets. With obfuscation enabled an MTU above 1428 has no legal padding left under a 1500-byte path |
 | `DEFAULT_SUBNET` | `10.0.0.0/24` | Default subnet for new servers: the first one the panel's form offers — a second server moves to the next `/24` of the same block — and what an API request that omits `subnet` gets |
 | `DEFAULT_PORT` | `54844` | Default port for new servers: what the panel's form defaults to, and what an API request that omits `port` gets. `docker-compose.yml` publishes exactly this one over UDP |
 | `DEFAULT_DNS` | `8.8.8.8,1.1.1.1` | Default DNS servers for clients: what the panel's form defaults to, and what an API request that omits `dns` gets. A new server stores this list but, while its **Use this server as the clients' DNS resolver** switch is on (the default), client configs receive the server's tunnel address instead; the list is what the switch falls back to. IPv4 and IPv6 resolvers are both accepted — a client on an IPv6-only network needs a v6 one |
@@ -1384,11 +1385,10 @@ if you want to change something: `cp .env.example .env` and edit it, or set
 `WEB_UI_PORT`, `DEFAULT_PORT` and the credentials in the environment. Without
 `.env`, the built-in defaults apply — `54845/tcp` for the web UI and `54844/udp`
 for the VPN, the same numbers `docker-compose.yml` substitutes when a variable
-is not set. `env_file` is declared with
-`required: false` (Compose 2.24+), which is why a missing `.env` is not an
-error. `docker-compose.example.yml` is the same service, key by key, with the
-optional variables commented out in place, and [Compose
-parameters](#compose-parameters) explains what each key does.
+is not set. `env_file` is declared with `required: false`, which is why a missing
+`.env` is not an error. `docker-compose.example.yml` is the same service, key by
+key, with the optional variables commented out in place, and
+[Compose parameters](#compose-parameters) explains what each key does.
 
 A standalone `docker-compose.yml` for a VPS with the ready image from GitHub
 Container Registry:
@@ -1406,7 +1406,7 @@ services:
       # Leave this out and the panel has no password on the first start: it
       # prints a one-time link to /setup in the log (look for "/setup?token="),
       # which works once and expires an hour later. Read it with
-      # "docker compose logs app | grep -A3 'first start'". To set your own:
+      # "docker compose logs app | grep -A5 'first start'". To set your own:
       #   printf '%s' 'your-password' | docker run --rm -i \
       #     ghcr.io/noelbennettz/amneziawg-ui:latest api hash-password
       # The hash is a $argon2id$... string, and compose reads $ as a variable:
@@ -1443,8 +1443,10 @@ Other ports and defaults are set through `environment` with the same variables
 from the table above; when changing `WEB_UI_PORT` or `DEFAULT_PORT`, remember
 to adjust `ports` as well.
 
-If you need HTTPS, put your own reverse proxy with TLS termination in front of
-the container (nginx, Caddy, Traefik and the like) and proxy to `WEB_UI_PORT`.
+The panel can terminate TLS itself instead, with a certificate of your own
+(`WEB_UI_TLS_MODE=cert`) or one from Let's Encrypt (`WEB_UI_TLS_MODE=acme`), and
+then no proxy is needed. [The FAQ](#do-i-need-https-and-how-do-i-enable-it)
+compares the two routes.
 
 ### Verifying a published image
 
@@ -1493,10 +1495,10 @@ cannot.
 
 ## Obfuscation parameters
 
-Every server created here uses the full AmneziaWG 3.x obfuscation parameter set
-(the header-protection parameters, the two 3.1 switches, the engine defaults
-and the recommended ranges of the optional timing parameters are described
-above in [AmneziaWG 3.1 — the essentials](#amneziawg-31--the-essentials)).
+Every server created here uses the full obfuscation parameter set. The
+header-protection parameters, the two packet-shaping switches, the engine
+defaults and the recommended ranges of the optional timing parameters are in
+[AmneziaWG obfuscation — the essentials](#amneziawg-obfuscation--the-essentials).
 This section describes the base junk-packet, padding and header parameters
 shared with the earlier AmneziaWG generations.
 
@@ -1526,8 +1528,8 @@ operator clears that switch.
 | `S4` | 12-65535 | 15-150, different from the others | Padding before every transport (data) message |
 | `H1`-`H4` | Unique, 1-4294967295 | 1/2/3/4 | The message-type field values for handshake-init/response/cookie/transport |
 | `HeaderProtectionKey` | 32 bytes in base64 | generated automatically | The AmneziaWG 3.0 header protection key; must match on server and client |
-| `RandomTrailers` | bool | `true` | AmneziaWG 3.1: a random "trailer" on every packet; must match on server and client |
-| `DisableCookies` | bool | `true` | AmneziaWG 3.1: never send a cookie reply, skip the MAC2 checks under load |
+| `RandomTrailers` | bool | `true` | A random "trailer" on every packet; must match on server and client |
+| `DisableCookies` | bool | `true` | Never send a cookie reply, skip the MAC2 checks under load |
 | `MTU` | 1280-1440 | 1280 | MTU of the tunnel interface |
 
 The `S1`/`S2` bounds depend on the MTU (`S1 ≤ MTU-148`, `S2 ≤ MTU-92`); the
@@ -1537,14 +1539,14 @@ configuration file is written. The generator keeps every draw inside the
 recommended 15-150 window.
 
 The types come from the
-[AmneziaWG 3.1 parameter reference](https://docs.amnezia.org/documentation/amnezia-wg/):
+[AmneziaWG parameter reference](https://docs.amnezia.org/documentation/amnezia-wg/):
 `Jc`, `Jmin`, `Jmax` and `S1`-`S4` are `uint16`; `H1`-`H4` are `uint32` ranges
 that must not overlap each other (`mergeWithDevice` in `amneziawg-go` rejects an
 overlap); the timing parameters and `ContentPaddingAddition` are `uint16`
 ranges. The advice on `Jc`, `Jmin`, `Jmax`, `S1` and `S2` comes from the
 [amneziawg-linux-kernel-module README](https://github.com/amnezia-vpn/amneziawg-linux-kernel-module).
 
-Two recommendations are specific to the AmneziaWG 3.1 mode and explain the
+Two recommendations are specific to the header-protection mode and explain the
 "recommended" column:
 
 *   **Four separate paddings — the shape this application ships.** The
@@ -1664,22 +1666,20 @@ reject.
 
 #### MTU
 
-*   `1280` is the safest and most compatible value; `1420`-`1440` gives better
-    throughput but causes fragmentation in some networks.
+*   `1280` is the safest and most compatible value; a higher MTU gives better
+    throughput where the path really carries 1500 bytes.
 *   The simple mode of the form takes the MTU from the `DEFAULT_MTU` the
     backend was started with (the value arrives in the frontend through
     `/api/system/status`) rather than from a hardcoded constant. The advanced
     mode seeds the field with it too when the form opens, until you type your
     own.
-*   With AmneziaWG 3.x the `S4` padding is added to **every** transport packet
-    and must be ≥ 12, so fragmentation is a calculation rather than a property
-    of the network. A full-size packet on the wire weighs `MTU + 32` (the
+*   The `S4` padding is added to **every** transport packet and must be ≥ 12,
+    so fragmentation is a calculation rather than a property of the network. A full-size packet on the wire weighs `MTU + 32` (the
     WireGuard header and tag) `+ 28` (IPv4/UDP) `+ S4`, so on a normal
     1500-byte path `1440 − MTU` is left for the padding: at MTU 1280 that is
     160 (the whole recommended 15-150 window fits), at 1420 only 20, and at
-    1440 nothing at all is left and fragmentation is unavoidable. The
-    generator takes this into account and narrows the padding window to the
-    chosen MTU.
+    1440 nothing is left, so the set is refused instead of being sent
+    fragmented. The generator narrows the padding window to the chosen MTU.
 
 ## Logs and monitoring
 
@@ -1785,14 +1785,15 @@ The checks, in the order they appear:
 | Audit log | `WEB_UI_AUDIT_LOG` is off, so logins and changes are not recorded (info) |
 | Storage | the volume is 85 % full (warn) or 95 % (fail) |
 | Public address | nothing could be detected, so new client configs carry `YOUR_SERVER_IP` |
+| DNS | no nameserver can be read from `/etc/resolv.conf`, or a server that should answer has no listener on its tunnel address |
 | Servers | a server is stopped, the firewall script rejected its rules, or a running server with clients has not seen a handshake for half an hour |
 | Reverse proxy | `WEB_UI_TRUST_PROXY` disagrees with whether `X-Forwarded-For` actually arrived |
 
-Two things this page cannot do, and says nothing about rather than pretending:
-prove that the UDP port is reachable from the outside (only a real client can —
-the row reports the last handshake instead, and names the `nc -u` command to try
-from another machine), and verify the clock (TOTP and TLS both care, but a
-timestamp needs an outbound request the page does not make).
+Two things the page does not claim. It cannot prove that the UDP port is
+reachable from outside — only a real client can — so the row reports the last
+handshake and names the `nc -u` command to try from another machine. Nor can it
+verify the clock, which TOTP and TLS both depend on: that needs an outbound
+request the page does not make.
 
 The rest of the page is the servers as the panel reads them — interface, state,
 what clients dial, what was detected, the last handshake — the host's CPU, RAM
@@ -1829,11 +1830,24 @@ tar.gz sealed with ChaCha20-Poly1305 under a key derived from the passphrase
 with scrypt (N=2¹⁵, r=8, p=1). Nothing about it needs this panel to open:
 
 ```go
-// go run this, with read-backup.go and the archive as its arguments.
-key, _ := scrypt.Key([]byte(passphrase), data[10:26], 1<<15, 8, 1, 32)
-aead, _ := chacha20poly1305.New(key)
+// golang.org/x/crypto/scrypt, golang.org/x/crypto/chacha20poly1305, os
+data, err := os.ReadFile("backup.awgbak") // the file you downloaded
+if err != nil {
+	return err
+}
+key, err := scrypt.Key([]byte(passphrase), data[10:26], 1<<15, 8, 1, 32)
+if err != nil {
+	return err
+}
+aead, err := chacha20poly1305.New(key)
+if err != nil {
+	return err
+}
 plain, err := aead.Open(nil, data[26:38], data[38:], []byte("AWGBACKUP1"))
-// plain is the gzip stream: write it out and untar it.
+if err != nil {
+	return fmt.Errorf("wrong passphrase, or not a backup: %w", err)
+}
+// plain is the gzip stream; untar it and /etc/amnezia is what you get.
 ```
 
 Restoring replaces the volume's state and rebuilds the running panel from it:
@@ -1855,7 +1869,7 @@ Restoring replaces the volume's state and rebuilds the running panel from it:
 
 The whole state directory can also be copied by hand, which is what the
 archive is a convenience for: it holds `web_config.json` (the server and client
-metadata, the keys, all the AmneziaWG 3.x parameters) and, under `amneziawg/`,
+metadata, the keys, all the obfuscation parameters) and, under `amneziawg/`,
 the `.conf` file of every interface:
 
 
@@ -1866,9 +1880,9 @@ docker cp "$(docker compose ps -q app)":/etc/amnezia ./amnezia-backup/
 To restore, stop the container, copy the saved directory back into the
 `/etc/amnezia` volume and start the container again.
 
-That directory also holds `amneziawg/suspended/` - the peer blocks of suspended
+That directory also holds `amneziawg/suspended/` — the peer blocks of suspended
 clients, and any block the panel found in a `.conf` without a client to belong
-to (`suspended/orphan-<id>.conf`, parked by the start-up reconcile) - and
+to (`suspended/orphan-<id>.conf`, parked by the start-up reconcile) — and
 `audit.log` when the audit log is on. Copying the whole directory takes all of
 it; a `.conf` restored without its parked blocks leaves those clients suspended
 with nothing to activate them from.
@@ -1882,7 +1896,7 @@ A `.conf` that is missing altogether is rebuilt first, from the config: the
 private key, addresses, port, MTU and obfuscation parameters come from the
 server, the peer blocks from its active clients, and the line
 `Rebuilt <path> from the config: the file was missing` says it happened. A
-server whose `.conf` cannot be rebuilt - no private key in the config - is
+server whose `.conf` cannot be rebuilt — no private key in the config — is
 reported instead of being started without one. Deleting a server also deletes
 the parked blocks of its suspended clients: they are keys on disk, and the
 `suspended/` directory belongs to no server in particular.
@@ -1948,7 +1962,7 @@ do not need the login page or a cookie.
 
 ### Check the iptables setup
 
-`curl -u admin:<password> "http://localhost:54845/api/system/iptables-test?server_id=wg_abc123"`
+`curl -u admin:<password> "http://localhost:54845/api/system/iptables-test?server_id=abc123"`
 
 A start that could not apply the rules says so on stdout and still reports the
 server as running:
@@ -1968,7 +1982,7 @@ directory that did not make it into the image, a container without
 
 `curl http://localhost:54845/status`
 
-# Security
+## Security
 
 The application is exposed directly on `WEB_UI_PORT` (`54845` by default) with
 the login built into the Fiber application itself
@@ -2002,7 +2016,7 @@ accent is the traffic card, which is that same container tone, so the two pages
 lead with the same blue. The page also paints `html` as well as `body` with
 `#131314`, declares `color-scheme: dark` (the scrollbar, the overscroll area and
 the controls the browser draws itself are otherwise light) and sizes itself with
-`100dvh` where it is known - the same three things the panel does for itself in
+`100dvh` where it is known — the same three things the panel does for itself in
 `web-ui/internal/ui/browser/viewport_wasm.go`.
 
 The form posts the user and the password. The pair is checked in constant time
@@ -2115,7 +2129,7 @@ because a browser ignores it there and a proxy is the right place for it.
 
 The policy allows the panel's own origin and nothing else, plus what the wasm
 bundle needs: `'wasm-unsafe-eval'` for `WebAssembly.instantiate`, and one inline
-script by nonce - the loading page's bootstrap, which this repository writes
+script by nonce — the loading page's bootstrap, which this repository writes
 (`internal/frontend/loader.go`) and which carries a random value generated when
 the process starts. The bundle injects two more inline scripts of its own (the
 phone input handling and the wheel handler); they read the same nonce from a
@@ -2166,7 +2180,7 @@ resolved in this order at every start:
    spent token cannot be replayed. The token is printed once, on stdout:
 
    ```bash
-   docker compose logs app | grep -A3 'first start'
+   docker compose logs app | grep -A5 'first start'
    ```
 
    A restart prints a new one (the old one stops working, it is not extended),
@@ -2179,7 +2193,7 @@ resolved in this order at every start:
 The hash is what is compared, in constant time. argon2id is deliberately
 expensive (19 MiB per verification), so two things bound what a script can make
 the panel do: at most two verifications run at a time, and a Basic credential
-that verified is cached in memory for five minutes - keyed by an HMAC of the
+that verified is cached in memory for five minutes — keyed by an HMAC of the
 pair under a random per-process key, never the password itself, and never
 written to disk. A password change empties that cache, because the entry carries
 the generation it was written under.
@@ -2227,34 +2241,34 @@ the same pair, which is what keeps `curl -u admin:<password>`, the
 credential dialog and always gets the login page instead.
 
 > [!IMPORTANT]
-> I strongly recommend restricting access to the panel with a firewall and/or a
-> TLS-terminating reverse proxy in front of the container.
-> A login form and a 12-hour cookie are no substitute for TLS, and a password can
-> still be brute-forced — `WEB_UI_LOGIN_RATE_LIMIT` is on by default and
-> makes guessing expensive per address (turn it off only when a proxy hides the
-> client address), and `WEB_UI_TOTP_SECRET` adds a second factor.
+> A login form and a 12-hour cookie are no substitute for TLS. Restrict the port
+> with a firewall or put a TLS-terminating proxy in front of the container.
+> `WEB_UI_LOGIN_RATE_LIMIT` is on by default and makes guessing expensive per
+> address — turn it off only when a proxy hides the client address — and
+> `WEB_UI_TOTP_SECRET` adds a second factor.
 
 The user is `admin` unless `WEB_UI_USER` says otherwise, and the password is
-the one generated on the first start until you replace it - with
-`reset-password`, or with a hash of your own in `WEB_UI_PASSWORD`. Both are in
-[The admin password](#the-admin-password) above.
+the one chosen on `/setup` or written by `reset-password`, until
+`WEB_UI_PASSWORD` overrides both. See [The admin password](#the-admin-password).
 ## FAQ
 
 ### How is AmneziaWG different from WireGuard?
 
 The cryptography and the speed are WireGuard's; the packet format is not, and
-that is the point. Junk packets, padding and altered headers keep DPI from
-recognising the protocol, AmneziaWG 3.0 encrypts the 16-byte WireGuard packet
-header itself, and 3.1 adds random trailers and disables the cookie exchange.
-The parameters are described in
-[AmneziaWG 3.1 — the essentials](#amneziawg-31--the-essentials).
+that is the point. Junk packets, padding and altered header values keep DPI from
+recognising the protocol, header protection encrypts the 16-byte WireGuard
+packet header itself, and the current parameters add random trailers and do
+away with the cookie exchange. See
+[AmneziaWG obfuscation — the essentials](#amneziawg-obfuscation--the-essentials).
 
 ### Which clients can connect?
 
-The official AmneziaVPN app, 5.0.1.5 or newer, on Windows, macOS, Linux,
-Android and iOS: paste the `vpn://` link or scan the QR code. For older clients,
-clear `RandomTrailers` and `DisableCookies` in the server form; the rest of the
-3.x parameters stay compatible with them.
+The official AmneziaVPN app on Windows, macOS, Linux, Android and iOS: paste
+the `vpn://` link or scan the QR code. The link carries the protocol version the
+app reads, so it is recognised as the header-protection variant. A client build
+that predates `RandomTrailers` and `DisableCookies` does not know those two keys:
+clear both checkboxes in the server form for it, and the rest of the parameters
+stay compatible.
 
 ### How do I change the panel password?
 
@@ -2262,58 +2276,29 @@ clear `RandomTrailers` and `DisableCookies` in the server form; the rest of the
 docker compose exec app api reset-password
 ```
 
-It writes a new hash to `/etc/amnezia/admin.hash`, prints the password once and
-ends every session. The running panel adopts the new hash within a second, so
-nothing has to be restarted - unless `WEB_UI_PASSWORD` is set, in which case the
-variable still wins and has to be removed first (the command says so too).
-
-To use a password of your own instead, hash it and put the result in
-`WEB_UI_PASSWORD`:
-
-```bash
-printf '%s' 'your-password' | docker run --rm -i \
-  ghcr.io/noelbennettz/amneziawg-ui:latest api hash-password
-```
-
-The output is a `$argon2id$…` string, and every `$` of it is written `$$` —
-compose interpolates `$` in `.env` and in the compose file alike. The password
-is never stored in the clear.
-
-The session cookie is signed with a key derived from the hash, so a restart
-keeps everyone logged in while a password change ends every session at once.
+It writes a new hash, prints the password once and ends every session, and a
+running panel adopts it within a second. `WEB_UI_PASSWORD` still wins over it.
+[The admin password](#the-admin-password) has both routes and how to supply a
+hash of your own.
 
 ### How do I back up and move the VPN to another server?
 
-Everything is in the `/etc/amnezia` volume: `web_config.json`, the `.conf` of
-every server, and `audit.log` when the audit log is on. Copy it out
-(`docker cp <container>:/etc/amnezia ./backup/`), restore the volume on the new
-machine, start the container, and the servers and clients come up as they were.
-[Backup and restore](#backup-and-restore) has the volume-level version.
+The state is the `/etc/amnezia` volume, so
+`docker cp <container>:/etc/amnezia ./backup/` copies all of it, and putting it
+back on another host is the whole move. [Backup and restore](#backup-and-restore)
+has the encrypted archive in one file.
 
 ### How do I update?
 
 `docker compose pull && docker compose up -d` from the directory holding the
-compose file. The package keeps only the newest build, so an upgrade that has to
-wait means saving the image you run now (`docker save`) and loading it again
-later; an older tag or digest will not be there. State is untouched, and the
-container brings the servers it finds back up on its own; VPN clients reconnect
-by themselves. A browser tab left open from the previous version can still read,
+compose file. State is untouched, and the container brings the servers it finds
+back up on its own; VPN clients reconnect by themselves. A browser tab left open from the previous version can still read,
 but its writes are refused until it is reloaded, because the old bundle never
 sends the CSRF token the new one expects.
 
-> [!IMPORTANT]
-> **Breaking change: the base64(SHA-256) password hash no longer starts.** A
-> deployment whose `WEB_UI_PASSWORD` — or `/etc/amnezia/admin.hash` — holds the
-> old base64 of a SHA-256 digest stops with a message naming the format and the
-> way out: hash the password again with `api hash-password` and use that
-> argon2id string. There is nothing to migrate on the volume: the plaintext
-> cannot be recovered from the old hash, so set a new password. A deployment
-> that already uses an argon2id hash — which every release since the first one
-> wrote — upgrades without a change.
->
-> **Breaking change: `changeme` no longer starts either.** The image used to
-> ship that password, and a hash that verifies it is refused at startup with
-> the same kind of message.
+The package keeps one build, so an upgrade that has to wait means saving the
+image you run now; [Deploying in Docker](#deploying-in-docker) covers that, and
+the two password formats a startup refuses to run with.
 
 ### My client configs say `YOUR_SERVER_IP`, and the panel shows a warning
 
@@ -2338,9 +2323,8 @@ custom one; `GET /api/system/status` reports the same fact as
 ### Do I need HTTPS, and how do I enable it?
 
 The container speaks plain HTTP unless `WEB_UI_TLS_MODE` is set. The login page
-is what stands in front of every route except `/status` and the first-run page,
-and only those pages post credentials, so the browser never shows its own
-password prompt.
+covers every route except `/status` and the first-run page, so a browser never
+shows its own password prompt.
 
 For anything reachable from the internet, pick one of the two:
 
@@ -2356,12 +2340,12 @@ For anything reachable from the internet, pick one of the two:
   restrict port `54845` with a firewall. Behind a proxy the container sees plain
   HTTP, so either set `WEB_UI_SECURE_COOKIE=true` or let the proxy send
   `X-Forwarded-Proto: https`, which the panel follows when the variable is unset.
-  With a proxy in front, leave `WEB_UI_TLS_MODE` off: two layers of TLS is a
-  handshake nobody needs, and the proxy is what holds the certificate.
-Publishing the port on the host's loopback
-(`"127.0.0.1:54845:54845/tcp"`) is the right way to keep it off the network —
-`WEB_UI_BIND` is for `network_mode: host` and must stay unset with published
-ports.
+  With a proxy in front, leave `WEB_UI_TLS_MODE` off: the proxy holds the
+  certificate, and a second handshake behind it protects nothing.
+
+Publishing the port on the host's loopback (`"127.0.0.1:54845:54845/tcp"`) is
+what keeps it off the network. `WEB_UI_BIND` is for `network_mode: host` and
+stays unset with published ports.
 
 ### How do I move a server from another installation here?
 
@@ -2371,11 +2355,11 @@ its private key, addresses, port, MTU and obfuscation parameters, and every
 `[Peer]` becomes a client, so the devices that already hold a config keep
 working without touching them. Two things to know before doing it: the imported
 peers have no private key on this panel, so their `.conf` and `vpn://` link
-cannot be produced again, and the config has to be AmneziaWG 3.x — a 2.0-era
-config (no `HeaderProtectionKey`) is refused, because this panel cannot
-reproduce the packet shape its clients expect.
+cannot be produced again, and the config has to carry a `HeaderProtectionKey`:
+one written before header protection existed is refused, because this panel
+cannot reproduce the packet shape its clients expect.
 
-# Support
+## Support
 
 There is no paid support and no service-level promise. Bug reports are read and
 fixed as time permits, and the issue forms ask for the build identity, the

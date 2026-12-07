@@ -16,7 +16,7 @@ What does identify a build:
   ```
 
   ```json
-  {"version":"2026.11.20","commit":"70ce4a3","build_time":"2026-11-20T10:08:00Z","go":"go1.27.x"}
+  {"version":"c7fc127","commit":"c7fc1277","build_time":"2026-11-20T10:08:00Z","go":"go1.27.x"}
   ```
 
 - **The image labels**, for a container that is not running or whose login you

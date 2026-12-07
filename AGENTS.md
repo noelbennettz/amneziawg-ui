@@ -1,12 +1,12 @@
 ## Backend
-- Go 1.26
+- Go, at the version `go.mod` names
 - go-fiber 3
 
 Backend packages live under `internal`, one responsibility each, with a
 one-way dependency graph `httpapi → manager → {store, awg, wgconf,
 amnezialink, publicip, config, sysinfo}`:
 
-- `httpapi` — REST handlers; no `os`/`exec`, everything goes through the
+- `httpapi` — REST handlers; starts no process, everything goes through the
   exported `manager` API and errors map to status codes in `fail`. Every list,
   status and edit response blanks the private-key fields (`redact.go`); only
   the config endpoints hand a key out
@@ -22,9 +22,8 @@ amnezialink, publicip, config, sysinfo}`:
 - `audit` — logins, logouts, rejected writes and API changes, as JSON lines in
   `/etc/amnezia/audit.log`; off unless `WEB_UI_AUDIT_LOG` is set
 - `manager` — the state and the operations on it; the only package that
-  takes the config lock. Split by file (`servers.go`, `clients.go`,
-  `suspend.go`, `quota.go`, `status.go`, `traffic.go`, `system.go`,
-  `reconcile.go`)
+  takes the config lock. One file per subject (`servers.go`, `clients.go`,
+  `quota.go`, `suspend.go`, `reconcile.go`, …)
 - `awg` — the only package that shells out, behind the `Runner` interface;
   tests use `awg/awgtest` instead of the host
 - `sysinfo` — CPU/RAM/disk readings of the host via `gopsutil`, carried in
@@ -39,19 +38,20 @@ amnezialink, publicip, config, sysinfo}`:
   `frontend` — static assets
 
 ## Frontend
-- Fyne v2.8 compiled to WebAssembly (GOOS=js GOARCH=wasm)
+- Fyne compiled to WebAssembly (GOOS=js GOARCH=wasm); the version is the one
+  in `web-ui/go.mod`
 - Own Go module in `web-ui`, built with `go tool fyne package -os wasm`
 
 Placement of frontend files in the `web-ui` directory: `main.go` is the entry
 point, the UI lives in `web-ui/internal/ui`, and the page, from top to bottom,
 is `dashboard` (the traffic chart), `newserver` (create form), `serverlist`
 (cards). The app bar's gear opens `settings`: the pages that are about the
-installation rather than about a tunnel - the webhook, the download bundle,
+installation rather than about a tunnel — the webhook, the download bundle,
 backup and restore, diagnostics, and About.
 
 `web-ui/api` is what the two sides share, pulled into the root module via a
 `replace` directive: the wire structs, and the AmneziaWG rules that go with
-them - the subnet bounds, `Validate`, `ValidateCPS`, `ValidateAllowedIPs`,
+them — the subnet bounds, `Validate`, `ValidateCPS`, `ValidateAllowedIPs`,
 `GenerateObfuscation`. Anything both
 the create form and the backend need goes there, never twice; a rule stated in
 two places is a rule that drifts, and the user sees it as "the form let me,
@@ -67,7 +67,7 @@ the on-screen keyboard, drag scrolling, a wheel event per frame, non-ASCII key
 delivery, a clipboard that survives plain http, and the repaint a hidden tab
 needs. Each of those is its own file and opens with the upstream behaviour it
 answers and when it can be dropped, because they are the panel's half of the
-browser contract - not patches kept away from the UI code.
+browser contract — not patches kept away from the UI code.
 
 Build the bundle with `make web-ui`; it lands in `web-ui/wasm`, which the
 server serves straight off disk under the relative path `./web-ui/wasm`.
@@ -89,7 +89,7 @@ Two things about that are not obvious:
   comes back as plain `zh`, which go-i18n resolves to Simplified; a region
   survives the trip, so `TW` is what makes the file reachable. A `zh-TW`,
   `zh-HK`, `zh-MO`, `zh-Hant` or `zh-Hant-TW` browser all land on it, and
-  `zh_CN`/`zh_SG`/`zh` on `zh-Hans.json`. `web-ui/main_test.go` pins this - see
+  `zh_CN`/`zh_SG`/`zh` on `zh-Hans.json`. `web-ui/main_test.go` pins this — see
   `TestTranslationsPickTheMatchingLanguage`; if a future fyne fixes
   `localeFromTag`, both files can go back to script subtags.
 - **A plural entry lists the forms its own language has.** Chinese has one
@@ -98,8 +98,8 @@ Two things about that are not obvious:
   back to the English key with its template unexpanded.
 - **A key is the exact string the code passes to `lang.L`/`lang.N`.** Fyne
   answers an unknown key with the key itself, so a key that drifts from the
-  source - a hint that was reworded, a status chip asking for `active` while the
-  files carry `ACTIVE` - leaves that string in English in every language without
+  source — a hint that was reworded, a status chip asking for `active` while the
+  files carry `ACTIVE` — leaves that string in English in every language without
   any error. `TestTranslationsHaveTheSameKeys` only compares the files with each
   other; when a string moves, check it against the source too.
 
@@ -151,7 +151,7 @@ break, so it is written down here:
 - `wasm_exec.js` defines `Go`; `bundle.wasm` is the module; both come from the
   same directory the page is served from
 - the canvas is appended to `document.body` when the app starts, and the page
-  hides itself on seeing it - there is no callback from the module
+  hides itself on seeing it — there is no callback from the module
 - `#dummyEntry` is the input fyne's driver focuses for a soft keyboard; the
   touch handling in `web-ui/internal/ui/browser` looks it up by that id
 - the `<meta name="csp-nonce">` is what the bundle reads back for the styles and
@@ -357,7 +357,7 @@ targets in the `Makefile` needed no change. The e2e suite shows both halves —
 `req.SetBasicAuth(user, password)`.
 
 The panel's app bar ends with a log-out glyph, next to the gear that opens the
-settings pages. Both are icons in either layout - the bar's one labelled action
+settings pages. Both are icons in either layout — the bar's one labelled action
 went with the refresh button when the installation's own facts moved to
 Diagnostics. It follows `/logout` in the browser (`browser.Navigate`, which
 replaces the document) rather than calling the API, so the login page is what

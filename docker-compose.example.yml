@@ -42,7 +42,7 @@ services:
       WEB_UI_USER: "admin"
       # Leave WEB_UI_PASSWORD out and the panel has no password on its first
       # start: it prints a one-time link to /setup in the log
-      #   docker compose logs app | grep -A3 'first start'
+      #   docker compose logs app | grep -A5 'first start'
       # and serves nothing else until a password is chosen there. The link works
       # once and expires an hour after it is printed; only the argon2id hash of
       # the password you choose is stored, in /etc/amnezia/admin.hash.

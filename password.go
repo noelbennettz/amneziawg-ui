@@ -121,7 +121,7 @@ func explainDefaultPassword(w io.Writer, path string) {
 	fmt.Fprintln(w, "    the panel then has no password of its own and prints a one-time link,")
 	fmt.Fprintln(w, "    /setup?token=…, where you choose one:")
 	fmt.Fprintln(w, "      docker compose up -d")
-	fmt.Fprintln(w, "      docker compose logs app | grep -A3 'first start'")
+	fmt.Fprintln(w, "      docker compose logs app | grep -A5 'first start'")
 	fmt.Fprintln(w, "  * or, when the stored file is what holds the old password, replace it in")
 	fmt.Fprintln(w, "    place - a running panel adopts it within a second:")
 	fmt.Fprintf(w, "      docker compose exec app %s reset-password\n", programName())

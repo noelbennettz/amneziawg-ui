@@ -7,22 +7,25 @@
 
 [![Container image](https://img.shields.io/badge/ghcr.io-amneziawg--ui-blue?logo=github)](https://github.com/noelbennettz/amneziawg-ui/pkgs/container/amneziawg-ui)
 [![Website](https://img.shields.io/badge/website-noelbennettz.github.io%2Famneziawg--ui-5b7cff)](https://noelbennettz.github.io/amneziawg-ui/)
-[![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](go.mod)
-[![AmneziaWG](https://img.shields.io/badge/AmneziaWG-3.1-blue)](DOCS.md#amneziawg-31--the-essentials)
+[![Go](https://img.shields.io/badge/Go-go.mod-00ADD8?logo=go&logoColor=white)](go.mod)
+[![AmneziaWG](https://img.shields.io/badge/AmneziaWG-obfuscation%20built%20in-blue)](DOCS.md#amneziawg-obfuscation--the-essentials)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
 **AmneziaWG Web UI** is a web panel for **AmneziaWG**, the obfuscated fork of
 WireGuard that gets past DPI blocks on VPN traffic. One container holds the
 panel and the VPN servers it manages: create servers, add clients, hand out a
 `.conf` file, a QR code or a `vpn://` link for the AmneziaVPN app, and watch
-traffic and handshakes in the browser. A server from somewhere else comes in by
-pasting its `.conf`, keys and obfuscation parameters included, so the clients it
-already has keep working. A client can carry an expiry and a
-traffic allowance, and either one suspends it without anyone watching. It is a
-single Go binary with a WebAssembly front end, about 41 MB, no Node.js, nginx or
-supervisor, licensed AGPL-3.0. AmneziaWG 3.1 (header protection, random
-trailers, cookies disabled) is on for every server, with nothing to configure by
-hand.
+traffic in the browser.
+
+A client can carry an expiry and a traffic allowance; either one suspends it
+without anyone watching. A server from somewhere else comes in by pasting its
+`.conf` — keys, addresses and obfuscation parameters kept as they are, so the
+devices already connected keep working.
+
+It is a single Go binary with a WebAssembly front end, with no Node.js, nginx or
+supervisor next to it, licensed AGPL-3.0. AmneziaWG's full obfuscation set,
+header protection included, is on for every server with nothing to configure by
+hand; the protocol build behind it is pinned in the `Dockerfile`.
 
 <p align="center">
   <img src="screenshot.png" alt="AmneziaWG Web UI: the VPN traffic card, the create-server form, and a server card whose client list shows a client near its traffic limit and one expiring tomorrow, under a count of the clients that need attention"/>
@@ -30,7 +33,7 @@ hand.
 
 ## Requirements
 
-- A Linux host with Docker Engine and Docker Compose **2.24 or newer** (the compose files use `env_file.required` and `!reset`).
+- A Linux host with Docker Engine and Compose. The compose files use `env_file.required` and `!reset`, so Compose has to know both; `docker-compose.yml` names the first version that does.
 - A public IPv4 and/or IPv6 address. IPv6 per server is optional, but a bridge network gives clients an IPv6 tunnel without IPv6 egress — see [DOCS.md](DOCS.md#ipv6-and-nat6).
 - Host ports `54845/tcp` (panel) and `54844/udp` (the first VPN server), or your own values.
 - `/dev/net/tun` on the host. The tunnel runs in user space (`amneziawg-go`), so no kernel module and no `SYS_MODULE`.
@@ -41,7 +44,7 @@ hand.
 git clone https://github.com/noelbennettz/amneziawg-ui.git
 cd amneziawg-ui
 docker compose up -d
-docker compose logs app | grep -A3 'first start'   # the one-time setup link
+docker compose logs app | grep -A5 'first start'   # the one-time setup link
 ```
 
 `docker compose up -d` pulls `ghcr.io/noelbennettz/amneziawg-ui:latest` and
@@ -80,51 +83,41 @@ Check it came up:
 > `docker compose exec app api reset-password`, which writes a new one and
 > prints it.
 
-### Set your own password
+### Change it, or set your own
 
-The panel reads `WEB_UI_PASSWORD` and uses it instead of the stored hash. The
-variable holds a hash, never the password; the image produces one for you:
+```bash
+docker compose exec app api reset-password    # new password, printed once
+```
+
+`WEB_UI_PASSWORD` in `.env` or in the compose file overrides the stored hash. It
+takes a hash, never the password, and the image produces one:
 
 ```bash
 printf '%s' 'your-password' | docker run --rm -i ghcr.io/noelbennettz/amneziawg-ui:latest api hash-password
 ```
 
-Paste the result into `.env` or into the compose file as `WEB_UI_PASSWORD`,
-writing every `$` of the hash as `$$`: compose reads `$` as the start of a
-variable in both files. Then `docker compose up -d`. Changing the password ends
-every session the panel had issued.
+Write every `$` of the result as `$$`, because compose reads `$` as the start of
+a variable. [The admin password](DOCS.md#the-admin-password) covers the
+precedence between the two, and what a change does to open sessions.
 
-To replace the password without leaving the container, use
-`docker compose exec app api reset-password`: it writes a new hash to
-`/etc/amnezia/admin.hash`, prints the password once, ends every session, and the
-running panel adopts it within a second — no restart, unless
-`WEB_UI_PASSWORD` is set, in which case the variable still wins and has to be
-removed first. A first run that nobody finished is the same command: the pending
-setup link stops mattering once `reset-password` has written a hash.
+TLS is the panel's own (`WEB_UI_TLS_MODE=acme` for a Let's Encrypt certificate
+over TLS-ALPN-01 on its own port, `cert` for a pair you already have) or a
+proxy's; [the FAQ](DOCS.md#do-i-need-https-and-how-do-i-enable-it) has both
+routes.
 
-Removing it later: `docker compose down` stops the container and keeps the
-`/etc/amnezia` volume; `docker compose down -v` deletes that volume — every
-server, client and key — and cannot be undone. [DOCS.md](DOCS.md#removing-it)
-lists what each command leaves behind.
-
-The container terminates TLS itself when asked. Set `WEB_UI_TLS_MODE=acme` with
-`WEB_UI_TLS_DOMAIN=vpn.example.com` and it obtains and renews a Let's Encrypt
-certificate over TLS-ALPN-01 on its own port (no port 80, no proxy), or
-`WEB_UI_TLS_MODE=cert` with `WEB_UI_TLS_CERT`/`WEB_UI_TLS_KEY` for a certificate
-you already have; a renewal is picked up without a restart. Off by default, and
-then restrict port `54845` with a firewall or put a TLS proxy in front of it.
-The [FAQ](DOCS.md#do-i-need-https-and-how-do-i-enable-it) has both routes and
-the two proxy settings that matter.
+Removing the panel is `docker compose down`; `docker compose down -v` also
+deletes the `/etc/amnezia` volume and every key in it.
+[Removing it](DOCS.md#removing-it) lists what each command leaves behind.
 
 ## Documentation
 
 | Document | Contents |
 | --- | --- |
-| [DOCS.md](DOCS.md) | Features, AmneziaWG 3.1 parameters, IPv6 and NAT6, REST API, environment variables, compose variants, building from source, profiling, logs, backup and restore, security details, FAQ |
+| [DOCS.md](DOCS.md) | Features, AmneziaWG obfuscation parameters, IPv6 and NAT6, REST API, environment variables, compose variants, building from source, profiling, logs, backup and restore, security details, FAQ |
 | [SECURITY.md](SECURITY.md) | What the panel assumes, what it does not protect against |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development environment, commit messages, the DCO sign-off every commit needs |
 | [docs/versions/](docs/versions/README.md) | What a version means here: there are no numbered releases, and which commit a build came from is in `/api/version` and the image labels |
-| [Project site](https://noelbennettz.github.io/amneziawg-ui/) | English and Traditional Chinese pages, hosted in the [`noelbennettz.github.io`](https://github.com/noelbennettz/noelbennettz.github.io) repository under `docs/amneziawg-ui/` |
+| [Project site](https://noelbennettz.github.io/amneziawg-ui/) | The English page, hosted in the [`noelbennettz.github.io`](https://github.com/noelbennettz/noelbennettz.github.io) repository under `docs/amneziawg-ui/` |
 | [`.env.example`](.env.example) | Every environment variable with its default |
 | [`docker-compose.example.yml`](docker-compose.example.yml) | The same service with every compose key and variable commented |
 

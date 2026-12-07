@@ -19,8 +19,8 @@ import (
 // The three values the linker overwrites. They are variables and not constants
 // for exactly that reason.
 var (
-	// Version is the release the build calls itself: a git tag when there is
-	// one, the date tag of the image, or "dev".
+	// Version is what the build calls itself: the git tag of the checkout,
+	// the short commit when there is no tag, or "dev".
 	Version = "dev"
 	// Commit is the git commit the build was made from, short form.
 	Commit = "unknown"
