@@ -8,7 +8,7 @@
 [![Container image](https://img.shields.io/badge/ghcr.io-amneziawg--ui-blue?logo=github)](https://github.com/noelbennettz/amneziawg-ui/pkgs/container/amneziawg-ui)
 [![Website](https://img.shields.io/badge/website-noelbennettz.github.io%2Famneziawg--ui-5b7cff)](https://noelbennettz.github.io/amneziawg-ui/)
 [![Go](https://img.shields.io/badge/Go-go.mod-00ADD8?logo=go&logoColor=white)](go.mod)
-[![AmneziaWG](https://img.shields.io/badge/AmneziaWG-obfuscation%20built%20in-blue)](DOCS.md#amneziawg-obfuscation--the-essentials)
+[![AmneziaWG](https://img.shields.io/badge/AmneziaWG-3.1-blue)](DOCS.md#amneziawg-31--the-essentials)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
 **AmneziaWG Web UI** is a web panel for **AmneziaWG**, the obfuscated fork of
@@ -23,9 +23,10 @@ without anyone watching. A server from somewhere else comes in by pasting its
 devices already connected keep working.
 
 It is a single Go binary with a WebAssembly front end, with no Node.js, nginx or
-supervisor next to it, licensed AGPL-3.0. AmneziaWG's full obfuscation set,
-header protection included, is on for every server with nothing to configure by
-hand; the protocol build behind it is pinned in the `Dockerfile`.
+supervisor next to it, licensed AGPL-3.0. It speaks AmneziaWG 3.1, the current
+generation of the protocol, with nothing to configure by hand: header
+protection, random trailers and disabled cookies are on for every server, and
+the upstream build behind them is pinned in the `Dockerfile`.
 
 <p align="center">
   <img src="screenshot.png" alt="AmneziaWG Web UI: the VPN traffic card, the create-server form, and a server card whose client list shows a client near its traffic limit and one expiring tomorrow, under a count of the clients that need attention"/>
@@ -113,7 +114,7 @@ deletes the `/etc/amnezia` volume and every key in it.
 
 | Document | Contents |
 | --- | --- |
-| [DOCS.md](DOCS.md) | Features, AmneziaWG obfuscation parameters, IPv6 and NAT6, REST API, environment variables, compose variants, building from source, profiling, logs, backup and restore, security details, FAQ |
+| [DOCS.md](DOCS.md) | Features, AmneziaWG 3.1 parameters, IPv6 and NAT6, REST API, environment variables, compose variants, building from source, profiling, logs, backup and restore, security details, FAQ |
 | [SECURITY.md](SECURITY.md) | What the panel assumes, what it does not protect against |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development environment, commit messages, the DCO sign-off every commit needs |
 | [docs/versions/](docs/versions/README.md) | What a version means here: there are no numbered releases, and which commit a build came from is in `/api/version` and the image labels |

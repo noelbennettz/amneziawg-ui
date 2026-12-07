@@ -7,9 +7,10 @@
 
 A self-hosted web panel for **AmneziaWG**, the obfuscated, DPI-resistant fork
 of WireGuard. It is a single Go/Fiber binary: create several AmneziaWG servers,
-manage their clients and watch traffic from one web interface. The full
-AmneziaWG obfuscation parameter set, header protection included, is built in
-and on for every server; the protocol build behind it is pinned in the
+manage their clients and watch traffic from one web interface. It speaks
+**AmneziaWG 3.1**, the current generation of the protocol: the full obfuscation
+parameter set, header protection and both packet-shaping switches included, is
+built in and on for every server. The upstream build behind it is pinned in the
 `Dockerfile`.
 
 All server configuration happens through the web interface or the REST API.
@@ -24,7 +25,7 @@ the panel starts.
 
 ## Contents
 
-- [AmneziaWG obfuscation — the essentials](#amneziawg-obfuscation--the-essentials)
+- [AmneziaWG 3.1 — the essentials](#amneziawg-31--the-essentials)
 - [Features](#features)
 - [IPv6 and NAT6](#ipv6-and-nat6)
 - [DNS](#dns)
@@ -51,13 +52,14 @@ the panel starts.
 - [FAQ](#faq)
 - [Support](#support)
 
-## AmneziaWG obfuscation — the essentials
+## AmneziaWG 3.1 — the essentials
 
-**Every server created here uses the full obfuscation parameter set of the
-AmneziaWG build the image pins** (`AWG_GO_VERSION` and `AWG_TOOLS_VERSION` in
-the `Dockerfile`). There is no reduced-obfuscation mode to select instead, no
-switch that turns the header-protection parameters on, and no way to create a
-server without them.
+**Every server created here uses the full AmneziaWG 3.1 parameter set** — the
+current generation of the protocol, header protection and both packet-shaping
+switches included. The upstream build that speaks it is pinned by
+`AWG_GO_VERSION` and `AWG_TOOLS_VERSION` in the `Dockerfile`. There is no
+reduced-obfuscation mode to select instead, no switch that turns the
+header-protection parameters on, and no way to create a server without them.
 
 AmneziaWG 3.0 adds **header protection** on top of the junk-packet and padding
 obfuscation of the earlier AmneziaWG generations: the 16-byte WireGuard packet
@@ -123,10 +125,10 @@ form for such clients; a missing key means "off".
 *   **Servers and clients**: create, edit, start and stop AmneziaWG servers on
     one host, add clients, and hand out a `.conf` file, a QR code or a
     `vpn://` link.
-*   **Obfuscation on by default**: header protection, random trailers,
+*   **AmneziaWG 3.1, on by default**: header protection, random trailers,
     disabled cookies, junk packets, padding and header values are generated
     for every server and copied into each client config —
-    [obfuscation](#amneziawg-obfuscation--the-essentials).
+    [the essentials](#amneziawg-31--the-essentials).
 *   **Per-client limits**: an expiry, a traffic allowance, or both; the panel
     suspends the client when either runs out — [limits](#expiry-and-traffic-allowance).
 *   **Your own values**: MTU, subnet, port, DNS and endpoint are set per
@@ -1498,7 +1500,7 @@ cannot.
 Every server created here uses the full obfuscation parameter set. The
 header-protection parameters, the two packet-shaping switches, the engine
 defaults and the recommended ranges of the optional timing parameters are in
-[AmneziaWG obfuscation — the essentials](#amneziawg-obfuscation--the-essentials).
+[AmneziaWG 3.1 — the essentials](#amneziawg-31--the-essentials).
 This section describes the base junk-packet, padding and header parameters
 shared with the earlier AmneziaWG generations.
 
@@ -2259,7 +2261,7 @@ that is the point. Junk packets, padding and altered header values keep DPI from
 recognising the protocol, header protection encrypts the 16-byte WireGuard
 packet header itself, and the current parameters add random trailers and do
 away with the cookie exchange. See
-[AmneziaWG obfuscation — the essentials](#amneziawg-obfuscation--the-essentials).
+[AmneziaWG 3.1 — the essentials](#amneziawg-31--the-essentials).
 
 ### Which clients can connect?
 
