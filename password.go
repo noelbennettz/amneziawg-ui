@@ -116,8 +116,10 @@ func announceSetupToken(w io.Writer, users *adminpw.UserStore, token string, exp
 	if named {
 		fmt.Fprintln(w, "  Open this on the panel's own address and choose a password:")
 	} else {
-		fmt.Fprintln(w, "  Open this on the panel's own address and choose a login name")
-		fmt.Fprintln(w, "  and a password:")
+		// One line, not two: the documented way to find the link is
+		// "grep -A5 'first start'", and a second line of instructions
+		// pushes the token past the fifth.
+		fmt.Fprintln(w, "  Open this on the panel's own address and choose a name and password:")
 	}
 	fmt.Fprintf(w, "    %s?token=%s\n", auth.SetupPath, token)
 	fmt.Fprintln(w, "")

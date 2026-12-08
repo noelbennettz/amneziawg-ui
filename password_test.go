@@ -155,3 +155,38 @@ func TestUsage(t *testing.T) {
 		}
 	}
 }
+
+// The documented way to find the setup link is `grep -A5 'first start'` (README,
+// DOCS and the website all print that command), so the token line has to stay
+// within those five lines: five lines after the banner's heading are the rule,
+// the User line, a blank line, the instruction and the link itself - and the
+// unnamed case must not spend that room on a second line of instructions.
+func TestAnnounceSetupTokenStaysInsideGrepA5(t *testing.T) {
+	for _, name := range []string{"admin", ""} {
+		users, err := adminpw.OpenUser(filepath.Join(t.TempDir(), adminpw.UserFileName), name)
+		if err != nil {
+			t.Fatalf("OpenUser(%q): %v", name, err)
+		}
+
+		var out bytes.Buffer
+		announceSetupToken(&out, users, "the-token", time.Now().Add(time.Hour))
+
+		lines := strings.Split(out.String(), "\n")
+		heading, link := -1, -1
+		for i, line := range lines {
+			if strings.Contains(line, "first start") {
+				heading = i
+			}
+			if strings.Contains(line, "/setup?token=the-token") {
+				link = i
+			}
+		}
+		if heading < 0 || link < 0 {
+			t.Fatalf("WEB_UI_USER=%q: banner heading at %d, link at %d\n%s", name, heading, link, out.String())
+		}
+		if link-heading > 5 {
+			t.Errorf("WEB_UI_USER=%q: the link is %d lines below 'first start', so grep -A5 misses it\n%s",
+				name, link-heading, out.String())
+		}
+	}
+}
