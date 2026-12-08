@@ -69,7 +69,7 @@ func ShowForm(win fyne.Window, title, confirm, dismiss string, content fyne.Canv
 
 // Confirm asks a yes/no question.
 func Confirm(win fyne.Window, title, message string, onConfirm func()) {
-	size := messageSize(win, message)
+	size := fyne.NewSize(messageWidth(win, message), 0)
 	view := widgets.NewDialog(win.Canvas(), title, wrappedMessage(message), size)
 
 	no := widgets.NewButton(lang.L("No"), nil, view.Hide)
@@ -96,7 +96,7 @@ func ShowError(win fyne.Window, err error) {
 		message = string(unicode.ToUpper(r)) + message[size:]
 	}
 
-	view := widgets.NewDialog(win.Canvas(), lang.L("Error"), wrappedMessage(message), messageSize(win, message))
+	view := widgets.NewDialog(win.Canvas(), lang.L("Error"), wrappedMessage(message), fyne.NewSize(messageWidth(win, message), 0))
 	okButton := widgets.NewButton(lang.L("OK"), nil, view.Hide)
 	okButton.Importance = widget.HighImportance
 	testhook.Register("dialog.confirm", okButton)
@@ -111,18 +111,20 @@ func wrappedMessage(message string) fyne.CanvasObject {
 	return &widget.Label{Text: message, Alignment: fyne.TextAlignLeading, Wrapping: fyne.TextWrapWord}
 }
 
-// messageSize is wide enough for the message on one line, capped at 600px and
+// messageWidth is wide enough for the message on one line, capped at 600px and
 // at most 90% of the window. A word-wrapped label on its own asks for the
-// width of its longest word - a two-line-per-sentence sliver.
-func messageSize(win fyne.Window, message string) fyne.Size {
+// width of its longest word - a two-line-per-sentence sliver - and the card's
+// height is then measured at this width, so this is the number that decides
+// how tall a long message makes its dialog.
+func messageWidth(win fyne.Window, message string) float32 {
 	unwrapped := widget.NewLabel(message).MinSize().Width + 48
-	width := min(unwrapped, 600, win.Canvas().Size().Width*0.9)
-	return fyne.NewSize(width, 240)
+	return min(unwrapped, 600, win.Canvas().Size().Width*0.9)
 }
 
-// Size clamps a preferred size to the browser window. The card adds its own
-// padding and title around the content, so this is the content's box.
-func Size(win fyne.Window, width, height float32) fyne.Size {
+// Size clamps the width a card prefers to the browser window. The card adds its
+// own padding around the content, so this is the content's box; the height is
+// the content's to decide (see widgets.Dialog.fit).
+func Size(win fyne.Window, width float32) fyne.Size {
 	canvasSize := win.Canvas().Size()
 
 	// A desktop window keeps a wide margin around its dialog. A phone has none
@@ -137,10 +139,7 @@ func Size(win fyne.Window, width, height float32) fyne.Size {
 	if canvasSize.Width > 0 && width > canvasSize.Width-margin {
 		width = canvasSize.Width - margin
 	}
-	if canvasSize.Height > 0 && height > canvasSize.Height-margin {
-		height = canvasSize.Height - margin
-	}
-	return fyne.NewSize(width, height)
+	return fyne.NewSize(width, 0)
 }
 
 // Copy puts text on the clipboard and reports the outcome instead of assuming

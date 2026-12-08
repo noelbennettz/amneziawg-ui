@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,9 +26,36 @@ type setupApp struct {
 	guard *Auth
 	setup *adminpw.Setup
 	token string
+	// userPath is where the login name would be written; empty when the
+	// deployment configured one through WEB_UI_USER.
+	userPath string
 }
 
+// newSetupApp is a first run on a deployment that set WEB_UI_USER.
 func newSetupApp(t *testing.T) *setupApp {
+	t.Helper()
+
+	return newSetupAppFor(t, func(string) *adminpw.UserStore {
+		return fixedUser(testUser)
+	})
+}
+
+// newUnnamedSetupApp is the same first run on a deployment that set no
+// WEB_UI_USER: nobody named it, so the page is where the name is chosen.
+func newUnnamedSetupApp(t *testing.T) *setupApp {
+	t.Helper()
+
+	return newSetupAppFor(t, func(dir string) *adminpw.UserStore {
+		users, err := adminpw.OpenUser(filepath.Join(dir, adminpw.UserFileName), "")
+		if err != nil {
+			t.Fatalf("OpenUser: %v", err)
+		}
+
+		return users
+	})
+}
+
+func newSetupAppFor(t *testing.T, users func(dir string) *adminpw.UserStore) *setupApp {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -46,7 +74,7 @@ func newSetupApp(t *testing.T) *setupApp {
 		t.Fatalf("Issue: %v", err)
 	}
 
-	guard := New(testUser, store, WithSetup(setup))
+	guard := New(users(dir), store, WithSetup(setup))
 	guard.now = func() time.Time { return time.Unix(testNow, 0) }
 
 	app := fiber.New(fiber.Config{Immutable: true})
@@ -59,7 +87,13 @@ func newSetupApp(t *testing.T) *setupApp {
 	})
 	guard.Register(app)
 
-	return &setupApp{app: app, guard: guard, setup: setup, token: token}
+	return &setupApp{
+		app:      app,
+		guard:    guard,
+		setup:    setup,
+		token:    token,
+		userPath: filepath.Join(dir, adminpw.UserFileName),
+	}
 }
 
 // postForm posts a form the way the browser does: with the CSRF cookie it was
@@ -230,5 +264,98 @@ func TestSetupNeedsTheCSRFCookie(t *testing.T) {
 func TestGuardWithoutSetupIsUnaffected(t *testing.T) {
 	if newTestAuth().setupPending() {
 		t.Error("a guard with no setup reports a pending first run")
+	}
+}
+
+// A deployment that set no WEB_UI_USER has nobody to name its panel: the
+// first-run page asks for a login name, and the name it stores is the one the
+// panel checks from then on.
+func TestSetupAsksForALoginNameWhenNoneIsConfigured(t *testing.T) {
+	s := newUnnamedSetupApp(t)
+	html := body(t, get(t, s.app, SetupPath+"?token="+url.QueryEscape(s.token), nil, nil))
+	if !strings.Contains(html, `name="username"`) {
+		t.Errorf("a deployment with no WEB_UI_USER is not offered a login-name field:\n%s", html)
+	}
+	if !strings.Contains(html, "Admin username") {
+		t.Errorf("the login-name field has no label:\n%s", html)
+	}
+
+	csrf, cookie := setupCSRF(t, s)
+
+	// A name that cannot be used is refused, and what was typed comes back.
+	bad := s.postForm(t, cookie, url.Values{
+		"token":    {s.token},
+		"csrf":     {csrf},
+		"username": {"two words"},
+		"password": {"a password of my own"},
+		"confirm":  {"a password of my own"},
+	})
+	if bad.StatusCode != http.StatusBadRequest {
+		t.Fatalf("POST with an unusable name = %d, want 400", bad.StatusCode)
+	}
+	badPage := body(t, bad)
+	if !strings.Contains(badPage, "no spaces or colon") || !strings.Contains(badPage, `value="two words"`) {
+		t.Errorf("the rejected name is not explained or not kept:\n%s", badPage)
+	}
+	if !s.setup.Pending() {
+		t.Error("an unusable name closed the first run")
+	}
+
+	good := s.postForm(t, cookie, url.Values{
+		"token":    {s.token},
+		"csrf":     {csrf},
+		"username": {"noel"},
+		"password": {"a password of my own"},
+		"confirm":  {"a password of my own"},
+	})
+	if good.StatusCode != http.StatusSeeOther || good.Header.Get("Location") != LoginPath {
+		t.Fatalf("POST with a name = %d %q, want 303 to %s", good.StatusCode, good.Header.Get("Location"), LoginPath)
+	}
+	if s.setup.Pending() {
+		t.Error("the pending file survived a completed first run")
+	}
+	if !s.guard.Check("noel", "a password of my own") {
+		t.Error("the panel does not check the name and password that were chosen")
+	}
+	if s.guard.Check(testUser, "a password of my own") {
+		t.Errorf("the panel still checks %q", testUser)
+	}
+	data, err := os.ReadFile(s.userPath)
+	if err != nil {
+		t.Fatalf("read the chosen name: %v", err)
+	}
+	if strings.TrimSpace(string(data)) != "noel" {
+		t.Errorf("%s holds %q, want noel", s.userPath, data)
+	}
+}
+
+// A deployment that set WEB_UI_USER already has a name, and the page leaves
+// that question alone - including a name posted to it anyway.
+func TestSetupDoesNotAskForAConfiguredLoginName(t *testing.T) {
+	s := newSetupApp(t)
+	html := body(t, get(t, s.app, SetupPath+"?token="+url.QueryEscape(s.token), nil, nil))
+	if strings.Contains(html, `name="username"`) {
+		t.Errorf("a deployment with WEB_UI_USER is asked for a login name anyway:\n%s", html)
+	}
+
+	csrf, cookie := setupCSRF(t, s)
+	resp := s.postForm(t, cookie, url.Values{
+		"token":    {s.token},
+		"csrf":     {csrf},
+		"username": {"someone-else"},
+		"password": {"a password of my own"},
+		"confirm":  {"a password of my own"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST = %d, want 303", resp.StatusCode)
+	}
+	if !s.guard.Check(testUser, "a password of my own") {
+		t.Errorf("the configured name %q stopped working", testUser)
+	}
+	if s.guard.Check("someone-else", "a password of my own") {
+		t.Error("a name posted to a deployment that configured one replaced it")
+	}
+	if _, err := os.Stat(s.userPath); !os.IsNotExist(err) {
+		t.Errorf("%s was written although WEB_UI_USER named the panel", s.userPath)
 	}
 }

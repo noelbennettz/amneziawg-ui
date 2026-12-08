@@ -150,7 +150,7 @@ func showWebhook(e *env.Env, current api.SettingsView) {
 	)
 
 	dialogs.ShowForm(e.Win, lang.L("Notifications"), lang.L("Save"), lang.L("Cancel"),
-		widgets.AtLeast(640, content), dialogs.Size(e.Win, 820, 720), func() bool {
+		widgets.AtLeast(640, content), dialogs.Size(e.Win, 820), func() bool {
 			on := enabled.Checked()
 			update := api.WebhookUpdate{
 				Enabled: &on,

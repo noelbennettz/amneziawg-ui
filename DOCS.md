@@ -47,7 +47,7 @@ the panel starts.
 - [The CSRF token](#the-csrf-token)
 - [Security headers](#security-headers)
 - [What a request without credentials gets](#what-a-request-without-credentials-gets)
-- [The admin password](#the-admin-password)
+- [The admin password and login name](#the-admin-password-and-login-name)
 - [Basic auth for scripts](#basic-auth-for-scripts)
 - [FAQ](#faq)
 - [Support](#support)
@@ -338,6 +338,32 @@ on `0.0.0.0:53` on the host has the port before the panel does; the
 Diagnostics page reports the missing listener, and the default bridge mode does
 not have this conflict.
 
+### Cache and capacity
+
+The proxy remembers answers for as long as the answer itself allows. The
+smallest TTL in a response bounds the entry, a negative answer lives for the SOA
+minimum the authority sent (RFC 2308 §5), and a truncated, refused or failed
+answer is never kept. A cached record's TTL is counted down as the entry ages,
+so a client never receives a lifetime longer than the authority granted, and an
+entry past its TTL goes upstream again. The question's own case is preserved:
+the answer is rebuilt around the question the client sent, which keeps the
+0x20-mixed-case check some stubs use against spoofing.
+
+Questions that arrive while the same question is already in flight wait for
+that one answer instead of asking again, so a page load that resolves the same
+twenty names from two stacks is one exchange each. The cache is per server,
+holds 4096 questions (a few MB at most), and is dropped when the server stops:
+a restarted server asks again rather than handing out addresses it remembered
+from before.
+
+Up to 4096 queries per server are worked on at once. Beyond that a query is
+dropped and the client retries, which costs a retry instead of an unbounded
+pile of goroutines. The ceiling is also a memory ceiling: each query in flight
+holds a goroutine and a 64 KiB answer buffer, so a server with 4096 queries
+stuck on unresponsive upstreams would hold about 290 MB. Ordinary load stays far
+below it — a query finishes in milliseconds, and identical questions share one
+exchange — and `Options.MaxConcurrent` (Go API) moves the line.
+
 ## Architecture
 
 ### Components
@@ -362,7 +388,9 @@ not have this conflict.
     tests replace with the fake from `internal/awg/awgtest`
 *   `internal/dnsproxy` — the per-server DNS listener on the tunnel addresses:
     UDP and TCP, forwarding to the nameservers in `/etc/resolv.conf`, with a
-    SERVFAIL when no upstream answers. See [DNS](#dns)
+    SERVFAIL when no upstream answers, an answer cache bounded by the TTLs the
+    authority sent, and one exchange per question even when several clients ask
+    it at once. See [DNS](#dns)
 *   `internal/wgconf` — the `.conf` text: rendering the `[Interface]` and the
     client config (one shared obfuscation parameter block for both sides),
     peer-block markers, suspended blocks, the default I1–I5, and reading a
@@ -375,7 +403,7 @@ not have this conflict.
     `os.Getenv`, and `tls.go` is where the five TLS variables are parsed and
     validated before the listener opens
 *   `internal/auth` — the way into the panel: the credential check (constant
-    time, against `WEB_UI_USER` and the hash `internal/adminpw` holds), the
+    time, against the name and the hash `internal/adminpw` holds), the
     signed session cookie, the per-address login limiter
     (`WEB_UI_LOGIN_RATE_LIMIT`), the login page embedded from
     `internal/auth/login.html` (the first-run page is the same document with
@@ -383,10 +411,11 @@ not have this conflict.
     double-submit CSRF token and the middleware that lets `/status`, `/login`,
     `/logout` and `/setup` through and answers everything else — see
     [Security](#security)
-*   `internal/adminpw` — the admin password: the argon2id hash format, the
-    `admin.hash` file on the config volume, the one-time setup token a first
-    start prints (its digest in `setup-pending`, removed the moment a password
-    is set), and the `hash-password` / `reset-password` subcommands
+*   `internal/adminpw` — the admin credential: the argon2id hash format, the
+    `admin.hash` file on the config volume, the login name and its `admin.user`
+    file, the one-time setup token a first start prints (its digest in
+    `setup-pending`, removed the moment a password is set), and the
+    `hash-password` / `reset-password` subcommands
 *   `internal/security` — the response headers: the CSP and the nonce the
     loading page carries, `X-Frame-Options`, `nosniff`, `Referrer-Policy`, and
     `Strict-Transport-Security` on a TLS response
@@ -459,7 +488,7 @@ not have this conflict.
 │   ├── store/               # web_config.json: loading, atomic writes, migrations
 │   ├── config/              # environment, including the TLS settings (tls.go)
 │   ├── auth/                # login page, session, CSRF, limiter, /setup
-│   ├── adminpw/             # the argon2id hash, admin.hash, the setup token
+│   ├── adminpw/             # the argon2id hash, admin.hash, admin.user, the setup token
 │   ├── totp/                # RFC 6238 codes for the second factor
 │   ├── security/            # CSP nonce and the response headers
 │   ├── audit/               # opt-in security log
@@ -524,7 +553,8 @@ variables a deployment normally sets, with their defaults (the
 `.env` is read when it exists — a clone without one starts on `54845/tcp` for
 the web UI and `54844/udp` for the VPN, with no admin password: the first start
 prints a one-time link to `/setup` in the log (`docker compose logs app |
-grep -A5 'first start'`), where the password is chosen. The production
+grep -A5 'first start'`), where the password is chosen — and, with
+`WEB_UI_USER` unset as well, the login name. The production
 settings (their own ports and `WEB_UI_PASSWORD`) live separately in `deploy/.env`
 — git ignores it, so create it once on the machine you deploy from: `make deploy`
 builds the image, saves it as `proxy.tar`, copies it together with that file and
@@ -1012,11 +1042,21 @@ within three days or that has used four fifths of its allowance is pinned above
 the rest under a heading that counts them; a server with five clients or more
 also gets a filter field (name, either address, or status) and an order — by
 name, usage, expiry or status. The bar turns amber at four fifths and red at the
-limit.
+limit. On a phone the filter field spans the card and the order menu sits under
+it: side by side the two are wider than the screen, and the page is a vertical
+scroll that lays its content out at the content's minimum width — one row too
+wide there moves every card on the page past the right edge.
 
 Enter submits a dialog from any of its single-line fields, and Escape closes the
 top one — including while a field has focus, which is the case a dialog is
 opened for.
+
+A dialog is as wide as its caller asked and as tall as its content needs, up to
+the window: the scroll bar appears for content taller than the screen, not for a
+form whose fields would have fitted it. Content wider than the card can be
+panned sideways instead of being clipped, and the card is measured again when it
+is shown, so a window that was resized or rotated in the meantime does not leave
+part of it off the edge.
 
 The suspension itself is the ordinary one: the peer block leaves the server's
 live `.conf`, the block is kept under `suspended/`, and the interface is synced,
@@ -1333,7 +1373,7 @@ the two failures that happen before anything is logged by the panel itself.
 |----------|---------|-------------|
 | `WEB_UI_PORT` | `54845` | Port the application listens on for the web UI. The same default is set in the image's `ENV`, in the binary and in `docker-compose.yml` (where it is also published on the host) |
 | `WEB_UI_BIND` | *every address* | Address the panel binds **inside the container**. Unset means `[::]` with `v6only` off, one listener for both stacks. With published ports this has to stay unset — Docker forwards to the container's address, not to its loopback — and the restriction belongs on the host side of the mapping (`"127.0.0.1:54845:54845/tcp"`). It exists for `network_mode: host`, where there is no mapping |
-| `WEB_UI_USER` | `admin` | Login name for the panel's login page and for `curl -u` |
+| `WEB_UI_USER` | *unset* | Login name for the panel's login page and for `curl -u`. Unset means nobody named the panel: the first-run page asks for a name and stores it in `/etc/amnezia/admin.user` (mode `0600`) next to the password hash. Set, it wins over the stored name, and the first-run page does not ask. Until a name is chosen — or when `reset-password` closed that page — the name in force is `admin`. A name is 1–64 characters, without spaces or a colon |
 | `WEB_UI_PASSWORD` | *unset* | Login password, as a hash and never as the password itself: an argon2id PHC string (`$argon2id$v=19$m=…`, what `api hash-password` prints). Unset — the default — means the panel has no password on its first start: it prints a one-time link to `/setup` (works once, an hour, a restart prints a new one), serves nothing else until a password is chosen there, and keeps only that password's hash in `/etc/amnezia/admin.hash`. Set it to override the stored hash, and a pending first run is dropped. `changeme` is refused at startup, and so is the old base64(SHA-256) format |
 | `WEB_UI_SECURE_COOKIE` | *auto* | `true` marks every cookie `Secure`, `false` never does, unset follows the request and `X-Forwarded-Proto`. Behind a TLS proxy the container sees plain HTTP, so `true` (or a proxy that sends the header) is what makes the flag appear at all. With `WEB_UI_TLS_MODE` set the request is TLS, so leaving this unset is right |
 | `WEB_UI_TLS_MODE` | `off` | How the panel is served. `off` is plain HTTP (a TLS proxy in front, or a firewall); `cert` serves `WEB_UI_TLS_CERT`/`WEB_UI_TLS_KEY` from disk, reloading them when either file changes; `acme` obtains and renews a Let's Encrypt certificate for `WEB_UI_TLS_DOMAIN` over TLS-ALPN-01 on the panel's own port. `custom` is accepted as another spelling of `cert`, `letsencrypt` of `acme`. A mode that cannot work — a missing file, a certificate that does not parse, no domain — stops the container at startup |
@@ -1365,7 +1405,7 @@ spelled out and the optional ones commented. What each key does:
 | `image` | The image to run. `${IMAGE:-ghcr.io/noelbennettz/amneziawg-ui:latest}` lets `make run` and `make deploy` substitute their own build; only the newest build is kept, so `docker save` the image locally if an upgrade has to wait |
 | `ports` | `"host address:host port:container port"`. Naming the host address (`127.0.0.1:54845:54845/tcp`) binds that address only — the usual setup behind a local TLS proxy. A UDP range (`54844-54864:54844-54864/udp`) publishes several servers at once: each server keeps a port of its own, a second one walks up to the next free port, and a port the host does not publish answers nothing from outside. The create form says so whenever the port it holds is not `DEFAULT_PORT` |
 | `environment` / `env_file` | The variables from the table above. `.env` is optional (`required: false`) because every one of them has a default; when no password is set, the first start prints a one-time `/setup` link in the log |
-| `volumes` | `/etc/amnezia` holds `web_config.json` and `audit.log`, plus the servers' `.conf` files under `amneziawg/`, `suspended/` included, `admin.hash`, and `setup-pending` until the first password is chosen. A named volume or a host directory both work; this is the only state to back up |
+| `volumes` | `/etc/amnezia` holds `web_config.json` and `audit.log`, plus the servers' `.conf` files under `amneziawg/`, `suspended/` included, `admin.hash`, `admin.user` once a login name is chosen, and `setup-pending` until the first password is chosen. A named volume or a host directory both work; this is the only state to back up |
 | `cap_add: NET_ADMIN` | Needed to write iptables rules, create the interface and manage routes inside the container's network namespace |
 | `devices: /dev/net/tun` | The TUN device the userspace engine attaches to. No kernel module, so no `SYS_MODULE` |
 | `sysctls` | Forwarding for the tunnel. With `network_mode: host` Docker refuses them; `docker-compose.host.yml` drops them and they belong on the host |
@@ -1404,6 +1444,8 @@ services:
       - "54845:54845/tcp"   # web UI
       - "54844:54844/udp"   # VPN (a range works too)
     environment:
+      # The login name. Remove this line and the first-run page asks for one
+      # instead, and keeps it in admin.user on the config volume.
       - WEB_UI_USER=admin
       # Leave this out and the panel has no password on the first start: it
       # prints a one-time link to /setup in the log (look for "/setup?token="),
@@ -1782,7 +1824,7 @@ The checks, in the order they appear:
 |---|---|
 | amneziawg-tools | `awg` or `awg-quick` is missing: servers can be configured and none can be started |
 | Tunnel device | `/dev/net/tun` is absent: no tunnel can be created |
-| First run | the panel has no admin password yet: the `/setup` page and the token in the log are the only way in |
+| First run | the panel has no admin password yet: the `/setup` page and the token in the log are the only way in. With `WEB_UI_USER` unset that page also asks for the login name and stores it in `admin.user` |
 | Second factor | no `WEB_UI_TOTP_SECRET`: the password alone opens the panel (info) |
 | Audit log | `WEB_UI_AUDIT_LOG` is off, so logins and changes are not recorded (info) |
 | Storage | the volume is 85 % full (warn) or 95 % (fail) |
@@ -1818,6 +1860,7 @@ The archive is a tar.gz of:
 | `amneziawg/*.conf` | each server's interface config, peer blocks included |
 | `amneziawg/suspended/*.conf` | the parked blocks of suspended clients |
 | `admin.hash` | the admin password's hash, when there is one |
+| `admin.user` | the login name chosen on `/setup`, when `WEB_UI_USER` is not set |
 | `MANIFEST.json` | the format version, when it was made, the panel's commit, and the server and client counts |
 
 It deliberately does **not** contain `setup-pending` (the pending first run),
@@ -1992,7 +2035,7 @@ the login built into the Fiber application itself
 answer without credentials: `/status` (the container health check), `/login`,
 `/logout`, and `/setup` — which exists only while the first run is unfinished,
 needs the token printed at startup, and is the only place a password can be set
-([The admin password](#the-admin-password)). Everything else, the wasm bundle and
+([The admin password and login name](#the-admin-password-and-login-name)). Everything else, the wasm bundle and
 `/debug/pprof` included, needs a session cookie or an `Authorization: Basic`
 header.
 
@@ -2002,7 +2045,7 @@ A browser that asks for any guarded path is redirected (`303`) to
 `/login?next=<the path it asked for>` and lands back on that path once logged
 in. The same document is the first-run page: with `pageData.Setup` set it asks
 for a new password twice instead of a login (see
-[The admin password](#the-admin-password)). It is a single server-rendered HTML
+[The admin password and login name](#the-admin-password-and-login-name)). It is a single server-rendered HTML
 document embedded in the
 binary from `internal/auth/login.html`: no JavaScript and no external assets, so
 it renders on a host with no route to the internet. It is drawn in the panel's
@@ -2021,11 +2064,12 @@ the controls the browser draws itself are otherwise light) and sizes itself with
 `100dvh` where it is known — the same three things the panel does for itself in
 `web-ui/internal/ui/browser/viewport_wasm.go`.
 
-The form posts the user and the password. The pair is checked in constant time
-against `WEB_UI_USER` and the argon2id hash the panel holds — from
-`WEB_UI_PASSWORD` when that is set, from `/etc/amnezia/admin.hash` otherwise
-([The admin password](#the-admin-password) describes where that hash comes
-from). Nothing else is stored and there is no user table. A wrong pair re-renders
+The form posts the login name and the password. The pair is checked in constant
+time against the name in force and the argon2id hash the panel holds — the name
+from `WEB_UI_USER` or `/etc/amnezia/admin.user`, the hash from
+`WEB_UI_PASSWORD` when that is set and from `/etc/amnezia/admin.hash` otherwise
+([The admin password](#the-admin-password-and-login-name) describes where both
+come from). Nothing else is stored and there is no user table. A wrong pair re-renders
 the page with `401` and *Incorrect username or password.*; a right pair sets the
 cookie and redirects to `next`. A `next` that points at another host is ignored
 and the browser goes to `/` instead, so the form cannot be used as an open
@@ -2154,10 +2198,29 @@ that sends `Accept: application/json`, gets `401` with
 body get something to parse. Every other request is a navigation, and a
 navigation is redirected to the login page.
 
-## The admin password
+## The admin password and login name
 
-The panel has one user (`WEB_UI_USER`, `admin` by default) and one password,
-resolved in this order at every start:
+The panel has one credential pair — a login name and a password — and no user
+table. The name is resolved at every start, and from then on at most once a
+second, so rewriting the file takes effect without a restart:
+
+1. `WEB_UI_USER`, when it is set. An environment variable an operator spelled out
+   wins over anything on the volume, and the first-run page does not ask for a
+   name.
+2. `/etc/amnezia/admin.user` on the config volume, mode `0600`, when it exists:
+   the name chosen on the first-run page.
+3. Neither: `admin`. Nothing writes that name, which is exactly why the first-run
+   page asks for one. A panel that never chose a name answers to `admin`; so
+   does one whose setup page `reset-password` closed, because that command writes
+   the default name to `admin.user` rather than leave a panel with a password
+   and a name nobody wrote down.
+
+A name is 1–64 characters, without whitespace or a colon (a Basic credential is
+split at the first colon, so a name containing one could never log in) and
+without control characters. An unusable `WEB_UI_USER` stops the panel at startup
+with a message that says so.
+
+The password is resolved in this order at every start:
 
 1. `WEB_UI_PASSWORD`, when it is set. It holds a hash, never the password: an
    argon2id PHC string (`$argon2id$v=19$m=19456,t=2,p=1$…`), which is what
@@ -2175,9 +2238,13 @@ resolved in this order at every start:
    token and its expiry (an hour) and nothing else. Until that file goes,
    everything except `/status` and the page itself is redirected to `/setup`,
    and the API answers `503`. The page only accepts the token, and a
-   submission needs it in the form as well as the CSRF cookie the page issued;
-   the password must be at least 12 characters and typed twice. Setting it
-   writes its hash to `admin.hash` and removes `setup-pending`, which closes
+   submission needs it in the form as well as the CSRF cookie the page issued.
+   With no login name chosen either — no `WEB_UI_USER`, no `admin.user` — the
+   same page asks for one and stores it in `admin.user`; the field is required,
+   and a name that is empty, longer than 64 characters or carrying a space or a
+   colon comes back with the form and the reason. The password must be at least
+   12 characters and typed twice. Setting both writes the name to `admin.user`
+   and the hash to `admin.hash`, and removes `setup-pending`, which closes
    the window: the token stops verifying, the page redirects to `/login`, and a
    spent token cannot be replayed. The token is printed once, on stdout:
 
@@ -2219,7 +2286,9 @@ and in `.env` alike every `$` of the hash is written `$$`.
 notices the rewritten file within a second and adopts it — no restart. With
 `WEB_UI_PASSWORD` set the variable still wins, and the command says so. It also
 removes a pending `setup-pending`, so an installation whose first run was never
-finished is reachable through the login page afterwards.
+finished is reachable through the login page afterwards; a deployment that never
+chose a login name gets `admin` written to `admin.user` at the same time, and
+the command prints the name it left behind.
 
 The third subcommand, `api healthcheck`, is what the image's `HEALTHCHECK` runs:
 it asks `127.0.0.1:$WEB_UI_PORT/status` over the scheme the panel is served with
@@ -2249,9 +2318,10 @@ credential dialog and always gets the login page instead.
 > address — turn it off only when a proxy hides the client address — and
 > `WEB_UI_TOTP_SECRET` adds a second factor.
 
-The user is `admin` unless `WEB_UI_USER` says otherwise, and the password is
-the one chosen on `/setup` or written by `reset-password`, until
-`WEB_UI_PASSWORD` overrides both. See [The admin password](#the-admin-password).
+The login name is `WEB_UI_USER` when it is set, otherwise the one chosen on
+`/setup`, otherwise `admin`; the password is the one chosen on `/setup` or
+written by `reset-password`, until `WEB_UI_PASSWORD` overrides both. See
+[The admin password and login name](#the-admin-password-and-login-name).
 ## FAQ
 
 ### How is AmneziaWG different from WireGuard?
@@ -2280,7 +2350,7 @@ docker compose exec app api reset-password
 
 It writes a new hash, prints the password once and ends every session, and a
 running panel adopts it within a second. `WEB_UI_PASSWORD` still wins over it.
-[The admin password](#the-admin-password) has both routes and how to supply a
+[The admin password and login name](#the-admin-password-and-login-name) has both routes and how to supply a
 hash of your own.
 
 ### How do I back up and move the VPN to another server?

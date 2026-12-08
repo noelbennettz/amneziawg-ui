@@ -39,6 +39,8 @@ services:
       # it exists for network_mode: host. Setting 127.0.0.1 here makes the
       # published port unreachable.
       # WEB_UI_BIND: "127.0.0.1"
+      # The login name. Remove this line and the first-run page asks for one
+      # instead and keeps it in admin.user on the config volume.
       WEB_UI_USER: "admin"
       # Leave WEB_UI_PASSWORD out and the panel has no password on its first
       # start: it prints a one-time link to /setup in the log

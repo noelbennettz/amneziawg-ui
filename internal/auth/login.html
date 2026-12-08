@@ -206,10 +206,18 @@
 		<form method="post" action="/setup">
 			<input type="hidden" name="token" value="{{.Token}}">
 			<input type="hidden" name="csrf" value="{{.CSRF}}">
+			{{if .ChooseUser}}
+			<div class="field">
+				<label for="username">{{.Setup.Username}}</label>
+				<input id="username" name="username" type="text" value="{{.UserValue}}"
+					autocomplete="username" autocapitalize="none" autocorrect="off"
+					spellcheck="false" maxlength="64" required autofocus>
+			</div>
+			{{end}}
 			<div class="field">
 				<label for="password">{{.Setup.Password}}</label>
 				<input id="password" name="password" type="password" autocomplete="new-password"
-					minlength="12" required autofocus>
+					minlength="12" required {{if not .ChooseUser}}autofocus{{end}}>
 			</div>
 			<div class="field">
 				<label for="confirm">{{.Setup.Repeat}}</label>

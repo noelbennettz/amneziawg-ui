@@ -58,9 +58,20 @@ func base64Std(s string) string { return base64.StdEncoding.EncodeToString([]byt
 func base64url(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
 
 func newTestAuth() *Auth {
-	a := New(testUser, testStore(testHash))
+	a := New(fixedUser(testUser), testStore(testHash))
 	a.now = func() time.Time { return time.Unix(testNow, 0) }
 	return a
+}
+
+// fixedUser is the login name of a test: it is handed to the guard the way
+// WEB_UI_USER is, so the path it is given is never read.
+func fixedUser(name string) *adminpw.UserStore {
+	users, err := adminpw.OpenUser(filepath.Join(os.TempDir(), "unused-admin.user"), name)
+	if err != nil {
+		panic(err)
+	}
+
+	return users
 }
 
 // testStore is the password store of a test: WEB_UI_PASSWORD is what it holds,
@@ -119,7 +130,7 @@ func TestSessionRejectsForgery(t *testing.T) {
 	payload, signature, _ := strings.Cut(token, ".")
 
 	// A later expiry under the old signature: the MAC is what stops this.
-	later := a.user + fmt.Sprintf("|%d", now.Add(100*SessionTTL).Unix())
+	later := a.users.User() + fmt.Sprintf("|%d", now.Add(100*SessionTTL).Unix())
 	forged := base64url(later) + "." + signature
 
 	cases := map[string]string{
@@ -145,7 +156,7 @@ func TestSessionEndsWithThePassword(t *testing.T) {
 
 	// Another password is another signing key, so every session minted under
 	// the old one stops being accepted the moment it is changed.
-	other := New(testUser, testStore(mustHash("another password")))
+	other := New(fixedUser(testUser), testStore(mustHash("another password")))
 	if other.sessionValid(token, now) {
 		t.Fatal("a token signed with the old password is still valid")
 	}
@@ -155,7 +166,7 @@ func TestSessionIsBoundToTheUser(t *testing.T) {
 	now := time.Unix(testNow, 0)
 	token := newTestAuth().issue(now)
 
-	renamed := New("someone-else", testStore(testHash))
+	renamed := New(fixedUser("someone-else"), testStore(testHash))
 	if renamed.sessionValid(token, now) {
 		t.Fatal("the token of another user name is valid")
 	}
@@ -444,7 +455,7 @@ func newTestApp(t *testing.T, opts ...Option) *fiber.App {
 func newTestAppAuth(t *testing.T, opts ...Option) (*fiber.App, *Auth) {
 	t.Helper()
 
-	guard := New(testUser, testStore(testHash), opts...)
+	guard := New(fixedUser(testUser), testStore(testHash), opts...)
 	guard.now = func() time.Time { return time.Unix(testNow, 0) }
 	app := fiber.New(fiber.Config{Immutable: true})
 	app.Use(guard.Middleware())
@@ -1165,17 +1176,17 @@ func TestChangingTheTOTPSecretEndsEverySession(t *testing.T) {
 	}
 	now := time.Unix(testNow, 0)
 
-	issuer := New(testUser, testStore(testHash), WithTOTP(&first))
+	issuer := New(fixedUser(testUser), testStore(testHash), WithTOTP(&first))
 	issuer.now = func() time.Time { return now }
 	token := issuer.issue(now)
 
-	same := New(testUser, testStore(testHash), WithTOTP(&first))
+	same := New(fixedUser(testUser), testStore(testHash), WithTOTP(&first))
 	same.now = func() time.Time { return now }
 	if !same.sessionValid(token, now) {
 		t.Error("the same secret rejected its own session")
 	}
 
-	changed := New(testUser, testStore(testHash), WithTOTP(&second))
+	changed := New(fixedUser(testUser), testStore(testHash), WithTOTP(&second))
 	changed.now = func() time.Time { return now }
 	if changed.sessionValid(token, now) {
 		t.Error("a session signed with the old TOTP secret is still accepted")

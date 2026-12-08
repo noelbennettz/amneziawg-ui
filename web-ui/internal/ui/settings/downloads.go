@@ -98,7 +98,7 @@ func showDownloads(e *env.Env, servers []api.Server) {
 		section(lang.L("Download"), container.NewHBox(download), result),
 	)
 
-	showPage(e, lang.L("Downloads"), content, 720, 560)
+	showPage(e, lang.L("Downloads"), content, 720)
 }
 
 // bundleOptions is what the operator ticked.

@@ -52,8 +52,10 @@ docker compose logs app | grep -A5 'first start'   # the one-time setup link
 starts it. The first start has no admin password: it prints a one-time link to
 `/setup` in the log — the line naming `/setup?token=…` — and nothing else opens
 until a password is set. Open `http://<server-ip>:54845/setup?token=…`, choose
-one (12 characters or more), sign in as `admin` with it, then **Create server →
-Add client** and take the `.conf`, the QR code or the `vpn://` link. Update
+the login name and a password (12 characters or more) and sign in with them,
+then **Create server → Add client** and take the `.conf`, the QR code or the
+`vpn://` link. The login-name field is there because this compose file sets no
+`WEB_UI_USER`: set one in `.env` and the page stops asking. Update
 with `docker compose pull && docker compose up -d`.
 
 Every published image is signed keylessly with [cosign](https://docs.sigstore.dev/cosign/overview/)
@@ -80,7 +82,8 @@ Check it came up:
 > The setup link works **once**, for an hour, and a restart of the container
 > prints a new one — the log is the only place it appears. Only the argon2id
 > hash of the password you choose is stored, in `admin.hash` on the config
-> volume; the password itself is never written anywhere. Lose it and the fix is
+> volume, with the login name next to it in `admin.user`; the password itself is
+> never written anywhere. Lose it and the fix is
 > `docker compose exec app api reset-password`, which writes a new one and
 > prints it.
 
@@ -98,7 +101,7 @@ printf '%s' 'your-password' | docker run --rm -i ghcr.io/noelbennettz/amneziawg-
 ```
 
 Write every `$` of the result as `$$`, because compose reads `$` as the start of
-a variable. [The admin password](DOCS.md#the-admin-password) covers the
+a variable. [The admin password and login name](DOCS.md#the-admin-password-and-login-name) covers the
 precedence between the two, and what a change does to open sessions.
 
 TLS is the panel's own (`WEB_UI_TLS_MODE=acme` for a Let's Encrypt certificate

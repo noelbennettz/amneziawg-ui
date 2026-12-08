@@ -108,7 +108,7 @@ func presentConfig(e *env.Env, info api.ServerInfo) {
 	// fit above it, so this is just the content.
 	content := container.NewBorder(nil, container.NewHBox(full, download), nil, nil, body)
 
-	dialogs.Show(e.Win, lang.L("Server configuration"), lang.L("Close"), content, dialogs.Size(e.Win, 880, 720))
+	dialogs.Show(e.Win, lang.L("Server configuration"), lang.L("Close"), content, dialogs.Size(e.Win, 880))
 }
 
 func showRaw(e *env.Env, serverID string) {
@@ -138,7 +138,7 @@ func showRaw(e *env.Env, serverID string) {
 				), nil, nil, nil, view)
 
 			dialogs.Show(e.Win, lang.L("Raw configuration: {{.Name}}", map[string]any{"Name": config.ServerName}),
-				lang.L("Close"), body, dialogs.Size(e.Win, 900, 760))
+				lang.L("Close"), body, dialogs.Size(e.Win, 900))
 		})
 	}()
 }

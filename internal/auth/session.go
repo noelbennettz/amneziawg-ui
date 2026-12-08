@@ -23,7 +23,7 @@ import (
 // makes a session impossible to tell from another one - and impossible to
 // revoke on its own.
 func (a *Auth) issue(now time.Time) string {
-	payload := a.user + "|" + strconv.FormatInt(now.Add(SessionTTL).Unix(), 10) + "|" + newToken()
+	payload := a.users.User() + "|" + strconv.FormatInt(now.Add(SessionTTL).Unix(), 10) + "|" + newToken()
 
 	return base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." + a.sign(payload)
 }
@@ -53,7 +53,7 @@ func (a *Auth) sessionValid(token string, now time.Time) bool {
 	}
 
 	user, rest, ok := strings.Cut(string(payload), "|")
-	if !ok || user != a.user {
+	if !ok || user != a.users.User() {
 		return false
 	}
 	// The third field is the per-session nonce. Tokens minted before it

@@ -7,6 +7,8 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
+
+	"amneziawg-web-ui/web-ui/internal/ui/style"
 )
 
 // newDialogCanvas is a window of the given size to hang a dialog over.
@@ -32,10 +34,10 @@ func layoutCard(d *Dialog) {
 	d.popup.Content.Resize(d.popup.Size())
 }
 
-// The size a caller asks for is an upper bound, not a promise: a short message
-// in a tall box gets a card the size of its content, so it does not read as a
-// half-empty page.
-func TestDialogShrinksToItsContent(t *testing.T) {
+// The width a caller asks for is the card's width - a form reads better wide -
+// but the height is the content's: a short message in a tall box gets a short
+// card, so it does not read as a half-empty page.
+func TestDialogTakesTheWidthItWasAskedForAndTheHeightItNeeds(t *testing.T) {
 	win := newDialogCanvas(t, 1500, 950)
 	c := win.Canvas()
 	content := widget.NewLabel("S1-S4 must be at least 12.")
@@ -44,17 +46,57 @@ func TestDialogShrinksToItsContent(t *testing.T) {
 	d := NewDialog(c, "Obfuscation", content, requested)
 
 	got := d.popup.Size()
-	if got.Width > requested.Width || got.Height > requested.Height {
-		t.Errorf("card is %.0fx%.0f, larger than the %.0fx%.0f asked for",
-			got.Width, got.Height, requested.Width, requested.Height)
-	}
 	if got.Height >= requested.Height {
 		t.Errorf("card is %.0f tall for a one-line message, want less than the %.0f allowed",
 			got.Height, requested.Height)
 	}
-	if got.Width < content.MinSize().Width {
-		t.Errorf("card is %.0f wide, narrower than the content's minimum %.0f",
-			got.Width, content.MinSize().Width)
+	if got.Width != requested.Width {
+		t.Errorf("card is %.0f wide, want the %.0f asked for", got.Width, requested.Width)
+	}
+}
+
+// A form that needs more height than the caller preferred gets it, up to the
+// window: fields behind a scroll bar in a window that had the room is exactly
+// what "the dialog cannot show the fields" meant.
+func TestDialogGrowsToFitItsContent(t *testing.T) {
+	for _, canvas := range []fyne.Size{
+		{Width: 1500, Height: 950},
+		{Width: 390, Height: 844},
+	} {
+		win := newDialogCanvas(t, canvas.Width, canvas.Height)
+		form := container.NewVBox()
+		for i := 0; i < 14; i++ {
+			form.Add(widget.NewLabel("a field with its hint"))
+		}
+
+		preferred := fyne.NewSize(600, 300)
+		d := NewDialog(win.Canvas(), "Edit client", form, preferred)
+		got := d.popup.Size()
+
+		if got.Height <= preferred.Height {
+			t.Errorf("on a %.0fx%.0f canvas the card is %.0f tall, want more than the %.0f preferred",
+				canvas.Width, canvas.Height, got.Height, preferred.Height)
+		}
+		if got.Height > canvas.Height {
+			t.Errorf("on a %.0f-tall canvas the card is %.0f tall", canvas.Height, got.Height)
+		}
+	}
+}
+
+// Show measures the card again: the window may have been resized or rotated
+// since the dialog was built, and a card that kept its old size hangs off it.
+func TestDialogFitsAgainWhenShown(t *testing.T) {
+	win := newDialogCanvas(t, 1500, 950)
+	d := NewDialog(win.Canvas(), "Edit client", widget.NewLabel("a field"), fyne.NewSize(900, 0))
+	if got := d.popup.Size(); got.Width != 900 {
+		t.Fatalf("card is %.0f wide before the resize, want 900", got.Width)
+	}
+
+	win.Resize(fyne.NewSize(390, 844))
+	d.Show()
+
+	if got := d.popup.Size(); got.Width > 390 {
+		t.Errorf("after the window shrank the card is still %.0f wide", got.Width)
 	}
 }
 
@@ -74,7 +116,11 @@ func TestDialogStaysInsideTheCanvas(t *testing.T) {
 		d := NewDialog(c, "Client config", long, fyne.NewSize(900, 700))
 		got := d.popup.Size()
 
-		if want := canvas.Width - cardPadH; got.Width > want+0.5 {
+		margin := float32(80)
+		if canvas.Width < style.Breakpoint {
+			margin = style.Space6
+		}
+		if want := canvas.Width - margin; got.Width > want+0.5 {
 			t.Errorf("on a %.0f-wide canvas the card is %.0f wide, want at most %.0f",
 				canvas.Width, got.Width, want)
 		}

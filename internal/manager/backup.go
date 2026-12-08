@@ -52,6 +52,7 @@ const (
 	// restores onto a volume laid out on another.
 	configEntry    = "web_config.json"
 	adminEntry     = "admin.hash"
+	userEntry      = "admin.user"
 	manifestEntry  = "MANIFEST.json"
 	peerDirEntry   = "amneziawg"
 	suspendedEntry = "amneziawg/suspended"
@@ -144,6 +145,17 @@ func (m *Manager) backupArchive() ([]byte, error) {
 	if m.settings.AdminHashFile != "" {
 		if data, err := os.ReadFile(m.settings.AdminHashFile); err == nil {
 			if err := add(adminEntry, 0o600, data); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	// The login name chosen on the first-run page, when there is one. A
+	// restore that dropped it would bring the panel back answering to a name
+	// its operator never chose.
+	if m.settings.AdminUserFile != "" {
+		if data, err := os.ReadFile(m.settings.AdminUserFile); err == nil {
+			if err := add(userEntry, 0o600, data); err != nil {
 				return nil, err
 			}
 		}
@@ -284,7 +296,7 @@ func (m *Manager) stashState() (stash, error) {
 	}
 
 	st := stash{root: root}
-	for _, path := range []string{m.store.Path(), m.settings.AdminHashFile, m.settings.WireguardConfigDir} {
+	for _, path := range []string{m.store.Path(), m.settings.AdminHashFile, m.settings.AdminUserFile, m.settings.WireguardConfigDir} {
 		if path == "" {
 			continue
 		}
@@ -348,6 +360,11 @@ func (m *Manager) backupPath(name string) (string, error) {
 			return "", fmt.Errorf("%w: this installation has no admin hash file", ErrInvalid)
 		}
 		return m.settings.AdminHashFile, nil
+	case name == userEntry:
+		if m.settings.AdminUserFile == "" {
+			return "", fmt.Errorf("%w: this installation has no login name file", ErrInvalid)
+		}
+		return m.settings.AdminUserFile, nil
 	case strings.HasPrefix(name, peerDirEntry+"/"):
 		rest := strings.TrimPrefix(name, peerDirEntry+"/")
 		if strings.HasPrefix(rest, "suspended/") {
@@ -365,6 +382,8 @@ func (m *Manager) originalPath(name string) (string, error) {
 		return m.store.Path(), nil
 	case m.settings.AdminHashFile != "" && name == filepath.Base(m.settings.AdminHashFile):
 		return m.settings.AdminHashFile, nil
+	case m.settings.AdminUserFile != "" && name == filepath.Base(m.settings.AdminUserFile):
+		return m.settings.AdminUserFile, nil
 	case name == filepath.Base(m.settings.WireguardConfigDir):
 		return m.settings.WireguardConfigDir, nil
 	}

@@ -41,7 +41,7 @@ func hashPassword(r io.Reader, w io.Writer) error {
 // resetPassword writes a new random password's hash to path and prints the
 // password itself. A panel already running against that file picks it up
 // without a restart, and every session it issued stops being accepted.
-func resetPassword(path, setupPath string, envSet bool, w io.Writer) error {
+func resetPassword(path, setupPath, userPath string, envSet bool, w io.Writer) error {
 	password, err := adminpw.Reset(path)
 	if err != nil {
 		return err
@@ -53,9 +53,17 @@ func resetPassword(path, setupPath string, envSet bool, w io.Writer) error {
 	if err := adminpw.NewSetup(setupPath, path).Clear(); err != nil {
 		return err
 	}
+	// That page is also where a deployment without WEB_UI_USER would have
+	// chosen its login name. Closing it must not leave a panel with a
+	// password and no name, so the default one is written down now.
+	name, err := adminpw.EnsureUser(userPath)
+	if err != nil {
+		return err
+	}
 
 	fmt.Fprintf(w, "New admin password: %s\n", password)
 	fmt.Fprintf(w, "Stored as an argon2id hash in %s (0600).\n", path)
+	fmt.Fprintf(w, "Login name: %s (stored in %s when WEB_UI_USER is unset).\n", name, userPath)
 	fmt.Fprintln(w, "A running panel adopts it within a second and ends every existing session.")
 	if envSet {
 		fmt.Fprintln(w)
@@ -87,15 +95,30 @@ func usage(w io.Writer) {
 // once, expires an hour later, and is replaced - never extended - by the next
 // start, so a log that outlives the process holds a link that has stopped
 // working rather than a password that has not.
-func announceSetupToken(w io.Writer, user, token string, expires time.Time) {
+//
+// The login name is printed when it is known. A deployment that never set
+// WEB_UI_USER has none yet: the page asks for one, and saying so here is what
+// tells the operator the form will have that field.
+func announceSetupToken(w io.Writer, users *adminpw.UserStore, token string, expires time.Time) {
 	line := "================================================================"
+	named := users.Chosen()
+
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, line)
 	fmt.Fprintln(w, "  AmneziaWG Web UI: first start, no admin password yet")
 	fmt.Fprintln(w, line)
-	fmt.Fprintf(w, "  User:  %s\n", user)
+	if named {
+		fmt.Fprintf(w, "  User:  %s\n", users.User())
+	} else {
+		fmt.Fprintln(w, "  User:  none configured - choose one on the page below")
+	}
 	fmt.Fprintln(w, "")
-	fmt.Fprintln(w, "  Open this on the panel's own address and choose a password:")
+	if named {
+		fmt.Fprintln(w, "  Open this on the panel's own address and choose a password:")
+	} else {
+		fmt.Fprintln(w, "  Open this on the panel's own address and choose a login name")
+		fmt.Fprintln(w, "  and a password:")
+	}
 	fmt.Fprintf(w, "    %s?token=%s\n", auth.SetupPath, token)
 	fmt.Fprintln(w, "")
 	fmt.Fprintf(w, "  The link works once and expires at %s.\n", expires.Local().Format("2006-01-02 15:04 MST"))

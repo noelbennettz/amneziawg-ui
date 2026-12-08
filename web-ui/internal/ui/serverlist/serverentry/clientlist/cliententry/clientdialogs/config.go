@@ -134,7 +134,7 @@ func presentConfig(e *env.Env, server api.Server, client api.Client, configs api
 	body := container.NewBorder(meta, container.NewHBox(download), nil, nil, tabs)
 
 	dialogs.Show(e.Win, lang.L("Client configuration: {{.Name}}", map[string]any{"Name": client.Name}),
-		lang.L("Close"), body, dialogs.Size(e.Win, 960, 720))
+		lang.L("Close"), body, dialogs.Size(e.Win, 960))
 }
 
 // viewPage is one tab: the text with its hint, length and copy button, and

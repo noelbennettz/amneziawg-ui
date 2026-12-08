@@ -47,6 +47,13 @@ type pageData struct {
 	// Setup marks the first-run page: the form asks for a new password twice
 	// and posts it with the token, instead of asking for a login.
 	Setup *setupText
+	// ChooseUser draws the login-name field on that page. It is set when the
+	// deployment configured no name, so the page is where one is chosen; a
+	// panel started with WEB_UI_USER already has it.
+	ChooseUser bool
+	// UserValue is what was typed in that field, so a rejected password does
+	// not also throw the name away.
+	UserValue string
 	// Token is the first-run token the form carries back.
 	Token string
 	// Expired marks a setup link that is missing, wrong or past its window:
@@ -164,7 +171,7 @@ func (a *Auth) submitLogin(c fiber.Ctx) error {
 
 	a.audit.Record(audit.Event{
 		Event:  audit.EventLogin,
-		User:   a.user,
+		User:   a.users.User(),
 		IP:     a.clientIP(c),
 		Method: c.Method(),
 		Path:   c.Path(),
@@ -187,7 +194,7 @@ func (a *Auth) logout(c fiber.Ctx) error {
 	if a.sessionValid(c.Cookies(CookieName), a.now()) {
 		a.audit.Record(audit.Event{
 			Event:  audit.EventLogout,
-			User:   a.user,
+			User:   a.users.User(),
 			IP:     a.clientIP(c),
 			Method: c.Method(),
 			Path:   c.Path(),

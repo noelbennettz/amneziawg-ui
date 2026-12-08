@@ -30,10 +30,10 @@ import (
 const DefaultPort = 53
 
 const (
-	defaultResolvConf = "/etc/resolv.conf"
-	defaultTimeout    = 5 * time.Second
-	defaultRefresh    = 30 * time.Second
-	maxConcurrent     = 256
+	defaultResolvConf    = "/etc/resolv.conf"
+	defaultTimeout       = 5 * time.Second
+	defaultRefresh       = 30 * time.Second
+	defaultMaxConcurrent = 4096
 )
 
 // Options tunes a Forwarder. The zero value is what the panel runs with.
@@ -55,6 +55,21 @@ type Options struct {
 
 	// Refresh is how often ResolvConf is read again.
 	Refresh time.Duration
+
+	// MaxConcurrent bounds how many queries the forwarder works on at once.
+	// 0 means defaultMaxConcurrent. Beyond it a query is dropped rather than
+	// queued: the client retries, and dropping keeps a flood from growing an
+	// unbounded pile of goroutines. The ceiling is also a memory ceiling -
+	// every query in flight holds a goroutine and a 64 KiB answer buffer, so
+	// 4096 of them answering nothing would be about 290 MiB. Ordinary load
+	// never comes near it: a query is done in milliseconds, and identical
+	// questions share one exchange.
+	MaxConcurrent int
+
+	// CacheSize is how many answers are kept for their TTL. 0 means
+	// defaultCacheSize; a negative value turns the cache off, leaving only
+	// the upstreams (and the tests that count their queries).
+	CacheSize int
 }
 
 // Forwarder is a DNS proxy for one server's tunnel addresses. It listens on
@@ -71,9 +86,25 @@ type Forwarder struct {
 
 	tcpConns sync.Map // net.Conn -> struct{}
 
+	// cache is the answers already seen, nil when the cache is off.
+	cache *answerCache
+	// inflight holds the questions being asked upstream right now, so a
+	// burst of identical queries becomes one round trip.
+	inflightMu sync.Mutex
+	inflight   map[cacheKey]*inflightQuery
+
 	closeOnce sync.Once
 	done      chan struct{}
 	sem       chan struct{}
+}
+
+// inflightQuery is one upstream exchange other callers can wait for. The
+// response and err are written before done is closed, which is what makes
+// reading them after <-done safe.
+type inflightQuery struct {
+	done     chan struct{}
+	response []byte
+	err      error
 }
 
 // New returns a forwarder that will listen on addresses (IPs, not host:port).
@@ -90,12 +121,26 @@ func New(addresses []string, options Options) *Forwarder {
 	if options.Refresh <= 0 {
 		options.Refresh = defaultRefresh
 	}
-	return &Forwarder{
+	if options.MaxConcurrent <= 0 {
+		options.MaxConcurrent = defaultMaxConcurrent
+	}
+
+	f := &Forwarder{
 		addresses: append([]string(nil), addresses...),
 		options:   options,
 		done:      make(chan struct{}),
-		sem:       make(chan struct{}, maxConcurrent),
+		sem:       make(chan struct{}, options.MaxConcurrent),
+		inflight:  map[cacheKey]*inflightQuery{},
 	}
+	switch {
+	case options.CacheSize < 0:
+	case options.CacheSize == 0:
+		f.cache = newAnswerCache(defaultCacheSize)
+	default:
+		f.cache = newAnswerCache(options.CacheSize)
+	}
+
+	return f
 }
 
 // Start binds every address and starts answering. It returns an error when
@@ -318,7 +363,103 @@ func (f *Forwarder) answerUDP(conn *net.UDPConn, client *net.UDPAddr, query []by
 	}
 }
 
+// exchangeUDP answers a query over UDP: from the cache, from the exchange
+// already in flight for the same question, or from the upstreams.
 func (f *Forwarder) exchangeUDP(query []byte) ([]byte, error) {
+	return f.exchange(query, f.forwardUDP)
+}
+
+// exchangeTCP is the same for a client that retried over TCP.
+func (f *Forwarder) exchangeTCP(query []byte) ([]byte, error) {
+	return f.exchange(query, f.forwardTCP)
+}
+
+// exchange is the one place the cache and the in-flight set are consulted, so
+// UDP and TCP share both: a question answered over one is answered for the
+// other as well.
+func (f *Forwarder) exchange(query []byte, forward func([]byte) ([]byte, error)) ([]byte, error) {
+	key, question, id, cacheable := cacheKeyFor(query)
+	if f.cache == nil || !cacheable {
+		return forward(query)
+	}
+	if response, hit := f.cache.get(key, question, id); hit {
+		return response, nil
+	}
+
+	return f.coalesce(key, question, id, query, forward)
+}
+
+// coalesce asks upstream once for a question that several clients are waiting
+// on. The first caller does the work and publishes the answer; the rest wait
+// for it and take a copy with their own id and question, which is what keeps a
+// page load - twenty names, each asked for by two stacks - from becoming forty
+// round trips.
+func (f *Forwarder) coalesce(key cacheKey, question dnsmessage.Question, id uint16, query []byte, forward func([]byte) ([]byte, error)) ([]byte, error) {
+	f.inflightMu.Lock()
+	if call, waiting := f.inflight[key]; waiting {
+		f.inflightMu.Unlock()
+		<-call.done
+		if call.err != nil {
+			return nil, call.err
+		}
+		if response, hit := f.cache.get(key, question, id); hit {
+			return response, nil
+		}
+		return answerFrom(call.response, question, id)
+	}
+	call := &inflightQuery{done: make(chan struct{})}
+	f.inflight[key] = call
+	f.inflightMu.Unlock()
+
+	call.response, call.err = forward(query)
+	if call.err == nil {
+		f.cache.put(key, call.response)
+	}
+
+	f.inflightMu.Lock()
+	delete(f.inflight, key)
+	f.inflightMu.Unlock()
+	close(call.done)
+
+	if call.err != nil {
+		return nil, call.err
+	}
+	if response, hit := f.cache.get(key, question, id); hit {
+		return response, nil
+	}
+	return answerFrom(call.response, question, id)
+}
+
+// answerFrom hands one caller the answer that was produced for another: its own
+// id, its own question as it was typed. An answer that cannot be rebuilt is
+// still worth sending with the right id - the records are the same.
+func answerFrom(response []byte, question dnsmessage.Question, id uint16) ([]byte, error) {
+	var message dnsmessage.Message
+	if err := message.Unpack(response); err != nil {
+		return withID(response, id), nil
+	}
+	message.Header.ID = id
+	message.Questions = []dnsmessage.Question{question}
+	packed, err := message.Pack()
+	if err != nil {
+		return withID(response, id), nil
+	}
+
+	return packed, nil
+}
+
+// withID replaces the first two bytes of a DNS message, which is its id.
+func withID(response []byte, id uint16) []byte {
+	out := append([]byte(nil), response...)
+	if len(out) >= 2 {
+		binary.BigEndian.PutUint16(out[:2], id)
+	}
+
+	return out
+}
+
+// forwardUDP asks the upstream resolvers in turn.
+func (f *Forwarder) forwardUDP(query []byte) ([]byte, error) {
 	var lastErr error
 	for _, upstream := range f.Upstreams() {
 		response, err := exchangeUDP(upstream, f.upstreamPort(), query, f.options.Timeout)
@@ -435,7 +576,9 @@ func (f *Forwarder) answerTCP(conn net.Conn) {
 	}
 }
 
-func (f *Forwarder) exchangeTCP(query []byte) ([]byte, error) {
+// forwardTCP asks the upstream resolvers over TCP, which is what a client that
+// saw a truncated UDP answer retries with.
+func (f *Forwarder) forwardTCP(query []byte) ([]byte, error) {
 	var lastErr error
 	for _, upstream := range f.Upstreams() {
 		response, err := exchangeTCP(upstream, f.upstreamPort(), query, f.options.Timeout)

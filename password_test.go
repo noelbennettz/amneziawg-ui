@@ -56,7 +56,7 @@ func TestResetPassword(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	if err := resetPassword(path, setupPath, false, &out); err != nil {
+	if err := resetPassword(path, setupPath, filepath.Join(dir, adminpw.UserFileName), false, &out); err != nil {
 		t.Fatalf("resetPassword: %v", err)
 	}
 	if strings.Contains(out.String(), "WEB_UI_PASSWORD") {
@@ -94,7 +94,7 @@ func TestResetPassword(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := resetPassword(path, setupPath, true, &out); err != nil {
+	if err := resetPassword(path, setupPath, filepath.Join(dir, adminpw.UserFileName), true, &out); err != nil {
 		t.Fatalf("resetPassword: %v", err)
 	}
 	if !strings.Contains(out.String(), "WEB_UI_PASSWORD") {
@@ -113,7 +113,11 @@ func TestResetPassword(t *testing.T) {
 func TestAnnounceSetupToken(t *testing.T) {
 	var out bytes.Buffer
 	expires := time.Date(2026, 12, 6, 15, 4, 0, 0, time.UTC)
-	announceSetupToken(&out, "admin", "the-token", expires)
+	users, err := adminpw.OpenUser(filepath.Join(t.TempDir(), adminpw.UserFileName), "admin")
+	if err != nil {
+		t.Fatalf("OpenUser: %v", err)
+	}
+	announceSetupToken(&out, users, "the-token", expires)
 
 	for _, want := range []string{
 		"admin", "/setup?token=the-token", "works once",

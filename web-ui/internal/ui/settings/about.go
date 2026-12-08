@@ -94,5 +94,5 @@ func showAbout(e *env.Env, build api.BuildInfo, buildErr error, status api.Syste
 		),
 	)
 
-	showPage(e, lang.L("About"), content, 720, 620)
+	showPage(e, lang.L("About"), content, 720)
 }

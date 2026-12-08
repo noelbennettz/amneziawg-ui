@@ -370,3 +370,16 @@ func startFakeUpstream(t *testing.T) int {
 
 	return port
 }
+
+// The concurrency ceiling is a decision, not an accident: 4096 queries per
+// server by default, and Options.MaxConcurrent moves it. The number is a
+// memory ceiling as much as a throughput one - each query in flight holds a
+// goroutine and a 64 KiB answer buffer.
+func TestConcurrencyCeilingDefaultsTo4096(t *testing.T) {
+	if got := cap(New([]string{"127.0.0.1"}, Options{}).sem); got != 4096 {
+		t.Errorf("default ceiling = %d queries, want 4096", got)
+	}
+	if got := cap(New([]string{"127.0.0.1"}, Options{MaxConcurrent: 7}).sem); got != 7 {
+		t.Errorf("ceiling with MaxConcurrent 7 = %d", got)
+	}
+}

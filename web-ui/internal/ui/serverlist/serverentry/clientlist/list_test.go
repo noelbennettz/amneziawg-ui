@@ -130,3 +130,37 @@ func TestNeedsAttention(t *testing.T) {
 		}
 	}
 }
+
+// The toolbar is the widest thing in a list of five clients, and the page
+// scroll lays its content out at the content's minimum width: a toolbar that
+// stays on one line on a phone widens the whole page past the screen - the
+// cards to the right are clipped, and the breakpoint the compact layout is
+// made of never sees the phone's width again.
+func TestToolbarFoldsOnANarrowPage(t *testing.T) {
+	test.NewApp()
+
+	l := New(&env.Env{}, serverWith(
+		api.Client{ID: "c1", Name: "laptop"},
+		api.Client{ID: "c2", Name: "phablet"},
+		api.Client{ID: "c3", Name: "desktop"},
+		api.Client{ID: "c4", Name: "tablet"},
+		api.Client{ID: "c5", Name: "router"},
+	))
+	if l.toolbarBox == nil {
+		t.Fatal("five clients did not bring out the filter and the order menu")
+	}
+
+	if wide := l.object.MinSize().Width; wide <= narrowPage {
+		t.Errorf("the wide block is %.0f wide, want it wider than a phone (%d) so this test means something",
+			wide, narrowPage)
+	}
+
+	l.SetNarrow(true)
+	if got := l.object.MinSize().Width; got > narrowPage {
+		t.Errorf("on a phone the block is %.0f wide, want at most %d: the toolbar has to fold",
+			got, narrowPage)
+	}
+}
+
+// narrowPage is the phone the compact layout is tested at, in points.
+const narrowPage = 390

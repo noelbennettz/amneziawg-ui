@@ -58,5 +58,5 @@ func ShowImport(e *env.Env) {
 	}
 
 	dialogs.ShowForm(e.Win, lang.L("Import a server"), lang.L("Import"), lang.L("Cancel"),
-		content, fyne.NewSize(720, 560), onConfirm)
+		content, dialogs.Size(e.Win, 720), onConfirm)
 }

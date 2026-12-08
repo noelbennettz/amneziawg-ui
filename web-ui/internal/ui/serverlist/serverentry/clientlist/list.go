@@ -65,6 +65,16 @@ type List struct {
 	query string
 	by    order
 
+	// narrow is the arrangement the page is in. It is remembered because the
+	// toolbar and the rows have to start in the right shape: the page builds
+	// this list from data that arrives after its first breakpoint pass.
+	narrow bool
+	// toolbarBox holds whichever arrangement of the filter and the order menu
+	// is current. On a phone the two side by side are wider than the screen,
+	// and on this page a wider child is not a scroll bar but a page laid out
+	// past its edge with the right-hand side clipped.
+	toolbarBox *fyne.Container
+
 	object fyne.CanvasObject
 }
 
@@ -85,6 +95,7 @@ func New(e *env.Env, server api.Server) *List {
 
 	for _, client := range clients {
 		row := cliententry.New(e, server, client)
+		row.SetNarrow(l.narrow)
 		l.rows[client.ID] = row
 		l.all = append(l.all, &entry{client: client, object: row.CanvasObject(), visible: true})
 	}
@@ -121,6 +132,19 @@ func (l *List) toolbar() fyne.CanvasObject {
 	})
 	testhook.Register("clients.sort", l.sort)
 	testhook.Register("clients.filter", l.field)
+
+	l.toolbarBox = container.NewStack(l.toolbarShape())
+
+	return l.toolbarBox
+}
+
+// toolbarShape is the toolbar in the arrangement the page is in: the field on
+// one line with the order menu at its right when there is room, and the field
+// across the card with the menu under it on a phone.
+func (l *List) toolbarShape() fyne.CanvasObject {
+	if l.narrow {
+		return container.NewVBox(l.field, container.NewCenter(l.sort))
+	}
 
 	return container.NewBorder(nil, nil, nil, container.NewCenter(l.sort),
 		container.NewGridWrap(fyne.NewSize(filterWidth, filterHeight), l.field))
@@ -286,10 +310,20 @@ func (l *List) CanvasObject() fyne.CanvasObject {
 	return l.object
 }
 
-// SetNarrow restacks every peer row for a compact page.
+// SetNarrow restacks every peer row and the toolbar for a compact page.
 func (l *List) SetNarrow(narrow bool) {
+	changed := l.narrow != narrow
+	l.narrow = narrow
+	if l.toolbarBox != nil && changed {
+		l.toolbarBox.Objects = []fyne.CanvasObject{l.toolbarShape()}
+	}
 	for _, row := range l.rows {
 		row.SetNarrow(narrow)
+	}
+	if l.object != nil {
+		// The fold changes the block's height, and the scroll above it has
+		// to see that in its next measurement.
+		l.object.Refresh()
 	}
 }
 

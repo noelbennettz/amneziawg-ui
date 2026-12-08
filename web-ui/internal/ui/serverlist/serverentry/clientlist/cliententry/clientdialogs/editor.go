@@ -141,14 +141,10 @@ func ShowEditor(e *env.Env, server api.Server, client *api.Client) {
 	}
 
 	// The add form has three rows plus the expiry, the edit form one more plus
-	// the I-settings, so the dialog only asks for the height it needs.
-	height := float32(560)
-	if editing {
-		height = 680
-	}
+	// the I-settings; the card takes the height those need, up to the window.
 	// The fields are clamped to a narrow minimum so a phone can show them; the
 	// form itself reads better wider, and the dialog clamps this to the window.
-	dialogs.ShowForm(e.Win, title, confirm, lang.L("Cancel"), widgets.AtLeast(520, content), dialogs.Size(e.Win, 720, height), func() bool {
+	dialogs.ShowForm(e.Win, title, confirm, lang.L("Cancel"), widgets.AtLeast(520, content), dialogs.Size(e.Win, 720), func() bool {
 		settings := api.ISettings{}
 		var problems []string
 		for i, entry := range iEntries {
@@ -233,7 +229,7 @@ func pickSuspendTime(e *env.Env, suspendAt *widget.Entry) {
 	calendar := datepicker.NewDatePicker(when, time.Monday, func(chosen time.Time, _ bool) { date = chosen })
 
 	content := container.NewBorder(nil, timeRow, nil, nil, calendar)
-	dialogs.ShowForm(e.Win, lang.L("Expires at"), lang.L("OK"), lang.L("Cancel"), content, dialogs.Size(e.Win, 460, 520), func() bool {
+	dialogs.ShowForm(e.Win, lang.L("Expires at"), lang.L("OK"), lang.L("Cancel"), content, dialogs.Size(e.Win, 460), func() bool {
 		h, errH := strconv.Atoi(strings.TrimSpace(hour.Text))
 		m, errM := strconv.Atoi(strings.TrimSpace(minute.Text))
 		if errH != nil || errM != nil || h < 0 || h > 23 || m < 0 || m > 59 {

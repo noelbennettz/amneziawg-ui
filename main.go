@@ -45,7 +45,7 @@ func main() {
 			// The path is read here and not through config.FromEnv: the
 			// subcommand must work in a container whose directories are
 			// already in place, and never starts the manager.
-			if err := resetPassword(config.AdminHashFile, config.SetupTokenFile, os.Getenv("WEB_UI_PASSWORD") != "", os.Stdout); err != nil {
+			if err := resetPassword(config.AdminHashFile, config.SetupTokenFile, config.AdminUserFile, os.Getenv("WEB_UI_PASSWORD") != "", os.Stdout); err != nil {
 				log.Fatalf("reset-password: %v", err)
 			}
 			return
@@ -77,6 +77,15 @@ func main() {
 		log.Fatalf("TLS: %v", err)
 	}
 
+	// The login name: WEB_UI_USER when the deployment set it, the name a
+	// previous first run stored, and otherwise "admin" - with no name chosen
+	// yet, the setup page below asks for one before the panel can be logged
+	// in to.
+	users, err := adminpw.OpenUser(settings.AdminUserFile, settings.User)
+	if err != nil {
+		log.Fatalf("login name: %v", err)
+	}
+
 	// The admin password: WEB_UI_PASSWORD when it is set, the stored hash
 	// otherwise, and on a volume with neither, a placeholder hash and a first
 	// run that starts at the setup page. Only that last case issues a token,
@@ -103,7 +112,7 @@ func main() {
 		if err != nil {
 			log.Fatalf("setup token: %v", err)
 		}
-		announceSetupToken(os.Stdout, settings.User, token, expires)
+		announceSetupToken(os.Stdout, users, token, expires)
 	}
 
 	mgr, err := manager.New(settings, store.New(settings.ConfigFile), awg.New(awg.Shell{}))
@@ -146,7 +155,7 @@ func main() {
 	// once the form is posted with the credentials the container was started
 	// with. An Authorization: Basic header is still accepted, so scripts keep
 	// working with "curl -u".
-	guard := auth.New(settings.User, password,
+	guard := auth.New(users, password,
 		auth.WithSecureCookies(settings.SecureCookie),
 		auth.WithAudit(auditLog),
 		auth.WithLoginRateLimit(settings.LoginRateLimit),

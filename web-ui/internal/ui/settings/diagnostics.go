@@ -105,7 +105,7 @@ func showDiagnosticsPage(e *env.Env, diag api.Diagnostics) {
 		container.NewHBox(refreshIP, auditLog),
 	)
 
-	view = showPage(e, lang.L("Diagnostics"), content, 820, 720)
+	view = showPage(e, lang.L("Diagnostics"), content, 820)
 	testhook.Register("dialog.diagnostics.run", runAgain)
 }
 

@@ -21,6 +21,10 @@ const (
 	// the rest of the state so that it survives a container restart - and so
 	// that "reset-password" can rewrite it from outside the process.
 	AdminHashFile = "/etc/amnezia/admin.hash"
+	// AdminUserFile is the login name chosen on the first-run page, for a
+	// deployment that never set WEB_UI_USER. It sits next to the hash and is
+	// written by the same page.
+	AdminUserFile = "/etc/amnezia/admin.user"
 	// SetupTokenFile marks a first run that has not been finished: it exists
 	// while the panel has no password of its own, holds the digest and expiry
 	// of the token printed at startup, and is removed the moment one is set.
@@ -111,17 +115,24 @@ type Settings struct {
 	// Pprof mounts /debug/pprof behind the same credentials as the API.
 	Pprof bool
 
-	// User and PasswordHash are the login credentials. PasswordHash is
-	// WEB_UI_PASSWORD as configured - an argon2id PHC string - and empty
-	// when the variable is unset, which is what makes the panel generate a
-	// password on its first start.
-	User         string
+	// User is WEB_UI_USER as configured, and empty when it is unset - which
+	// is what lets the first-run page ask for a login name instead of
+	// silently installing "admin" on a deployment that never wrote one down.
+	User string
+
+	// PasswordHash is WEB_UI_PASSWORD as configured - an argon2id PHC
+	// string - and empty when the variable is unset, which is what makes
+	// the panel generate a password on its first start.
 	PasswordHash string
 
 	// AdminHashFile is where the generated (or reset) password hash is
 	// stored, on the same volume as the rest of the state. Tests point it at
 	// a temp file so they never touch /etc.
 	AdminHashFile string
+
+	// AdminUserFile is where the login name chosen on the first-run page is
+	// stored; tests point it at a temp file too.
+	AdminUserFile string
 
 	// SetupTokenFile is where the pending first run is recorded; the setup
 	// page writes the operator's chosen hash to AdminHashFile and removes
@@ -160,12 +171,16 @@ func FromEnv() Settings {
 		EnableObfuscation:    true,
 		SuspendCheckInterval: time.Minute,
 		Pprof:                parseBool(os.Getenv("WEB_UI_PPROF")),
-		User:                 getenv("WEB_UI_USER", "admin"),
+		// Unset by default, and empty stays empty: with no name
+		// configured the first-run page asks for one. See adminpw.OpenUser
+		// for the resolution order.
+		User: os.Getenv("WEB_UI_USER"),
 		// Unset by default: with no hash configured the panel has no
 		// password, and its first run serves a page that sets one. A
 		// default here would be a password everybody knows.
 		PasswordHash:       os.Getenv("WEB_UI_PASSWORD"),
 		AdminHashFile:      AdminHashFile,
+		AdminUserFile:      AdminUserFile,
 		SetupTokenFile:     SetupTokenFile,
 		ConfigFile:         ConfigFile,
 		WireguardConfigDir: WireguardConfigDir,

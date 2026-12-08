@@ -60,7 +60,7 @@ func ShowEdit(e *env.Env, srv api.Server) {
 
 	name := map[string]any{"Name": srv.Name}
 	dialogs.ShowForm(e.Win, lang.L("Edit server {{.Name}}", name), lang.L("Save"), lang.L("Cancel"),
-		content, dialogs.Size(e.Win, 620, 480), func() bool {
+		content, dialogs.Size(e.Win, 620), func() bool {
 			endpointText := strings.TrimSpace(endpoint.Text)
 			if endpointText != "" {
 				if _, err := api.ParseEndpoint(endpointText); err != nil {

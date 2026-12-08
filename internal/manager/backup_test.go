@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"amneziawg-web-ui/web-ui/api"
@@ -159,4 +160,50 @@ func sealedArchive(t *testing.T, passphrase string, entries map[string]string) [
 		t.Fatal(err)
 	}
 	return sealed
+}
+
+// The admin credential travels with the backup: a restore that dropped the
+// login name or the password hash would bring the panel back with credentials
+// its operator no longer has.
+func TestBackupCarriesTheAdminCredential(t *testing.T) {
+	m, _ := newTestManager(t)
+	dir := t.TempDir()
+	m.settings.AdminHashFile = filepath.Join(dir, "admin.hash")
+	m.settings.AdminUserFile = filepath.Join(dir, "admin.user")
+	hash := "$argon2id$v=19$m=8,t=1,p=1$c2FsdHNhbHQ$a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2V5\n"
+	if err := os.WriteFile(m.settings.AdminHashFile, []byte(hash), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(m.settings.AdminUserFile, []byte("noel\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var buf bytes.Buffer
+	if err := m.WriteBackup(&buf, testPassphrase); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(m.settings.AdminHashFile); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(m.settings.AdminUserFile); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := m.Restore(bytes.NewReader(buf.Bytes()), testPassphrase); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+	restoredHash, err := os.ReadFile(m.settings.AdminHashFile)
+	if err != nil {
+		t.Fatalf("the password hash did not come back: %v", err)
+	}
+	if string(restoredHash) != hash {
+		t.Errorf("the restored hash is %q", restoredHash)
+	}
+	restoredUser, err := os.ReadFile(m.settings.AdminUserFile)
+	if err != nil {
+		t.Fatalf("the login name did not come back: %v", err)
+	}
+	if strings.TrimSpace(string(restoredUser)) != "noel" {
+		t.Errorf("the restored login name is %q", restoredUser)
+	}
 }

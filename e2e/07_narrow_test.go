@@ -87,6 +87,11 @@ func TestNarrowLayout(t *testing.T) {
 
 	// The text arrived: the field cannot be read from the page, so create the
 	// server and let the backend say what it was called.
+	//
+	// Scrolled into view first: a banner above the form - a tool missing from
+	// the container, NAT rules not applied - pushes the button past a
+	// 844-point fold, and a tap is a coordinate, not a search.
+	a.scroll(narrowWidth/2, 400, 200)
 	a.tap("form.create")
 	eventually(t, 60*time.Second, "the server named on the narrow form was never created", func() bool {
 		for _, s := range getJSON[[]api.Server](t, "/api/servers") {

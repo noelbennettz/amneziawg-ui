@@ -1,7 +1,8 @@
 // Package auth guards the panel. The credential the panel checks is the pair
-// from WEB_UI_USER and the admin password owned by internal/adminpw - an
-// argon2id hash, in the file on the config volume or in WEB_UI_PASSWORD -
-// and nothing else is stored: there is no user table to keep.
+// from the login name - WEB_UI_USER, or the name the first-run page stored in
+// admin.user - and the admin password owned by internal/adminpw: an argon2id
+// hash, in the file on the config volume or in WEB_UI_PASSWORD - and nothing
+// else is stored: there is no user table to keep.
 //
 // A browser gets the login page and, once the form is posted, a signed session
 // cookie. The three public paths are the health check and the login page
@@ -72,7 +73,10 @@ const UserLocalKey = audit.UserLocalKey
 
 // Auth answers "is this request allowed" and owns the login page.
 type Auth struct {
-	user string
+	// users is the login name, which a deployment may have configured or the
+	// first-run page may have chosen; it is read per request, so a name set
+	// on that page works without a restart.
+	users *adminpw.UserStore
 	// store is the admin password, and the source of the session key: the
 	// key is derived from the hash in force, so a restart keeps the sessions
 	// and a password change ends every one of them.
@@ -220,10 +224,11 @@ func (a *Auth) clientIP(c fiber.Ctx) string {
 	return c.IP()
 }
 
-// New builds the guard for the configured user and the admin password store.
-func New(user string, store *adminpw.Store, opts ...Option) *Auth {
+// New builds the guard for the configured login name and the admin password
+// store.
+func New(users *adminpw.UserStore, store *adminpw.Store, opts ...Option) *Auth {
 	a := &Auth{
-		user:     user,
+		users:    users,
 		store:    store,
 		now:      time.Now,
 		sem:      make(chan struct{}, verifyConcurrency),
@@ -258,7 +263,7 @@ func (a *Auth) key() [sha256.Size]byte {
 
 	mac := hmac.New(sha256.New, []byte(hash.String()))
 	mac.Write([]byte(keyContext))
-	mac.Write([]byte(a.user))
+	mac.Write([]byte(a.users.User()))
 	if a.totp != nil {
 		tag := a.totp.Tag()
 		mac.Write(tag[:])
@@ -278,7 +283,7 @@ func (a *Auth) key() [sha256.Size]byte {
 // the in-memory cache instead of a fresh argon2id derivation, and no more than
 // verifyConcurrency derivations run at once.
 func (a *Auth) Check(user, password string) bool {
-	userOK := subtle.ConstantTimeCompare([]byte(user), []byte(a.user)) == 1
+	userOK := subtle.ConstantTimeCompare([]byte(user), []byte(a.users.User())) == 1
 
 	hash, generation := a.store.Hash()
 	// The cache is keyed by an HMAC of the pair under a random per-process
@@ -337,7 +342,7 @@ func (a *Auth) Middleware() fiber.Handler {
 			if c.Method() == fiber.MethodGet && c.Cookies(CSRFCookieName) == "" {
 				a.csrfToken(c)
 			}
-			c.Locals(UserLocalKey, a.user)
+			c.Locals(UserLocalKey, a.users.User())
 			c.Locals(audit.IPLocalKey, a.clientIP(c))
 			return c.Next()
 		}

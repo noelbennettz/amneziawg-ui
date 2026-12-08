@@ -50,9 +50,11 @@ the hour it lives, and
 
 How the panel addresses that model:
 
-* One credential pair, no user table: `WEB_UI_USER` and one password. It is
-  kept as an argon2id hash (19 MiB, `t=2`, `p=1`) — in `admin.hash` on the
-  config volume, or in `WEB_UI_PASSWORD` — and compared in constant time. The
+* One credential pair, no user table: a login name and one password. The name
+  is `WEB_UI_USER` when that is set and is otherwise chosen on the first-run
+  page and stored in `admin.user`; the password is kept as an argon2id hash
+  (19 MiB, `t=2`, `p=1`) — in `admin.hash` on the config volume, or in
+  `WEB_UI_PASSWORD` — and compared in constant time. The
   hash is never the password: with no variable and no file the panel has no
   password at all, stores a placeholder hash nobody holds the input to, and
   serves one page — `/setup` — until the token it printed at startup is

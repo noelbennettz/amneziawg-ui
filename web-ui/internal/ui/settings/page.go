@@ -20,11 +20,11 @@ import (
 // No scroll of its own: the dialog already wraps its content in one, and a
 // second one reports no height to the size calculation - which is how a page
 // came back as a two-line card with everything below the first row invisible.
-func showPage(e *env.Env, title string, body fyne.CanvasObject, width, height float32) *widgets.Dialog {
-	// The floor is what makes the card as wide as it was asked to be: the
-	// dialog shrinks to its content, and a stack of cards full of wrapping
-	// text reports the width of a phone column.
-	return dialogs.Show(e.Win, title, lang.L("Close"), widgets.AtLeast(width-120, body), dialogs.Size(e.Win, width, height))
+func showPage(e *env.Env, title string, body fyne.CanvasObject, width float32) *widgets.Dialog {
+	// The floor is what makes the card as wide as it was asked to be: a stack
+	// of cards full of wrapping text reports the width of a phone column, and
+	// a page that is one narrow column reads as a stack of text messages.
+	return dialogs.Show(e.Win, title, lang.L("Close"), widgets.AtLeast(width-120, body), dialogs.Size(e.Win, width))
 }
 
 // note is a muted paragraph the page can rewrite after it is on screen: the

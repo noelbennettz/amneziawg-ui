@@ -119,5 +119,5 @@ func ShowBackup(e *env.Env) {
 		),
 	)
 
-	showPage(e, lang.L("Backup and restore"), content, 760, 640)
+	showPage(e, lang.L("Backup and restore"), content, 760)
 }

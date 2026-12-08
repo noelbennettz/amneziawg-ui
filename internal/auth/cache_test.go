@@ -153,7 +153,7 @@ func TestCheckIsBoundedByTheSemaphore(t *testing.T) {
 // and the new password works, without a restart.
 func TestRewrittenPasswordIsAdoptedWithoutARestart(t *testing.T) {
 	store, oldPassword, path := fileStore(t)
-	a := New(testUser, store)
+	a := New(fixedUser(testUser), store)
 	now := time.Unix(testNow, 0)
 	token := a.issue(now)
 

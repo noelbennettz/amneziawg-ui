@@ -10,8 +10,9 @@ amnezialink, publicip, config, sysinfo}`:
   exported `manager` API and errors map to status codes in `fail`. Every list,
   status and edit response blanks the private-key fields (`redact.go`); only
   the config endpoints hand a key out
-- `auth` — the way into the panel: the credential check against
-  `WEB_UI_USER`/`WEB_UI_PASSWORD` (constant time), the signed `awg_session`
+- `auth` — the way into the panel: the credential check against the login name
+  (`WEB_UI_USER`, or the one chosen on the first-run page) and the password
+  (constant time), the signed `awg_session`
   cookie, the double-submit token, the login page embedded from
   `internal/auth/login.html` with its strings in `i18n.go` (picked per request
   from `Accept-Language`), the first-run page that shares that document and
@@ -26,6 +27,10 @@ amnezialink, publicip, config, sysinfo}`:
   `quota.go`, `suspend.go`, `reconcile.go`, …)
 - `awg` — the only package that shells out, behind the `Runner` interface;
   tests use `awg/awgtest` instead of the host
+- `dnsproxy` — the per-server DNS proxy bound to the tunnel addresses; it caches
+  answers for the TTLs the answer itself carries (`cache.go`), coalesces
+  identical questions that are in flight, and drops - never queues - a query
+  past its concurrency ceiling
 - `sysinfo` — CPU/RAM/disk readings of the host via `gopsutil`, carried in
   `/api/traffic` as instantaneous, cumulative figures; the dashboard keeps the
   history and computes rates, the backend stores nothing between polls
@@ -262,9 +267,21 @@ never touches another workflow's runs.
 
 ## Authentication
 
-`internal/auth` guards the panel; `internal/adminpw` owns the password itself.
-The credentials are `WEB_UI_USER` (default `admin`) and one password, resolved at
-startup in this order: `WEB_UI_PASSWORD`, which holds a hash — **argon2id**
+`internal/auth` guards the panel; `internal/adminpw` owns the credential itself:
+the password hash and the login name.
+
+The login name is resolved in this order: `WEB_UI_USER` when it is set; then
+`/etc/amnezia/admin.user` (`0600`), written by the first-run page; then `admin`,
+which nothing writes - a deployment that set no name is asked for one on
+`/setup`, and `reset-password` writes the default to that file so closing the
+page cannot leave a panel that has a password and no name. A name is 1-64
+characters without whitespace, a colon or control characters; the store under
+`internal/adminpw/user.go` re-reads the file at most once a second, keyed on the
+name itself rather than on the modification time (a coarse filesystem clock
+gives two writes in the same tick the same timestamp).
+
+The password is resolved at startup in this order: `WEB_UI_PASSWORD`, which
+holds a hash — **argon2id**
 (`$argon2id$v=19$m=19456,t=2,p=1$…`, what `api hash-password` prints); the
 base64-of-SHA-256 format releases before it used is refused at startup; then
 `/etc/amnezia/admin.hash` on the config volume (`0600`); and with neither, a
@@ -286,8 +303,8 @@ password: the session key is an HMAC over the hash in force, so a rewritten
 Four paths are public: `/status` (the docker health check), `/login` (GET renders
 the page, POST checks the form), `/logout` (GET or POST, drops the cookie and
 redirects to `/login`), and `/setup` (the first run: GET renders it with the
-token, POST stores the password; it redirects to `/login` once `setup-pending`
-is gone). Everything else — the wasm bundle and `/debug/pprof`
+token, POST stores the login name when none is configured and the password; it
+redirects to `/login` once `setup-pending` is gone). Everything else — the wasm bundle and `/debug/pprof`
 included — needs either the `awg_session` cookie or an `Authorization: Basic`
 header. The cookie is `HttpOnly`, `SameSite=Strict`, `Secure` according to
 `WEB_UI_SECURE_COOKIE` (unset: the request and `X-Forwarded-Proto`), lives 12

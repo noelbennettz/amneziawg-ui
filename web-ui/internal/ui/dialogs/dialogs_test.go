@@ -36,45 +36,46 @@ func press(t *testing.T, id string) {
 	test.Tap(button)
 }
 
-// Size clamps a preferred size to the window: a desktop keeps a wide margin, a
-// phone keeps almost none, and neither lets a card hang off the screen.
+// Size clamps a card's preferred width to the window: a desktop keeps a wide
+// margin, a phone keeps almost none, and neither lets a card hang off the
+// screen. The height is the content's to decide, so it is not part of this.
 func TestSizeClampsToTheWindow(t *testing.T) {
 	for _, tc := range []struct {
-		name          string
-		canvas        fyne.Size
-		width, height float32
-		want          fyne.Size
+		name   string
+		canvas fyne.Size
+		width  float32
+		want   float32
 	}{
 		{
 			name:   "desktop, the card fits",
 			canvas: fyne.NewSize(1500, 950),
-			width:  600, height: 400,
-			want: fyne.NewSize(600, 400),
+			width:  600,
+			want:   600,
 		},
 		{
 			name:   "desktop, the card is wider than the window allows",
 			canvas: fyne.NewSize(1500, 950),
-			width:  1450, height: 500,
-			want: fyne.NewSize(1420, 500), // 80 points of margin
+			width:  1450,
+			want:   1420, // 80 points of margin
 		},
 		{
 			name:   "phone, the card takes what is left",
 			canvas: fyne.NewSize(390, 844),
-			width:  600, height: 500,
-			want: fyne.NewSize(390-style.Space6, 500),
+			width:  600,
+			want:   390 - style.Space6,
 		},
 		{
-			name:   "phone, taller than the screen",
+			name:   "phone, a card narrower than the window keeps its width",
 			canvas: fyne.NewSize(390, 844),
-			width:  300, height: 2000,
-			want: fyne.NewSize(300, 844-style.Space6),
+			width:  300,
+			want:   300,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			win := newDialogWindow(t, tc.canvas.Width, tc.canvas.Height)
-			if got := Size(win, tc.width, tc.height); got != tc.want {
-				t.Errorf("Size(%.0f, %.0f) on a %.0fx%.0f window = %v, want %v",
-					tc.width, tc.height, tc.canvas.Width, tc.canvas.Height, got, tc.want)
+			if got := Size(win, tc.width); got.Width != tc.want {
+				t.Errorf("Size(%.0f) on a %.0fx%.0f window = %.0f wide, want %.0f",
+					tc.width, tc.canvas.Width, tc.canvas.Height, got.Width, tc.want)
 			}
 		})
 	}
@@ -170,23 +171,23 @@ func TestWrappedMessage(t *testing.T) {
 	}
 }
 
-// messageSize is wide enough for the message on one line, capped at 600 points
+// messageWidth is wide enough for the message on one line, capped at 600 points
 // and at 90% of the window.
-func TestMessageSizeIsCapped(t *testing.T) {
+func TestMessageWidthIsCapped(t *testing.T) {
 	win := newDialogWindow(t, 1500, 950)
 
-	if short := messageSize(win, "Delete server?"); short.Width < 100 {
-		t.Errorf("a short message got %.0f points of width", short.Width)
+	if short := messageWidth(win, "Delete server?"); short < 100 {
+		t.Errorf("a short message got %.0f points of width", short)
 	}
 
-	long := messageSize(win, "This message is long enough to want more than the 600-point ceiling, "+
+	long := messageWidth(win, "This message is long enough to want more than the 600-point ceiling, "+
 		"which is what keeps an error from stretching the card across a wide screen.")
-	if long.Width != 600 {
-		t.Errorf("a long message got %.0f points of width, want the 600 ceiling", long.Width)
+	if long != 600 {
+		t.Errorf("a long message got %.0f points of width, want the 600 ceiling", long)
 	}
 
 	small := newDialogWindow(t, 390, 844)
-	if got := messageSize(small, "x").Width; got > 390*0.9+0.5 {
+	if got := messageWidth(small, "x"); got > 390*0.9+0.5 {
 		t.Errorf("on a phone the message got %.0f points, more than 90%% of the screen", got)
 	}
 }
