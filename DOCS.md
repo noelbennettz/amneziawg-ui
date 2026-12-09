@@ -1296,13 +1296,89 @@ because a team that can count its panels can hold one string.
 Any 2xx is a delivered beat. Anything else — a refusal, a timeout, a receiver
 that is not there — is a line in the container log, and the next beat is the
 retry: there is no queue, no backoff and no second attempt inside an interval.
-The receiver reads `timestamp` when the beat arrives and treats one older than
-the interval as an offline installation, which is what the interval is for.
+`timestamp` is what a receiver uses to tell a live beat from a stale one; the
+rule and the rest of the receiving half are in [Connecting a
+controller](#connecting-a-controller). This end promises only the document and
+the schedule, and nothing in the document changes inside `api_version` 1.
 
-The receiving half is the team's own: a small service that checks the token,
-upserts by `instance_id` and shows the last `timestamp` per installation. This
-end promises only the document and the schedule, and nothing in the document
-changes inside `api_version` 1.
+#### Connecting a controller
+
+The other half is yours to write: this panel publishes, answers and posts, and
+never asks a controller what to do. Two shapes, and the first needs no outbound
+connection at all.
+
+**Pull only.** Leave `WEB_UI_CONTROLLER_URL` out. The controller holds the token
+and polls `GET /api/instance` on its own schedule, and nothing leaves the host —
+the right shape where egress is not allowed.
+
+**Pull and push.** With the URL set, the controller receives a beat per
+interval, so it knows which installations are alive and how many servers and
+clients each holds without polling for that. The beat carries counts, not
+inventory: the lists are still `GET /api/servers` and `GET /api/clients` on the
+instance, and `/api/traffic` is where the counters are.
+
+What a receiver does, in order:
+
+1. Accept a `POST` with `Content-Type: application/json` and answer `2xx`
+   quickly — the panel waits ten seconds and then gives up on that beat.
+2. Compare `Authorization` with `Bearer <token>` for that installation and
+   answer `401` when it does not match. A receiver that skips this trusts its
+   network, which is the operator's choice to make.
+3. Upsert by `instance_id`. Store `timestamp` with the row, and treat a beat
+   older than two or three intervals — or no beat for that long — as an
+   installation that is down.
+4. Ignore JSON fields it does not know, and record an `api_version` it does not
+   speak rather than acting on it. Both are what make a panel upgrade safe on
+   the controller's side.
+
+A receiver that prints what arrives is enough to see the beat and check the
+token, and it is the first thing to run when a new installation is wired up:
+
+```python
+#!/usr/bin/env python3
+# One installation's heartbeat receiver: verify the token, print the beats.
+import hmac, http.server, json, os
+
+TOKEN = os.environ["CONTROLLER_TOKEN"]
+
+class Beat(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        if not hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + TOKEN):
+            self.send_error(401); return
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        print(body["instance_id"], body["version"], body["total_servers"], body["total_clients"], flush=True)
+        self.send_response(204); self.end_headers()
+
+http.server.HTTPServer(("0.0.0.0", 8099), Beat).serve_forever()
+```
+
+The loop around the existing API, and where that API stops being a batch API:
+
+- Read first: `GET /api/instance` for `api_version`, `controller.scopes` and the
+  counts, then `/api/servers`, `/api/clients` and `/api/traffic` as needed. An
+  `api_version` the controller does not know is a reason to stop, not to guess.
+- Calls that set a state are safe to retry: `start`, `stop`, `suspend`,
+  `activate`, `reset-traffic`, `PUT …/clients/{id}`. Repeating one leaves the
+  same state behind.
+- Calls that create or delete are not: there is no idempotency key and no
+  `ETag`, so a retried `POST /api/servers` or `POST …/clients` makes a second
+  one. List, compare, then act — and drop a call that timed out instead of
+  repeating it blind.
+- `401` means the token is wrong: stop, do not retry, fix the configuration.
+  `403` means the route is outside the token's scope: fix the call. Both land in
+  the instance's audit log as the user `controller`, so the operator can see
+  what was attempted.
+- One controller per installation. There is no transaction across calls and no
+  optimistic locking; two controllers editing one instance means last write
+  wins, so keep one request in flight per installation.
+- A volume cloned from a backup carries its `instance_id` with it, so two
+  installations can report the same one. Treat the second as a conflict to
+  resolve by hand, not as the same machine.
+
+None of this is a command channel: the panel never asks the controller what to
+do, and the controller cannot reach in through the beat. Every write is an
+ordinary API call to the instance, which is why the scope table above is the
+whole of the controller contract.
 
 ### Panel settings and diagnostics
 

@@ -230,6 +230,10 @@ rename, a new address and, through a backup, a restore. `GET /api/system/status`
 carries it too and the About page shows it, because that is where an operator
 copies it from.
 
+How the receiving half and the controller's loop use all this - the pull-only
+shape, what a receiver must check, and which existing calls are safe to retry -
+is in DOCS.md, "Central control panel" -> "Connecting a controller".
+
 ## Running the project, and checking the Docker build
 
 From the project root, run:
