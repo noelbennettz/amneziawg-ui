@@ -19,15 +19,14 @@ says where to send them.
 
 ## Development environment
 
-Go (the version in `go.mod`), Docker with Compose, and nothing else. The
-frontend is compiled to WebAssembly by the Go toolchain; there is no Node.js,
-no npm and no bundler.
+Go (the version in `go.mod`), Docker with Compose, and nothing else. The panel
+is embedded in the binary with `go:embed`; there is no Node.js, no npm and no
+bundler.
 
 ```sh
-make build        # frontend bundle + server binary
+make build        # the server binary, panel included
 make run          # build the image from source and run it (docker compose)
-make vet          # go vet over every module
-make web-ui       # rebuild only the WebAssembly bundle into web-ui/wasm
+make vet          # go vet over both Go modules
 make e2e          # rebuild a clean test instance and run the browser tests
 go test ./...     # the backend tests; there is no make target for them
 make help         # every target, with its description
@@ -38,10 +37,10 @@ under `internal/` carry the interesting ones. `AGENTS.md` describes how the code
 is laid out and which package owns what — read it before moving anything
 between packages, it is the map the tests assume.
 
-The browser tests in `e2e/` are their own module and drive the real WebAssembly
-UI through playwright-go; `make e2e` provisions the container they need, so
-Docker has to be running. They are the only place a UI change is verified
-against the rendered canvas, and a widget that moves fails them on purpose.
+The browser tests in `e2e/` are their own module and drive the real panel
+through playwright-go; `make e2e` provisions the container they need, so Docker
+has to be running. They are the only place a UI change is verified against a
+rendered page, and a control that moves fails them on purpose.
 
 ## Commit messages
 
@@ -77,8 +76,8 @@ git push --force-with-lease
 
 ## Continuous integration
 
-Five workflows: `docker.yml` (a push to `main` or a manual run: backend and
-WebAssembly tests, image build and push, signing, SBOM), `e2e.yml` (pushes and
+Five workflows: `docker.yml` (a push to `main` or a manual run: the unit tests,
+image build and push, signing, SBOM), `e2e.yml` (pushes and
 pull requests: the browser suite), `licences.yml` (the same), `lint.yml` (changes
 under `.github/` only: actionlint) and `dco.yml` (pull requests only). Every
 one of them keeps only its own three newest runs — a `prune-runs-before` job at
@@ -98,9 +97,10 @@ maintained by `.github/dependabot.yml`.
   `main`.
 - Say what behaviour changes, which commands you ran, and what the output was.
   Tests and lint that were not run are worth naming as not run.
-- New user-visible text in the UI goes into every file under
-  `web-ui/translation/` and, for the login page, into `internal/auth/i18n.go` —
-  the two lists are the same six languages.
+- New user-visible text in the panel goes into every file under
+  `internal/i18n/translation/` and, for the login page, into
+  `internal/auth/i18n.go` — the two lists are the same six languages, and both
+  have a test that fails when they drift.
 - `README.md` and `DOCS.md` are English. A behaviour change that an operator can
   see belongs in `DOCS.md`, not only in the commit message.
 - No telemetry, no outbound requests and no assets fetched at runtime: the panel

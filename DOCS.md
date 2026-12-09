@@ -20,7 +20,7 @@ starts from the same defaults. `WEB_UI_PORT` is the exception — it is fixed wh
 the panel starts.
 
 <p align="center">
-  <img src="screenshot.png" alt="AmneziaWG Web UI: the VPN traffic card, the create-server form with its import button, and a server card whose client list shows a client near its traffic limit and one expiring tomorrow, with the + that adds a client beside start/stop, under a count of the clients that need attention"/>
+  <img src="screenshot.png" alt="AmneziaWG Web UI: a sidebar with the servers and clients counts, an overview of running servers and traffic, and a servers table with a state badge, the endpoint and the number of clients"/>
 </p>
 
 ## Contents
@@ -602,8 +602,6 @@ anything, still works directly:
 cd e2e && AWG_URL=http://localhost:54845 go test -count=1 -v .
 ```
 
-The two tests against the second instance are the exception: they read
-`AWG_URL_NOAUTOSTART` and skip themselves when that is not set.
 
 ## API endpoints
 

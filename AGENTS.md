@@ -52,7 +52,7 @@ amnezialink, publicip, config, sysinfo}`:
 
 ## The DOM panel
 
-The canvas page above is being replaced by an ordinary document: a real DOM with
+The panel is an ordinary document: a real DOM with
 selectable text, form controls a browser already knows, a URL per view, and the
 browser's own find, translate and clipboard. It talks to the same REST API, so
 nothing about the backend changed with it. The layout is the one an operator
@@ -269,11 +269,16 @@ it does not catch, and all are worth a run before a change is called finished:
   for f in internal/panel/assets/*.js; do node --check "$f"; done
 ```
 
-A function whose only caller is its own test is what that first command finds:
-`totp.Key.Verify` was `Match` with the verdict thrown away, `Manager.ServerStatus`
-was a wrapper around `serverStatus` that only the panel's tests called, and
-`adminpw.Store.FromEnv` / `Store.Err` were accessors nothing but their own tests
-read. All four are gone; do not add their successors back.
+A function whose only caller is its own test is what that first command finds.
+It should list exactly seven lines today, and they are all deliberate:
+`internal/awg/awgtest` (the fake `Runner` the manager tests drive — a test
+helper is unreachable by definition) and `totp.Key.Code`, which the auth tests
+use to compute the code the server then verifies. Anything else on that list is
+something to delete: `totp.Key.Verify` was `Match` with the verdict thrown away,
+`Manager.ServerStatus` was a wrapper around `serverStatus` that only the panel's
+tests called, `adminpw.Store.FromEnv` / `Store.Err` were accessors nothing but
+their own tests read, and `api.ParseByteSize` parsed a size for a form that no
+longer exists. All five are gone; do not add their successors back.
 
 ## Building the project
 
@@ -398,8 +403,8 @@ other request is a navigation and is redirected (`303`) to
 ### In a browser
 
 Log in once per browser context through the form; from then on the cookie is
-sent with the page, the wasm bundle and every `fetch` from the UI, since all of
-them are same-origin. `web-ui` needs no auth code of its own.
+sent with the page, its assets and every `fetch` from the UI, since all of them
+are same-origin. The renderer has no auth code of its own.
 
 ```sh
 make run
@@ -407,11 +412,10 @@ make run
 
 Then open `http://localhost:54845/`, type `admin` and the password the panel is
 run with (`WEB_UI_PASSWORD`, or the one chosen on `/setup` the first time; a
-fresh volume prints the setup link on stdout) into the form and submit. The form is the only thing in the panel with CSS selectors — the panel
-itself is a canvas: `#username`, `#password`, `button[type=submit]` (the one
-labelled `Sign in`).
-A `playwright-cli` session is therefore `goto /login`, fill those two fields,
-press the button, and continue with `goto /`; the context keeps the cookie.
+fresh volume prints the setup link on stdout) into the form and submit. Every
+page after that is an ordinary document, so a `playwright-cli` session is
+`goto /login`, fill `#username` and `#password`, press the button, and continue
+with `goto /`; the context keeps the cookie.
 Credentials in the URL (`http://admin:<password>@host/`) are **not** a substitute
 any more: Chrome refuses `fetch()` on a URL that carries them, and no
 `WWW-Authenticate` header is sent, so there is no prompt and no realm to reuse.

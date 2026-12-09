@@ -80,10 +80,10 @@ How the panel addresses that model:
 * A double-submit token on every state-changing request. A request that carries
   an `Authorization` header is exempt — that is not an ambient credential, and
   it is what keeps `curl -u` working.
-* A CSP that allows exactly one inline script, by nonce, plus
-  `'wasm-unsafe-eval'` for the wasm bundle; `frame-ancestors`/`X-Frame-Options:
-  DENY`, `nosniff`, `no-referrer`, and `Strict-Transport-Security` on any
-  response that arrived over TLS.
+* A CSP that allows the panel's own origin and the one inline block the document
+  carries, by nonce; `frame-ancestors`/`X-Frame-Options: DENY`, `nosniff`,
+  `no-referrer`, and `Strict-Transport-Security` on any response that arrived
+  over TLS.
 * TLS is either the panel's own (`WEB_UI_TLS_MODE=cert` with a certificate and
   key it reloads, or `acme` for Let's Encrypt over TLS-ALPN-01, with the
   certificate cache on the config volume) or a proxy's. The first is off by
