@@ -154,6 +154,10 @@ form for such clients; a missing key means "off".
     CSV of the clients in one `.zip`.
 *   **REST API**: every action the UI takes is an endpoint behind the same
     login — [API endpoints](#api-endpoints).
+*   **Ready for a central control panel**: an instance document with a stable
+    ID and a capability list, published only when `WEB_UI_CONTROLLER` is on and
+    read-only in this release — [the instance
+    document](#the-instance-document-controller-mode).
 *   **Six UI languages**: English, Spanish, French, Russian, Simplified and
     Traditional Chinese, from the browser's language list.
 *   **Auto-start**: servers come back up with the container, and the firewall
@@ -1164,6 +1168,38 @@ Behind the login like the rest of the API. See
 this project, and [Verifying a published image](#verifying-a-published-image)
 for checking a pulled image against the commit it claims.
 
+#### The instance document (controller mode)
+
+`GET /api/instance` — what a central control panel reads to recognise this
+installation and learn what it may do with it. It answers `403` unless the panel
+was started with `WEB_UI_CONTROLLER=true`, and it only reads.
+
+```json
+{
+  "instance_id": "0b9d2e5c-6a41-4c0e-9c55-2f0f0c7d5e11",
+  "api_version": 1,
+  "version": "2026.12.08",
+  "commit": "827426b",
+  "total_servers": 2,
+  "total_clients": 8,
+  "active_servers": 2,
+  "uptime_seconds": 5821.4,
+  "capabilities": ["servers", "clients", "traffic", "settings", "diagnostics", "backup"],
+  "controller": {"enabled": true, "read_only": true}
+}
+```
+
+`instance_id` is generated once, onto the config volume, and then kept: it
+survives a restart, a host rename, a new address and — because a backup carries
+it — a restore. It is also in `GET /api/system/status` and on the About page.
+`api_version` is the revision of this document; a controller refuses one it does
+not speak. `capabilities` names the areas of the REST API it may plan against —
+the calls themselves are the endpoints in this chapter, behind the same login,
+so a controller uses an `Authorization: Basic` credential or a session cookie.
+`read_only` is `true` while the controller surface reads only: the routes that
+change state are reserved for a later release, and today's API is how anything
+is changed.
+
 #### Health check (no credentials)
 
 `GET /status` — the container uptime; used by the image's `HEALTHCHECK`.
@@ -1387,6 +1423,7 @@ the two failures that happen before anything is logged by the panel itself.
 | `WEB_UI_TOTP_SECRET` | *unset* | Optional second factor: the base32 secret an authenticator app is given (grouping spaces and dashes are accepted). When set, the login form draws an authentication-code field, and a Basic credential has to carry the six digits in `X-TOTP-Code`. A code is accepted in its own 30-second step and one step either side, and **only once**: the panel remembers the last accepted step and refuses anything at or before it, so a script that sends one code twice gets `401` the second time — log in for a session cookie instead. The counter is in memory and a restart forgets it. Adding or replacing the secret ends every existing session, because the session key is derived from it as well as from the password. A secret that is not valid base32, or shorter than 80 bits, stops the container at startup |
 | `WEB_UI_TRUST_PROXY` | `false` | Take the client address from `X-Forwarded-For` instead of the connection: the left-most entry, and only when it parses as an IP. It feeds the limiter and the audit log. Only turn it on when every request arrives through a proxy that appends the address it saw — a client that can reach the panel directly sets that header itself, and a limiter counting a value the attacker picks is no limiter |
 | `WEB_UI_PPROF` | `false` | Enables the profiler at `/debug/pprof` (behind the same login). Parsed as a boolean (`1`, `true`, `t`); anything else is "off" |
+| `WEB_UI_CONTROLLER` | `false` | Publishes the instance document at `GET /api/instance`: the stable instance ID, the build, the counts and the capability list a central control panel plans against. Off by default — an installation nobody opted in answers `403` with this variable's name. The document is read-only in this release; changes go through the REST API as before. Parsed as a boolean (`1`, `true`, `t`); anything else is "off" |
 | `AUTO_START_SERVERS` | `true` | Bring servers up automatically: on container start, and for a server created in the panel — the form's "Auto-start server on creation" switch defaults to it |
 | `DEFAULT_MTU` | `1280` | Default MTU for new servers: what the panel's form defaults to, and what an API request that omits `mtu` gets. With obfuscation enabled an MTU above 1428 has no legal padding left under a 1500-byte path |
 | `DEFAULT_SUBNET` | `10.0.0.0/24` | Default subnet for new servers: the first one the panel's form offers — a second server moves to the next `/24` of the same block — and what an API request that omits `subnet` gets |

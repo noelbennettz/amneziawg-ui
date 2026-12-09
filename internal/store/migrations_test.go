@@ -3,6 +3,8 @@ package store
 import (
 	"testing"
 
+	"github.com/google/uuid"
+
 	"amneziawg-web-ui/web-ui/api"
 )
 
@@ -45,7 +47,7 @@ func TestMigrationUnfreezesTheDetectedEndpoint(t *testing.T) {
 }
 
 func TestMigrateLeavesACurrentConfigAlone(t *testing.T) {
-	cfg := &AppConfig{SchemaVersion: SchemaVersion}
+	cfg := &AppConfig{SchemaVersion: SchemaVersion, InstanceID: "6f1c44a2-0000-4000-8000-000000000000"}
 	if Migrate(cfg) {
 		t.Error("a config that needs nothing must not be reported as changed")
 	}
@@ -166,5 +168,37 @@ func TestMigrationDefaultsAClientStatus(t *testing.T) {
 	}
 	if cfg.SchemaVersion != SchemaVersion {
 		t.Errorf("schema version = %d, want %d", cfg.SchemaVersion, SchemaVersion)
+	}
+}
+
+// Every config carries the identity a central control panel keys on, and it is
+// handed out once: a second pass must not re-enrol the installation under a
+// new ID.
+func TestMigrationGivesEveryConfigAnInstanceID(t *testing.T) {
+	cfg := &AppConfig{SchemaVersion: 6}
+	if !Migrate(cfg) {
+		t.Fatal("a config one revision behind must be reported as changed")
+	}
+	id := cfg.InstanceID
+	if _, err := uuid.Parse(id); err != nil {
+		t.Fatalf("InstanceID = %q, want a UUID: %v", id, err)
+	}
+
+	if Migrate(cfg) {
+		t.Error("a config that already holds an ID must not be reported as changed")
+	}
+	if cfg.InstanceID != id {
+		t.Errorf("InstanceID changed from %q to %q", id, cfg.InstanceID)
+	}
+}
+
+// A config that is otherwise current but holds no ID - restored from a backup
+// taken before the field existed, or edited by hand - still gets one, because
+// the check is the field and not the schema stamp.
+func TestMigrationAddsAMissingInstanceIDToACurrentConfig(t *testing.T) {
+	cfg := &AppConfig{SchemaVersion: SchemaVersion}
+	changed := Migrate(cfg)
+	if !changed || cfg.InstanceID == "" {
+		t.Errorf("Migrate = %v, InstanceID = %q; want the field filled in", changed, cfg.InstanceID)
 	}
 }

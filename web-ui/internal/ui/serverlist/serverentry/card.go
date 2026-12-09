@@ -12,7 +12,6 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/lang"
 	"fyne.io/fyne/v2/theme"
-	"fyne.io/fyne/v2/widget"
 
 	"amneziawg-web-ui/web-ui/api"
 	"amneziawg-web-ui/web-ui/internal/ui/dialogs"
@@ -86,10 +85,14 @@ func New(e *env.Env, srv api.Server) *Card {
 	}
 	c.toggle = startStop
 
+	// Adding a peer is the card's other everyday action, so it stands beside
+	// start/stop as an icon: a labelled button under the peer list was a
+	// second focal point in a card that already has one.
+	addClient := addClientButton(e, srv)
+
 	menu := widgets.MenuButton("server."+srv.ID+".menu", []widgets.MenuItem{
 		{ID: "config", Label: lang.L("Show config"), Do: func() { serverdialogs.ShowConfig(e, srv.ID) }},
 		{ID: "edit", Label: lang.L("Edit server…"), Do: func() { serverdialogs.ShowEdit(e, srv) }},
-		{ID: "addClient", Label: lang.L("Add client"), Do: func() { clientdialogs.ShowEditor(e, srv, nil) }},
 		{ID: "toggle", Label: serverToggleLabel(srv), Do: func() { c.setRunning(srv.Status != "running") }},
 		{ID: "delete", Label: lang.L("Delete server…"), Do: c.confirmDelete},
 	})
@@ -101,7 +104,11 @@ func New(e *env.Env, srv api.Server) *Card {
 	c.actions = widgets.NewSplitRow(style.Space3,
 		container.NewCenter(c.status),
 		container.NewCenter(throughput),
-		container.NewHBox(container.NewCenter(startStop), container.NewCenter(menu)),
+		container.NewHBox(
+			container.NewCenter(addClient),
+			container.NewCenter(startStop),
+			container.NewCenter(menu),
+		),
 	)
 
 	// A border rather than a row: the avatar takes its 36 points and the name
@@ -120,11 +127,7 @@ func New(e *env.Env, srv api.Server) *Card {
 		c.actions,
 	)
 
-	addClient := addClientButton(e, srv)
-	clientsHead := container.NewBorder(nil, nil,
-		container.NewCenter(widgets.SmallText(lang.L("Clients ({{.Count}})", map[string]any{"Count": len(srv.Clients)}), style.Muted)),
-		container.NewCenter(addClient),
-	)
+	clientsHead := widgets.SmallText(lang.L("Clients ({{.Count}})", map[string]any{"Count": len(srv.Clients)}), style.Muted)
 
 	testhook.Register("server."+srv.ID+".menu", menu)
 	testhook.Register("server."+srv.ID+".toggle", startStop)
@@ -203,11 +206,11 @@ func serverMeta(srv api.Server) string {
 }
 
 func addClientButton(e *env.Env, srv api.Server) *widgets.Button {
-	add := widgets.NewButton(lang.L("Add client"), theme.ContentAddIcon(), func() {
+	// An icon, like start/stop beside it: the action is one tap away in the
+	// header, and the peer list below keeps its heading to itself.
+	return widgets.IconButton(theme.ContentAddIcon(), func() {
 		clientdialogs.ShowEditor(e, srv, nil)
 	})
-	add.Importance = widget.MediumImportance
-	return add
 }
 
 func serverToggleLabel(srv api.Server) string {

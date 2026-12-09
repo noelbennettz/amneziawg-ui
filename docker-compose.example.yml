@@ -90,6 +90,9 @@ services:
       # WEB_UI_TOTP_SECRET: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
       # Profiler at /debug/pprof, behind the same login.
       # WEB_UI_PPROF: "true"
+      # The instance document a central control panel reads: a stable ID, the
+      # build, the counts and a capability list. Read-only in this release.
+      # WEB_UI_CONTROLLER: "true"
       # Defaults for servers created in the panel. Each server can override them.
       # AUTO_START_SERVERS: "true"
       # DEFAULT_MTU: "1280"

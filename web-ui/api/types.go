@@ -431,6 +431,11 @@ type SystemStatus struct {
 	TotalServers  int    `json:"total_servers"`
 	TotalClients  int    `json:"total_clients"`
 	ActiveServers int    `json:"active_servers"`
+	// InstanceID is this installation's stable identity, generated once and
+	// kept on the config volume: the About page shows it, and a central
+	// control panel keys on it when WEB_UI_CONTROLLER publishes the instance
+	// document.
+	InstanceID string `json:"instance_id"`
 	// UptimeSeconds is how long the backend process has been running.
 	UptimeSeconds float64           `json:"uptime_seconds"`
 	Timestamp     float64           `json:"timestamp"`
@@ -615,4 +620,53 @@ type BuildInfo struct {
 	Commit    string `json:"commit"`
 	BuildTime string `json:"build_time"`
 	Go        string `json:"go"`
+}
+
+// ControllerAPIVersion is the revision of the controller contract: the shape
+// of InstanceInfo and the meaning of the capability names in it. A central
+// control panel reads it before anything else and refuses a revision it does
+// not speak, which is what lets the document grow without a second endpoint.
+const ControllerAPIVersion = 1
+
+// InstanceInfo is what GET /api/instance answers, and the whole of the
+// controller surface in this release: this installation's identity, what it
+// holds, and which parts of the REST API a central control panel may drive.
+// The write side is the existing API - servers, clients, traffic - reached
+// with the same credentials; nothing here changes state.
+type InstanceInfo struct {
+	// InstanceID is the stable string generated on the config volume. It
+	// survives restarts, renames and address changes, and a backup carries
+	// it, so a controller can tell one installation from another for good.
+	InstanceID string `json:"instance_id"`
+	// APIVersion is ControllerAPIVersion at the moment of the answer.
+	APIVersion int    `json:"api_version"`
+	Version    string `json:"version"`
+	Commit     string `json:"commit"`
+
+	TotalServers  int `json:"total_servers"`
+	TotalClients  int `json:"total_clients"`
+	ActiveServers int `json:"active_servers"`
+	// UptimeSeconds is how long the backend process has been running.
+	UptimeSeconds float64 `json:"uptime_seconds"`
+
+	// Capabilities names the areas a controller may use, one per REST group.
+	// A name that is absent is a route group this build does not serve.
+	Capabilities []string `json:"capabilities"`
+	// Controller is how the management half is switched, and how much of it
+	// exists: see InstanceController.
+	Controller InstanceController `json:"controller"`
+}
+
+// InstanceController is the management half of the instance document: the
+// switch that published it, and what a controller may do through it. The
+// switches themselves are environment variables, so a session cannot turn
+// them on - the operator sets them where the container is started.
+type InstanceController struct {
+	// Enabled is WEB_UI_CONTROLLER, always true in a document that was
+	// served at all: the answer to a disabled instance is 403.
+	Enabled bool `json:"enabled"`
+	// ReadOnly says this surface only reads. It is true in this release: the
+	// controller routes that change state are reserved, and the existing
+	// REST API is the way to change anything until they land.
+	ReadOnly bool `json:"read_only"`
 }

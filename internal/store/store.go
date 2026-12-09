@@ -22,6 +22,13 @@ type AppConfig struct {
 	// existed unmarshals to 0.
 	SchemaVersion int `json:"schema_version"`
 
+	// InstanceID names this installation to a central control panel: a UUID
+	// generated once when the config is first brought up to schema 8, and
+	// kept across restarts, renames and address changes - the operator's own
+	// facts all move, this one does not. A backup carries it, so a restore
+	// does not enrol the same installation twice. See ensureInstanceID.
+	InstanceID string `json:"instance_id"`
+
 	// Servers owns every client: a client exists exactly once, inside the
 	// Clients slice of the server it belongs to. There is no second copy to
 	// keep in sync.

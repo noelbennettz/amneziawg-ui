@@ -58,6 +58,18 @@ func TestSecuritySettingsDefaultToOff(t *testing.T) {
 	}
 }
 
+// Publishing the instance document to a central control panel is an opt-in:
+// the switch is off unless WEB_UI_CONTROLLER says otherwise.
+func TestControllerModeIsOffUnlessSet(t *testing.T) {
+	if FromEnv().ControllerMode {
+		t.Error("ControllerMode is on by default")
+	}
+	t.Setenv("WEB_UI_CONTROLLER", "true")
+	if !FromEnv().ControllerMode {
+		t.Error("WEB_UI_CONTROLLER=true did not turn ControllerMode on")
+	}
+}
+
 // The limiter is the one security default that is on: only an explicit opt-out
 // turns it off, and a value nobody can parse keeps it on.
 func TestLoginRateLimitOptOut(t *testing.T) {

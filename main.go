@@ -203,6 +203,9 @@ func main() {
 	if settings.TrustProxy {
 		fmt.Println("Client addresses come from X-Forwarded-For (WEB_UI_TRUST_PROXY)")
 	}
+	if settings.ControllerMode {
+		fmt.Println("Controller mode: GET /api/instance is published (WEB_UI_CONTROLLER)")
+	}
 	if settings.SecureCookie == config.SecureOn {
 		fmt.Println("Cookies will be marked Secure: the panel must be reached over HTTPS")
 	}

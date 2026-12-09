@@ -58,10 +58,14 @@ func showAbout(e *env.Env, build api.BuildInfo, buildErr error, status api.Syste
 	}
 
 	uptime, publicIP, counts := "—", "—", "—"
+	instanceID := "—"
 	if statusErr == nil {
 		uptime = widgets.Uptime(status.UptimeSeconds)
 		if status.PublicIP != "" {
 			publicIP = status.PublicIP
+		}
+		if status.InstanceID != "" {
+			instanceID = status.InstanceID
 		}
 		counts = lang.L("{{.Servers}} servers · {{.Clients}} clients", map[string]any{
 			"Servers": status.TotalServers, "Clients": status.TotalClients,
@@ -79,6 +83,8 @@ func showAbout(e *env.Env, build api.BuildInfo, buildErr error, status api.Syste
 			widgets.Field(lang.L("Commit"), widgets.MonoText(widgets.LabelText(commit, style.Text)), ""),
 			widgets.Field(lang.L("Built"), widget.NewLabel(built), ""),
 			widgets.Field(lang.L("Toolchain"), widget.NewLabel(toolchain), ""),
+			widgets.Field(lang.L("Instance ID"), widgets.MonoText(widgets.LabelText(instanceID, style.Text)),
+				lang.L("names this installation to a central control panel")),
 			widgets.Field(lang.L("Licence"), widget.NewLabel("AGPL-3.0"), ""),
 		),
 		section(lang.L("Right now"),

@@ -144,6 +144,10 @@ func (h *Handlers) RegisterRoutes(app *fiber.App) {
 	r.Get("/clients", h.getAllClients)
 	r.Get("/default-i-settings", h.getDefaultISettings)
 	r.Get("/system/status", h.systemStatus)
+	// The instance document a central control panel reads. Registered always
+	// so the answer can explain the switch; it is 403 while
+	// WEB_UI_CONTROLLER is off.
+	r.Get("/instance", h.getInstance)
 	r.Get("/version", h.buildInfo)
 	// Detection is an outbound request and can rewrite the config, so it is
 	// a POST: a link prefetch or a scanner's GET must not set it off.

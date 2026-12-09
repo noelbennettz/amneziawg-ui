@@ -81,7 +81,7 @@ func TestNewMigratesAndSavesAnOldConfig(t *testing.T) {
 func TestNewLeavesACurrentConfigAlone(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "web_config.json")
 	st := store.New(path)
-	if err := st.Save(&store.AppConfig{SchemaVersion: store.SchemaVersion}); err != nil {
+	if err := st.Save(&store.AppConfig{SchemaVersion: store.SchemaVersion, InstanceID: "6f1c44a2-0000-4000-8000-000000000000"}); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := os.Stat(path)

@@ -11,6 +11,8 @@ import (
 	"testing/fstest"
 
 	"github.com/gofiber/fiber/v3"
+
+	"amneziawg-web-ui/internal/version"
 )
 
 func gzipped(t *testing.T, data string) []byte {
@@ -124,6 +126,25 @@ func TestLoaderNamesVersionedAssets(t *testing.T) {
 	}
 	if strings.Contains(page, "{{") {
 		t.Errorf("the page still holds an unresolved placeholder:\n%s", page)
+	}
+}
+
+// The loading page names no build identity. A commit hash under the app's name
+// answered a question nobody asked while the panel was still arriving; the
+// About page is where the build's own facts live.
+func TestLoaderCarriesNoBuildIdentity(t *testing.T) {
+	oldVersion, oldCommit := version.Version, version.Commit
+	t.Cleanup(func() { version.Version, version.Commit = oldVersion, oldCommit })
+	version.Version, version.Commit = "128ee55-dirty", "128ee55"
+
+	app := newApp(t)
+	body, _ := io.ReadAll(get(t, app, "/", nil).Body)
+	page := string(body)
+
+	for _, absent := range []string{"128ee55", `class="version"`} {
+		if strings.Contains(page, absent) {
+			t.Errorf("the loading page carries %q:\n%s", absent, page)
+		}
 	}
 }
 

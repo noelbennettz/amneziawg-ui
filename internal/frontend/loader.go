@@ -4,8 +4,6 @@ import (
 	"html"
 	"sort"
 	"strings"
-
-	"amneziawg-web-ui/internal/version"
 )
 
 // The page a browser sees while the wasm bundle is being downloaded.
@@ -56,7 +54,6 @@ body {
 #loader.hidden { opacity: 0; visibility: hidden; transition: opacity .18s ease, visibility 0s linear .18s; }
 .icon { display: block; width: 96px; height: 96px; border-radius: 28px; margin-bottom: 24px; }
 .name { font-size: 22px; line-height: 28px; font-weight: 500; }
-.version { margin-top: 4px; font-size: 12px; line-height: 16px; letter-spacing: .5px; color: #c4c7c5; }
 .progress { width: 48px; height: 48px; margin: 32px 0 16px; animation: spin 1.4s linear infinite; }
 .progress circle { fill: none; stroke-width: 4; }
 .track { stroke: #333537; }
@@ -84,7 +81,7 @@ body {
 <div id="loader" aria-busy="true">
 <img class="icon" src="icon.png" alt="">
 <div class="name">AmneziaWG Web UI</div>
-{{version}}<svg class="progress" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+<svg class="progress" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
 <circle class="track" cx="24" cy="24" r="20"></circle>
 <circle class="arc" cx="24" cy="24" r="20"></circle>
 </svg>
@@ -248,8 +245,13 @@ body {
 `
 
 // loaderPage is the page served for "/" and "/index.html", with the process's
-// script nonce in place, the build's release under the app's name, and every
-// asset it names carrying the version the server answers it with.
+// script nonce in place and every asset it names carrying the version the
+// server answers it with.
+//
+// It names no version of its own: the page is on screen for the second the
+// bundle takes to arrive, and a build's release or commit hash there was read
+// by nobody who came for the panel. Those facts live on About, where a bug
+// report looks for them.
 //
 // An empty nonce - a development build, or a server started without one -
 // leaves the attribute off; the policy then allows inline scripts, which is the
@@ -260,7 +262,6 @@ func loaderPage(nonce string, tags map[string]string) []byte {
 	page = strings.ReplaceAll(page, "{{csp}}", cspMeta(nonce))
 	page = strings.ReplaceAll(page, "{{assets}}", assetMetas(tags))
 	page = strings.ReplaceAll(page, "{{nonce}}", nonceAttribute(nonce))
-	page = strings.ReplaceAll(page, "{{version}}", versionLine())
 	page = strings.ReplaceAll(page, "{{icon}}", versioned("icon.png", tags))
 	page = strings.ReplaceAll(page, "{{wasmexec}}", versioned("wasm_exec.js", tags))
 	page = strings.ReplaceAll(page, "{{bundle}}", versioned("bundle.wasm", tags))
@@ -321,14 +322,4 @@ func nonceAttribute(nonce string) string {
 		return ""
 	}
 	return ` nonce="` + html.EscapeString(nonce) + `"`
-}
-
-// versionLine is the release under the app's name. A build that cannot say
-// where it came from shows nothing rather than the linker's defaults.
-func versionLine() string {
-	v := version.Version
-	if v == "" || v == "dev" {
-		return ""
-	}
-	return `<div class="version">` + html.EscapeString(v) + `</div>` + "\n"
 }

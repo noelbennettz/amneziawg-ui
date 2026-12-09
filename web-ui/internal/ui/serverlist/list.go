@@ -54,7 +54,7 @@ func New(e *env.Env) *List {
 	hint := container.NewVBox(
 		widgets.SectionTitle(lang.L("No servers yet")),
 		widgets.MutedNote(lang.L("1. Create a server: a name and a port are enough, everything else is generated.")),
-		widgets.MutedNote(lang.L("2. Open its card and press Add client.")),
+		widgets.MutedNote(lang.L("2. Open its card and press the + next to the start button.")),
 		widgets.MutedNote(lang.L("3. Scan the QR code, or take the .conf or vpn:// link.")),
 		l.create,
 	)

@@ -18,7 +18,7 @@ func TestAddClient(t *testing.T) {
 	server := servers[0]
 	clientsPath := "/api/servers/" + server.ID + "/clients"
 
-	// "Add client" on the server card.
+	// The + beside start/stop on the server card.
 	a.tap("server." + server.ID + ".addClient")
 	time.Sleep(1200 * time.Millisecond)
 	a.shot("06-client-dialog")

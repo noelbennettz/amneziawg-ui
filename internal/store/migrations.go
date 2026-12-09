@@ -1,6 +1,8 @@
 package store
 
 import (
+	"github.com/google/uuid"
+
 	"amneziawg-web-ui/internal/netutil"
 	"amneziawg-web-ui/internal/publicip"
 	"amneziawg-web-ui/web-ui/api"
@@ -34,20 +36,28 @@ import (
 //	7 - every client has an explicit status; a config written before the field
 //	    existed stored none, and the start-up reconcile parked such a client's
 //	    peer as if it were suspended; see defaultClientStatus.
+//	8 - every config carries the instance ID a central control panel keys on;
+//	    see ensureInstanceID.
 //
 // It starts at 3 rather than 1 because pre-release builds already stamped 1
 // and 2 into deployed configs. Numbering the first release below what is
 // already on disk would make those files look newer than the code, and the
 // next migration - guarded by "the config is older than this revision" -
 // would never run on them.
-const SchemaVersion = 7
+const SchemaVersion = 8
 
 // Migrate applies every migration cfg still needs and stamps the result, so
 // none of them run twice. It reports whether cfg changed and therefore needs
-// saving; a config that is already current is left untouched.
+// saving; a config that is already current and holds an instance ID is left
+// untouched.
 func Migrate(cfg *AppConfig) (changed bool) {
 	if cfg.SchemaVersion >= SchemaVersion {
-		return false
+		// The instance ID is not tied to a revision, only to the field being
+		// empty: a config restored from a backup taken before the field
+		// existed, or one an operator edited, still has to have an identity
+		// when a controller asks. Everywhere else the stamp is what keeps a
+		// migration from running twice.
+		return ensureInstanceID(cfg)
 	}
 
 	// Migrations go here, oldest first.
@@ -55,6 +65,7 @@ func Migrate(cfg *AppConfig) (changed bool) {
 	complete := addIPv6Addressing(cfg)
 	unfreezeServerEndpoints(cfg)
 	defaultClientStatus(cfg)
+	ensureInstanceID(cfg)
 
 	if complete {
 		cfg.SchemaVersion = SchemaVersion
@@ -211,4 +222,21 @@ func defaultClientStatus(cfg *AppConfig) {
 			}
 		}
 	}
+}
+
+// ensureInstanceID gives a config the identity a central control panel keys
+// on, and reports whether it had to. It is generated once and then kept across
+// restarts, container rebuilds and address changes; a backup carries it along
+// with everything else, so a restore does not enrol the same installation
+// twice.
+//
+// The check is the field, not the schema revision: a config that is otherwise
+// current but holds no ID - restored from an older backup, or hand-edited -
+// still needs one, and filling it in is idempotent.
+func ensureInstanceID(cfg *AppConfig) bool {
+	if cfg.InstanceID != "" {
+		return false
+	}
+	cfg.InstanceID = uuid.NewString()
+	return true
 }

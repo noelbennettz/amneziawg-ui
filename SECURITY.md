@@ -147,6 +147,13 @@ Written down rather than left to be discovered:
   (24 hours by default, 30 days at most). The file is swept on startup and then
   hourly, so an entry can outlive the window by up to an hour, and the panel
   holds no lock on it — an operator who deletes the file just loses the record.
+* **Central management is reserved, not implemented.** `WEB_UI_CONTROLLER=true`
+  publishes `GET /api/instance` — a stable instance ID, the build, the counts
+  and a capability list — and nothing else. The document only reads: the
+  routes that would change state are the existing REST API behind the ordinary
+  login, and the switch is off by default, so an installation nobody opted in
+  answers `403`. The ID is a random UUID written once to `web_config.json`; it
+  carries no host name, address or account.
 
 ## The tunnel
 

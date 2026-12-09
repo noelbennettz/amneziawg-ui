@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,6 +26,13 @@ import (
 // loaded from a temp dir holding one server, "srv", whose interface is down
 // and whose host commands all fail until the test stubs them.
 func newTestAPI(t *testing.T) (*fiber.App, *manager.Manager, *awgtest.Runner) {
+	t.Helper()
+	return newTestAPIWith(t, nil)
+}
+
+// newTestAPIWith is newTestAPI with a chance to adjust the environment the
+// manager is started with - the controller switch, above all.
+func newTestAPIWith(t *testing.T, adjust func(*config.Settings)) (*fiber.App, *manager.Manager, *awgtest.Runner) {
 	t.Helper()
 	dir := t.TempDir()
 	confPath := filepath.Join(dir, "wg-s1.conf")
@@ -52,6 +60,9 @@ func newTestAPI(t *testing.T) (*fiber.App, *manager.Manager, *awgtest.Runner) {
 		WebUIPort: 54845, DefaultMTU: 1280, DefaultSubnet: "10.0.0.0/24", DefaultPort: 54844,
 		DNSServers: []string{"8.8.8.8"}, EnableObfuscation: true,
 		ConfigFile: st.Path(), WireguardConfigDir: dir,
+	}
+	if adjust != nil {
+		adjust(&settings)
 	}
 	m, err := manager.New(settings, st, tools)
 	if err != nil {
@@ -610,5 +621,53 @@ func TestAuditLogDownload404WhenOff(t *testing.T) {
 	app, _, _ := newTestAPI(t)
 	if status, _ := call(t, app, http.MethodGet, "/api/system/audit-log", ""); status != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", status)
+	}
+}
+
+// The instance document is the controller surface: read-only, and published
+// only when the operator turned WEB_UI_CONTROLLER on. An instance nobody opted
+// in is told why rather than answered as if it were unmanaged.
+func TestInstanceDocumentRequiresControllerMode(t *testing.T) {
+	app, _, _ := newTestAPI(t)
+
+	status, body := call(t, app, http.MethodGet, "/api/instance", "")
+	if status != http.StatusForbidden {
+		t.Fatalf("controller mode off: status = %d, want 403 (%s)", status, body)
+	}
+	var errResp api.ErrorResponse
+	if err := json.Unmarshal(body, &errResp); err != nil || !strings.Contains(errResp.Error, "WEB_UI_CONTROLLER") {
+		t.Errorf("error payload = %s (%v)", body, err)
+	}
+}
+
+// With the switch on, the document carries the stored identity, the counts and
+// the capability names a controller plans against - and says it is read-only,
+// which is what this release's controller surface is.
+func TestInstanceDocumentCarriesIdentityAndCapabilities(t *testing.T) {
+	app, m, _ := newTestAPIWith(t, func(s *config.Settings) { s.ControllerMode = true })
+
+	status, body := call(t, app, http.MethodGet, "/api/instance", "")
+	if status != http.StatusOK {
+		t.Fatalf("/api/instance = %d %s", status, body)
+	}
+	var info api.InstanceInfo
+	if err := json.Unmarshal(body, &info); err != nil {
+		t.Fatalf("payload = %s (%v)", body, err)
+	}
+
+	if info.InstanceID == "" || info.InstanceID != m.InstanceID() {
+		t.Errorf("instance_id = %q, want the stored %q", info.InstanceID, m.InstanceID())
+	}
+	if info.APIVersion != api.ControllerAPIVersion {
+		t.Errorf("api_version = %d, want %d", info.APIVersion, api.ControllerAPIVersion)
+	}
+	if !info.Controller.Enabled || !info.Controller.ReadOnly {
+		t.Errorf("controller = %+v, want enabled and read-only", info.Controller)
+	}
+	if info.TotalServers != 1 {
+		t.Errorf("total_servers = %d, want 1", info.TotalServers)
+	}
+	if !slices.Contains(info.Capabilities, "servers") {
+		t.Errorf("capabilities = %v, want servers among them", info.Capabilities)
 	}
 }
