@@ -58,7 +58,7 @@ func TestPushModeDrivesTheThirdInstance(t *testing.T) {
 	if !strings.Contains(string(out), "heartbeat to http://127.0.0.1:9/heartbeat failed") {
 		t.Errorf("the container log has no failed beat; push mode did not start a sender:\n%s", tail(string(out), 20))
 	}
-	if !strings.Contains(string(out), "Push mode: the instance document and its inventory go to") {
+	if !strings.Contains(string(out), "Push mode: this installation registers with http://127.0.0.1:9/heartbeat") {
 		t.Errorf("the startup summary does not describe push mode:\n%s", tail(string(out), 20))
 	}
 }

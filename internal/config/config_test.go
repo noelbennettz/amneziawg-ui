@@ -59,21 +59,29 @@ func TestSecuritySettingsDefaultToOff(t *testing.T) {
 	}
 }
 
-// Publishing the instance document to a central control panel is an opt-in:
-// the switch is off unless WEB_UI_CONTROLLER says otherwise, and the token and
-// the receiver have defaults that do nothing.
+// Both directions are switches of their own, and off by default: nothing is
+// published, nothing is sent, and the token and the address are empty.
 func TestControllerIsOffUnlessSet(t *testing.T) {
 	controller := FromEnv().Controller
-	if controller.Enabled || controller.Token != "" || controller.URL != "" {
+	if controller.Pull || controller.Push || controller.Token != "" || controller.URL != "" {
 		t.Errorf("Controller = %+v, want everything off and empty", controller)
+	}
+	if controller.Mode() != "" {
+		t.Errorf("Mode = %q, want empty", controller.Mode())
 	}
 	if controller.Interval != DefaultHeartbeat {
 		t.Errorf("Interval = %s, want %s", controller.Interval, DefaultHeartbeat)
 	}
 
 	t.Setenv("WEB_UI_CONTROLLER", "true")
-	if !FromEnv().Controller.Enabled {
-		t.Error("WEB_UI_CONTROLLER=true did not turn the controller on")
+	if !FromEnv().Controller.Publishes() {
+		t.Error("WEB_UI_CONTROLLER=true did not turn pull mode on")
+	}
+	t.Setenv("WEB_UI_CONTROLLER", "")
+
+	t.Setenv("WEB_UI_CONTROLLER_PUSH", "true")
+	if !FromEnv().Controller.Pushes() {
+		t.Error("WEB_UI_CONTROLLER_PUSH=true did not turn push mode on")
 	}
 }
 
@@ -99,11 +107,11 @@ func TestHeartbeatInterval(t *testing.T) {
 }
 
 // A configuration that cannot work is refused by name, before the process
-// starts listening. The matrix is wider than it was: push mode made a token
-// without the switch the ordinary case, so the rules now ask whether each part
-// has a job rather than whether the switch is on.
+// starts listening. The rules now turn on the two switches: each one needs what
+// it stands for, and everything the two modes share is checked once.
 func TestControllerValidate(t *testing.T) {
 	long := strings.Repeat("t", MinTokenLength)
+	const url = "https://panel.example.com/instances/heartbeat"
 
 	cases := []struct {
 		name       string
@@ -112,23 +120,28 @@ func TestControllerValidate(t *testing.T) {
 	}{
 		// Nothing configured: the default, and valid.
 		{"off", Controller{}, false},
-		// Pull mode: the switch alone, with or without a token.
-		{"pull, published", Controller{Enabled: true}, false},
-		{"pull with a token", Controller{Enabled: true, Token: long}, false},
-		{"pull with a token and a receiver", Controller{Enabled: true, Token: long, URL: "https://panel.example.com/beat", Interval: time.Minute}, false},
-		// Push mode: a token and a receiver, no switch. This is what a batch
-		// deployment behind NAT looks like, and it has to pass.
-		{"push", Controller{Token: long, URL: "https://panel.example.com/beat", Interval: time.Minute}, false},
-		// A token with nowhere to go is a typo, and so is a receiver with
-		// nothing to authenticate with.
+		// Pull: the switch alone, with the admin password as the credential,
+		// or with a token so a panel needs no password.
+		{"pull", Controller{Pull: true}, false},
+		{"pull with a token", Controller{Pull: true, Token: long}, false},
+		// Push: the switch, the panel's URL and the token it issued. This is
+		// what a batch deployment looks like, and it has to pass.
+		{"push", Controller{Push: true, Token: long, URL: url, Interval: time.Minute}, false},
+		// The beat is its own setting: a push with the interval at 0 is a
+		// registration target with the reporting paused, not an error.
+		{"push with the reports paused", Controller{Push: true, Token: long, URL: url}, false},
+		{"both", Controller{Pull: true, Push: true, Token: long, URL: url, Interval: time.Minute}, false},
+		// A switch with nothing behind it is a typo, and so is a token or an
+		// address no switch uses.
+		{"push without a URL", Controller{Push: true, Token: long}, true},
+		{"push without a token", Controller{Push: true, URL: url}, true},
+		{"URL without the push switch", Controller{Token: long, URL: url}, true},
 		{"token with nothing to do", Controller{Token: long}, true},
-		{"receiver without a token", Controller{URL: "https://panel.example.com/beat", Interval: time.Minute}, true},
-		{"receiver with a token but no interval and no publish", Controller{Token: long, URL: "https://panel.example.com/beat"}, true},
 		// Shapes that cannot work whatever the mode.
-		{"token too short", Controller{Enabled: true, Token: "short"}, true},
-		{"short token in push mode", Controller{Token: "short", URL: "https://panel.example.com/beat", Interval: time.Minute}, true},
-		{"receiver is not a URL", Controller{Enabled: true, Token: long, URL: "panel.example.com", Interval: time.Minute}, true},
-		{"receiver is not http", Controller{Enabled: true, Token: long, URL: "ftp://panel.example.com/beat", Interval: time.Minute}, true},
+		{"token too short, pull", Controller{Pull: true, Token: "short"}, true},
+		{"token too short, push", Controller{Push: true, Token: "short", URL: url}, true},
+		{"URL is not a URL", Controller{Push: true, Token: long, URL: "panel.example.com"}, true},
+		{"URL is not http", Controller{Push: true, Token: long, URL: "ftp://panel.example.com/beat"}, true},
 	}
 	for _, tc := range cases {
 		if err := tc.controller.Validate(); (err != nil) != tc.wantErr {
@@ -137,32 +150,36 @@ func TestControllerValidate(t *testing.T) {
 	}
 }
 
-// The mode is read off the variables rather than set by one: the switch is the
-// pull mode, a receiver with an interval is the push mode, and both together
-// are both. A beat switched off is not a mode at all.
-func TestControllerMode(t *testing.T) {
+// The mode follows the two switches, and the sender follows the push switch
+// plus the interval: that is what keeps "the feature is on" and "the reports go
+// out" separate settings.
+func TestControllerModeAndHeartbeat(t *testing.T) {
 	long := strings.Repeat("t", MinTokenLength)
+	const url = "https://panel.example.com/instances/heartbeat"
 	cases := []struct {
 		name       string
 		controller Controller
-		want       string
+		wantMode   string
+		wantBeats  bool
 	}{
-		{"nothing", Controller{}, ""},
-		{"pull", Controller{Enabled: true}, "pull"},
-		{"push", Controller{Token: long, URL: "https://panel.example.com/beat", Interval: time.Minute}, "push"},
-		{"both", Controller{Enabled: true, Token: long, URL: "https://panel.example.com/beat", Interval: time.Minute}, "both"},
-		{"receiver with the beat off", Controller{Token: long, URL: "https://panel.example.com/beat"}, ""},
-		{"receiver with the beat off, publishing", Controller{Enabled: true, Token: long, URL: "https://panel.example.com/beat"}, "pull"},
+		{"nothing", Controller{}, "", false},
+		{"pull", Controller{Pull: true}, "pull", false},
+		{"push", Controller{Push: true, Token: long, URL: url, Interval: time.Minute}, "push", true},
+		{"push, reports paused", Controller{Push: true, Token: long, URL: url}, "push", false},
+		{"both", Controller{Pull: true, Push: true, Token: long, URL: url, Interval: time.Minute}, "both", true},
 	}
 	for _, tc := range cases {
-		if got := tc.controller.Mode(); got != tc.want {
-			t.Errorf("%s: Mode() = %q, want %q", tc.name, got, tc.want)
+		if got := tc.controller.Mode(); got != tc.wantMode {
+			t.Errorf("%s: Mode() = %q, want %q", tc.name, got, tc.wantMode)
 		}
-		if got := tc.controller.Publishes(); got != (tc.want == "pull" || tc.want == "both") {
+		if got := tc.controller.Publishes(); got != (tc.wantMode == "pull" || tc.wantMode == "both") {
 			t.Errorf("%s: Publishes() = %v", tc.name, got)
 		}
-		if got := tc.controller.Pushes(); got != (tc.want == "push" || tc.want == "both") {
+		if got := tc.controller.Pushes(); got != (tc.wantMode == "push" || tc.wantMode == "both") {
 			t.Errorf("%s: Pushes() = %v", tc.name, got)
+		}
+		if got := tc.controller.HeartbeatEnabled(); got != tc.wantBeats {
+			t.Errorf("%s: HeartbeatEnabled() = %v, want %v", tc.name, got, tc.wantBeats)
 		}
 	}
 }

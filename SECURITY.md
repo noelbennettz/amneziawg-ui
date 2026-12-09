@@ -148,28 +148,31 @@ Written down rather than left to be discovered:
   hourly, so an entry can outlive the window by up to an hour, and the panel
   holds no lock on it — an operator who deletes the file just loses the record.
 * **Central management is a second credential with a fixed scope, in one of two
-  directions.** `WEB_UI_CONTROLLER=true` publishes `GET /api/instance` and makes
-  `WEB_UI_CONTROLLER_TOKEN` acceptable as `Authorization: Bearer …` — the pull
-  mode, where the panel calls in. The token reaches the instance, server, client,
-  traffic and diagnostics routes — not `/api/settings`, not the audit log, not
+  directions, each with its own switch.** `WEB_UI_CONTROLLER=true` publishes
+  `GET /api/instance` and makes `WEB_UI_CONTROLLER_TOKEN` acceptable as
+  `Authorization: Bearer …` — the pull mode, where a panel with the address and
+  the token calls in. The token reaches the instance, server, client, traffic and
+  diagnostics routes — not `/api/settings`, not the audit log, not
   backup/restore — and it is an allow list, so a route added later starts out of
   scope. It is one shared string per installation with no expiry and no
   per-controller identity: rotating it is changing the variable and restarting. A
   wrong token is refused like any failed credential but never feeds the login
-  limiter, so a typo in a controller cannot lock the operator out.
-* **Push mode publishes nothing.** With `WEB_UI_CONTROLLER_URL` and a token and
-  no switch, the panel POSTs its instance document and inventory to that address
-  every interval and accepts nothing: no route takes the token, `/api/instance`
-  answers `403`, and the only reachable end is the operator's own receiver. That
-  is the mode for a batch behind NAT — no port forwarded, so no new inbound
-  surface to defend. The beat carries the server and client list, deliberately
-  without a private key, a preshared key or a config, so a receiver never becomes
-  a second copy of the credentials. The same token serves both directions when
-  both modes are on; in push mode alone it can only post, which is the point.
-  Egress goes only to the operator's own receiver, and a failed beat is only a
-  log line. The token sits in the container's environment, visible to `docker
-  inspect` exactly as `WEB_UI_PASSWORD` is; both modes are off by default, so
-  nothing of this exists on a panel nobody opted in.
+  limiter, so a typo in a panel cannot lock the operator out.
+* **Push mode publishes nothing.** `WEB_UI_CONTROLLER_PUSH=true` with the
+  panel's URL and the token it issued makes this installation register itself
+  with that panel and report every interval, and accept nothing: no route takes
+  the token, `/api/instance` answers `403`, and the only reachable end is the
+  operator's own panel. That is the mode for a batch behind NAT — no port
+  forwarded, so no new inbound surface to defend. The beat carries an inventory
+  of the servers and their clients, deliberately without a private key, a
+  preshared key or a config, so a panel never becomes a second copy of the
+  credentials. The same token serves both directions when both switches are on;
+  in push mode alone it can only post, which is the point. Egress goes only to
+  the panel the operator named, and a failed beat is only a log line. The token
+  sits in the container's environment, visible to `docker inspect` exactly as
+  `WEB_UI_PASSWORD` is; both switches are off by default, so nothing of this
+  exists on a panel nobody opted in. The reporting interval is its own setting,
+  so an installation can be registered and silent.
 
 ## The tunnel
 

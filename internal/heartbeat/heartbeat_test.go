@@ -25,11 +25,10 @@ func testDocument() api.InstanceInfo {
 	}
 }
 
-// testConfig is a push-mode installation: a token and a receiver, and no
-// switch, because the switch is what publishes the inbound side and this mode
-// deliberately has none.
+// testConfig is a push-mode installation: the switch, the panel's URL and the
+// token it issued. Pull mode is a different switch, so nothing here publishes.
 func testConfig(url string) config.Controller {
-	return config.Controller{Token: testToken, URL: url, Interval: time.Minute}
+	return config.Controller{Push: true, Token: testToken, URL: url, Interval: time.Minute}
 }
 
 // One beat is one POST: the instance document as JSON, to the receiver's own
@@ -90,13 +89,14 @@ func TestBeatSurvivesARefusingOrMissingReceiver(t *testing.T) {
 	New(testConfig(address), testDocument).beat()
 }
 
-// New is nil - and Run a no-op - exactly when there is nothing to send. The
-// switch is not one of the conditions: push mode needs none.
+// New is nil - and Run a no-op - exactly when there is nothing to send: a
+// switch that is off, no panel URL, or the reports paused at zero.
 func TestNewIsNilWhenHeartbeatsAreOff(t *testing.T) {
 	cases := map[string]config.Controller{
-		"no receiver": {Token: testToken, Interval: time.Minute},
-		"no interval": {Token: testToken, URL: "https://panel.example.com/beat"},
-		"nothing":     {},
+		"push off":       {Token: testToken, URL: "https://panel.example.com/beat", Interval: time.Minute},
+		"no URL":         {Push: true, Token: testToken, Interval: time.Minute},
+		"reports paused": {Push: true, Token: testToken, URL: "https://panel.example.com/beat"},
+		"nothing at all": {},
 	}
 	for name, cfg := range cases {
 		if New(cfg, testDocument) != nil {
@@ -107,8 +107,8 @@ func TestNewIsNilWhenHeartbeatsAreOff(t *testing.T) {
 	var stopped *Sender
 	stopped.Run()
 
-	// A beat without the switch is the mode: it goes out.
+	// The switch and the interval together are what sends.
 	if New(testConfig("https://panel.example.com/beat"), testDocument) == nil {
-		t.Error("New returned nil for a receiver and an interval: push mode needs no switch")
+		t.Error("New returned nil for push mode with a URL and an interval")
 	}
 }

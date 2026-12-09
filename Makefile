@@ -124,11 +124,11 @@ E2E_NAME_NOAUTO   ?= awgui-test-noautostart
 E2E_VOLUME_NOAUTO ?= awgui-test-noautostart-data
 E2E_PORT_NOAUTO   ?= 51837
 E2E_URL_NOAUTO    ?= http://localhost:$(E2E_PORT_NOAUTO)
-# A third instance, started the other way: no switch, a token and a receiver, so
-# it only calls out. The receiver is a port nothing listens on inside its own
-# container, so every beat fails by design - which is what proves the sender
-# runs in the real binary and that a failed beat costs a log line and no more.
-# Its own port and volume again.
+# A third instance, started the other way: the push switch, the panel's address
+# and the token it issued, so it registers out and publishes nothing. The
+# address is a port nothing listens on inside its own container, so every beat
+# fails by design - which is what proves the sender runs in the real binary and
+# that a failed beat costs a log line and no more. Its own port and volume.
 E2E_NAME_PUSH   ?= awgui-test-push
 E2E_VOLUME_PUSH ?= awgui-test-push-data
 E2E_PORT_PUSH   ?= 51838
@@ -182,6 +182,7 @@ e2e-reset: ## Recreate the test instances from scratch, discarding every server 
 	docker run -d --name $(E2E_NAME_PUSH) -p $(E2E_PORT_PUSH):$(E2E_PORT_PUSH)/tcp \
 		-e WEB_UI_PORT=$(E2E_PORT_PUSH) -e WEB_UI_USER=admin -e 'WEB_UI_PASSWORD=$(E2E_PASSWORD)' \
 		-e AUTO_START_SERVERS=false \
+		-e WEB_UI_CONTROLLER_PUSH=true \
 		-e 'WEB_UI_CONTROLLER_TOKEN=$(E2E_CONTROLLER_TOKEN)' \
 		-e WEB_UI_CONTROLLER_URL=http://127.0.0.1:9/heartbeat \
 		-e WEB_UI_CONTROLLER_HEARTBEAT_SECONDS=10 \

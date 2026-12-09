@@ -45,10 +45,10 @@ type Sender struct {
 	client   *http.Client
 }
 
-// New returns a Sender for cfg, or nil when heartbeats are off: no receiver is
-// configured, or the interval is zero. The switch is not consulted - it belongs
-// to pull mode, and a beat is what push mode has instead. Nil is what main tests
-// before it starts a goroutine.
+// New returns a Sender for cfg, or nil when there is nothing to send: push mode
+// off, no panel URL, or the interval at zero. That is the "reports" setting on
+// its own, separate from the switch that turned push mode on. Nil is what main
+// tests before it starts a goroutine.
 func New(cfg config.Controller, document Document) *Sender {
 	if !cfg.HeartbeatEnabled() || document == nil {
 		return nil

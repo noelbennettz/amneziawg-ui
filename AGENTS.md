@@ -195,47 +195,51 @@ The panel is built to be read by, and to report to, a central control panel. The
 target is a small team's fleet: one shared token per installation and one
 receiver, not roles, tenants or a registration protocol.
 
-Which of the two directions is used is read off the variables, not set by a
-fifth switch — `config.Controller` has `Publishes()` (the switch), `Pushes()`
-(receiver and an interval) and `Mode()` (`pull`, `push`, `both`, or empty), and
-everything else asks those instead of poking at the fields.
+Which of the two directions is used is set by two switches, not inferred from
+which variables happen to be filled in — `config.Controller` has `Pull`, `Push`,
+and the predicates over them: `Publishes()` (the pull switch), `Pushes()` (the
+push switch), `HeartbeatEnabled()` (push plus an address plus a non-zero
+interval) and `Mode()` (`pull`, `push`, `both`, or empty). Everything else asks
+those instead of poking at the fields, which is what keeps "the feature is on"
+and "reports go out" separate settings.
 
 - `GET /api/instance` (`internal/httpapi/instance.go`) is the instance document:
   the stable `instance_id`, the build, the counts, `capabilities`, and
   `controller {enabled, mode, token_auth, heartbeat, scopes}`. `InstanceDocument`
   is the one place it is composed - `InstanceBeat` is the same composer with
   `withInventory`, so the API answer and the heartbeat cannot drift.
-- `WEB_UI_CONTROLLER` publishes it: pull mode. Off by default; off answers `403`
-  naming the variable and the alternative, which is the answer an operator needs
-  and the one that keeps fleet tooling from enrolling an installation by
+- `WEB_UI_CONTROLLER` publishes it: the pull switch. Off by default; off answers
+  `403` naming the variable and the alternative, which is the answer an operator
+  needs and the one that keeps fleet tooling from enrolling an installation by
   accident.
 - `WEB_UI_CONTROLLER_TOKEN` (32 characters at least) is a second credential,
-  accepted as `Authorization: Bearer …` in `internal/auth/token.go` **only in
-  pull mode** - `main.controllerToken` leaves the guard without it otherwise, so
-  a push-mode installation cannot be called with the string it sends out. The
-  guard checks the secret; `httpapi.ControllerAllowed` decides the scope from the
-  route table in `instance.go`, which is an **allow list**: a route added tomorrow
-  is closed to the token until somebody adds it deliberately. The scopes are
-  `instance`, `servers`, `clients`, `traffic`, `diagnostics`; settings, the audit
-  log and backup/restore are outside all of them on purpose. A wrong token is
-  `401` and never feeds the login limiter; the right token out of scope is `403`
-  naming the call, recorded in the audit log as the user `controller`.
-- `WEB_UI_CONTROLLER_URL` plus `WEB_UI_CONTROLLER_HEARTBEAT_SECONDS`
-  (`internal/heartbeat`) POST the document to that endpoint at startup and then
-  once per interval, with the token in `Authorization`. That is push mode, and it
-  needs no switch. The beat is the document plus `inventory`
-  (`api.InventoryServer` / `api.InventoryClient`) - a projection that has no
-  field for a private key, a preshared key or a config, so the omission is the
-  type rather than a cleanup step. `api_version` is 2 since the modes and the
-  inventory; revision 1's fields are unchanged. Failures are logged and swallowed
-  - the next beat is the retry - because a receiver that is down must not take a
-  panel down.
+  accepted as `Authorization: Bearer …` in `internal/auth/token.go` **only when
+  pull mode is on** - `main.controllerToken` leaves the guard without it
+  otherwise, so a push-mode installation cannot be called with the string it
+  sends out. The guard checks the secret; `httpapi.ControllerAllowed` decides the
+  scope from the route table in `instance.go`, which is an **allow list**: a route
+  added tomorrow is closed to the token until somebody adds it deliberately. The
+  scopes are `instance`, `servers`, `clients`, `traffic`, `diagnostics`;
+  settings, the audit log and backup/restore are outside all of them on purpose. A
+  wrong token is `401` and never feeds the login limiter; the right token out of
+  scope is `403` naming the call, recorded in the audit log as the user
+  `controller`.
+- `WEB_UI_CONTROLLER_PUSH` with `WEB_UI_CONTROLLER_URL` and the token: push
+  mode, and `internal/heartbeat` POSTs the document to that endpoint at startup
+  and then once per interval, with the token in `Authorization`. The first POST
+  is the registration; the panel keys on `instance_id`. The beat is the document
+  plus `inventory` (`api.InventoryServer` / `api.InventoryClient`) - a projection
+  that has no field for a private key, a preshared key or a config, so the
+  omission is the type rather than a cleanup step. `api_version` is 2 since the
+  modes and the inventory; revision 1's fields are unchanged. Failures are logged
+  and swallowed - the next beat is the retry - because a panel that is down must
+  not take an installation down.
 
-The settings are four environment variables, read once (`config.Controller`,
+The settings are five environment variables, read once (`config.Controller`,
 `internal/config/controller.go`) and validated in `main` before the listener
-opens: a token with nothing to do, a receiver with no token or with the beat off
-and nothing else to do, a short token, or a receiver that is not `http(s)` stops
-the start. A session cannot change any of them, which is the point.
+opens: push on with no URL or no token, a URL with no push switch, a token that
+neither direction uses, a short token, or a URL that is not `http(s)` stops the
+start. A session cannot change any of them, which is the point.
 
 The ID is generated by the schema-8 migration into `web_config.json`
 (`store.ensureInstanceID`) and kept from then on, so it survives a restart, a

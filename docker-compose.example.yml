@@ -90,14 +90,15 @@ services:
       # WEB_UI_TOTP_SECRET: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
       # Profiler at /debug/pprof, behind the same login.
       # WEB_UI_PPROF: "true"
-      # A central control panel, in one direction or both. Pull: the switch
-      # publishes GET /api/instance and makes the token a credential, so the
-      # panel calls in. Push: the receiver and the token, no switch - the panel
-      # only calls out and accepts nothing, which needs no forwarded port.
+      # A central control panel, two directions with a switch each. Pull: a panel
+      # with this address and the token calls in to read and change things.
+      # Push: this installation registers with the panel at the URL and reports
+      # every interval - no port published, which is the mode for a batch.
       # WEB_UI_CONTROLLER: "true"
+      # WEB_UI_CONTROLLER_PUSH: "true"
       # WEB_UI_CONTROLLER_TOKEN: "..."
-      # WEB_UI_CONTROLLER_URL: "https://panel.example.com/instances/heartbeat"
-      # WEB_UI_CONTROLLER_HEARTBEAT_SECONDS: "60"   # 0 turns the beat off
+      # WEB_UI_CONTROLLER_URL: "https://panel.example.com/instances/register"
+      # WEB_UI_CONTROLLER_HEARTBEAT_SECONDS: "60"   # 0 pauses the reports
       # Defaults for servers created in the panel. Each server can override them.
       # AUTO_START_SERVERS: "true"
       # DEFAULT_MTU: "1280"

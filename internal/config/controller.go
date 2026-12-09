@@ -1,29 +1,33 @@
 package config
 
 // This file holds the controller settings: the switch that publishes this
-// installation to a central control panel, the token such a panel uses instead
-// of the admin password, and the heartbeat it receives.
+// installation for a central control panel to call in, the switch and address
+// that make it register itself with one instead, the token both directions use,
+// and how often it reports.
 //
 // The target is a small team's fleet, not a multi-tenant control plane: one
-// shared token per installation, one receiver, one beat a minute. Everything
-// here is deployment configuration, so a stolen session cannot change any of
-// it - turning the controller on is the operator's act, in the compose file.
+// shared token per installation, one panel. Everything here is deployment
+// configuration, so a stolen session cannot change any of it - turning either
+// direction on is the operator's act, in the compose file.
 //
-// There are two ways to be managed, and which one an installation uses is read
-// off the same variables rather than set by a fifth switch:
+// The two directions are separate switches, because they are separate
+// deployments:
 //
-//   - Pull: WEB_UI_CONTROLLER publishes GET /api/instance and makes the token an
-//     inbound credential, so a panel calls in. The installation has to be
-//     reachable from the panel, which for a fleet behind NAT means a published
-//     port per machine.
-//   - Push: WEB_UI_CONTROLLER_URL and WEB_UI_CONTROLLER_TOKEN with no switch.
-//     Nothing is published and the token is not accepted on any route - the
-//     installation only calls out, and a batch of them needs no port anywhere.
-//     The beat carries the server and client inventory, because a panel that
-//     cannot call in has no other way to see it.
+//   - Pull (WEB_UI_CONTROLLER): this installation publishes GET /api/instance
+//     and makes the token an inbound credential, so a panel that has the
+//     address and the token can read it and change it. It has to be reachable
+//     from the panel, which for a fleet behind NAT means a published port per
+//     machine.
+//   - Push (WEB_UI_CONTROLLER_PUSH): this installation calls the panel it was
+//     given, registers with it, and then reports. Nothing is published and the
+//     token is not accepted on any route, so a batch of them needs no port
+//     anywhere.
 //
-// Both at once is a panel that is fed by beats and may also call in for the
-// writes a beat cannot carry.
+// The reports are configured apart from both switches: WEB_UI_CONTROLLER_
+// HEARTBEAT_SECONDS says how often, and 0 turns them off while leaving the
+// switch and the address in place. A pull-mode installation needs no report at
+// all; a push-mode one is useless without one, which is why Validate insists on
+// the address and the token but not on the interval.
 
 import (
 	"errors"
@@ -37,31 +41,32 @@ import (
 
 // Controller is how this installation talks to a central control panel.
 type Controller struct {
-	// Enabled is WEB_UI_CONTROLLER: it publishes GET /api/instance and makes
-	// the token below a credential, so a panel can call in. Off by default -
-	// an installation nobody opted in stays invisible to fleet tooling.
-	//
-	// It is the pull mode's switch and only that: with a receiver configured
-	// and no switch, this installation still posts heartbeats, and the token
-	// is only ever sent, never accepted.
-	Enabled bool
+	// Pull is WEB_UI_CONTROLLER: the switch that publishes GET /api/instance
+	// and makes the token an inbound credential, so a panel can call in and
+	// change things. Off by default - an installation nobody opted in stays
+	// invisible to fleet tooling and accepts no token.
+	Pull bool
 
-	// Token is WEB_UI_CONTROLLER_TOKEN: the bearer credential a central
-	// control panel issued for this installation. In pull mode a panel sends
-	// it instead of the admin password, and it reaches the routes in
-	// httpapi.ControllerAllowed; in push mode this installation sends it with
-	// every beat and no route accepts it. It reaches the audit log as the
-	// user "controller".
+	// Push is WEB_UI_CONTROLLER_PUSH: the switch that sends this installation
+	// to the panel at URL to register and report. It publishes nothing, so it
+	// needs no reachable address of its own.
+	Push bool
+
+	// Token is WEB_UI_CONTROLLER_TOKEN: the credential the panel issued for
+	// this installation. In pull mode a panel sends it instead of the admin
+	// password, and it reaches the routes in httpapi.ControllerAllowed; in
+	// push mode this installation sends it with every beat and no route
+	// accepts it. The audit log names it "controller".
 	Token string
 
-	// URL is WEB_UI_CONTROLLER_URL: the receiver to post heartbeats to, as a
-	// complete endpoint. Empty means the panel never calls out, which leaves
-	// pull mode as the only way to be managed.
+	// URL is WEB_UI_CONTROLLER_URL: the panel's registration endpoint, as a
+	// complete URL. The beat is how a push-mode installation registers: the
+	// panel keeps it under its instance_id from the first one on.
 	URL string
 
-	// Interval is how often a heartbeat is posted, WEB_UI_CONTROLLER_
-	// HEARTBEAT_SECONDS. Zero turns the beat off while leaving the rest of
-	// the controller on.
+	// Interval is how often a beat is posted, WEB_UI_CONTROLLER_
+	// HEARTBEAT_SECONDS. Zero turns the reporting off and leaves everything
+	// else as configured.
 	Interval time.Duration
 }
 
@@ -82,11 +87,12 @@ const (
 	DefaultHeartbeat = 60 * time.Second
 )
 
-// controllerFromEnv reads the four variables. A value that cannot be parsed is
+// controllerFromEnv reads the five variables. A value that cannot be parsed is
 // left as it would be unset, and Validate says what is wrong by name.
 func controllerFromEnv() Controller {
 	return Controller{
-		Enabled:  parseBool(os.Getenv("WEB_UI_CONTROLLER")),
+		Pull:     parseBool(os.Getenv("WEB_UI_CONTROLLER")),
+		Push:     parseBool(os.Getenv("WEB_UI_CONTROLLER_PUSH")),
 		Token:    strings.TrimSpace(os.Getenv("WEB_UI_CONTROLLER_TOKEN")),
 		URL:      strings.TrimSpace(os.Getenv("WEB_UI_CONTROLLER_URL")),
 		Interval: heartbeatInterval(os.Getenv("WEB_UI_CONTROLLER_HEARTBEAT_SECONDS")),
@@ -94,35 +100,39 @@ func controllerFromEnv() Controller {
 }
 
 // Publishes reports whether this installation answers a panel that calls in:
-// the switch is on, so GET /api/instance is served and the token, if there is
-// one, is accepted as a credential.
+// the pull switch is on, so GET /api/instance is served and the token, if there
+// is one, is accepted as a credential.
 func (c Controller) Publishes() bool {
-	return c.Enabled
+	return c.Pull
 }
 
-// Pushes reports whether this installation posts heartbeats: somewhere to post
-// to and an interval that is not zero. It needs no switch, because calling out
-// exposes nothing - that is the whole point of the mode.
+// Pushes reports whether this installation registers with a panel: the push
+// switch is on. It says nothing about the reports themselves, which are the
+// interval's business - see HeartbeatEnabled.
 func (c Controller) Pushes() bool {
-	return c.URL != "" && c.Interval > 0
+	return c.Push
 }
 
-// HeartbeatEnabled is Pushes, under the name the sender was built with.
+// HeartbeatEnabled reports whether beats actually go out: push mode is on,
+// there is somewhere to post, and the interval is not zero. This is what the
+// sender is built for, and why a switch turned on with the interval at 0 is a
+// registration target with the reporting paused rather than a broken
+// configuration.
 func (c Controller) HeartbeatEnabled() bool {
-	return c.Pushes()
+	return c.Push && c.URL != "" && c.Interval > 0
 }
 
-// Mode names what this configuration amounts to, for the log line, the instance
-// document and the startup summary: empty when nothing is configured, "pull"
-// when a panel calls in, "push" when this installation only calls out, and
-// "both" when it does the two.
+// Mode names what this configuration amounts to, for the document, the startup
+// summary and a receiver's decision about calling back: empty when neither
+// switch is on, "pull" when a panel may call in, "push" when this installation
+// registers out, and "both" when it does the two.
 func (c Controller) Mode() string {
 	switch {
-	case c.Publishes() && c.Pushes():
+	case c.Pull && c.Push:
 		return "both"
-	case c.Publishes():
+	case c.Pull:
 		return "pull"
-	case c.Pushes():
+	case c.Push:
 		return "push"
 	}
 	return ""
@@ -130,11 +140,8 @@ func (c Controller) Mode() string {
 
 // Validate refuses a controller configuration that cannot work, before the
 // process starts listening. Each rule answers a mistake somebody will actually
-// make: a token with nothing to do, a receiver with no token or no interval, a
-// token short enough to guess, a receiver that is not a URL.
-//
-// A token without the switch used to be refused; with push mode it is the
-// ordinary configuration, so the rule is now "a token needs somewhere to go".
+// make: a switch with nothing behind it, a token with no job, a token short
+// enough to guess, a receiver that is not a URL.
 func (c Controller) Validate() error {
 	if c.Token != "" && len(c.Token) < MinTokenLength {
 		return fmt.Errorf("WEB_UI_CONTROLLER_TOKEN is %d characters, shorter than the %d a token needs", len(c.Token), MinTokenLength)
@@ -144,18 +151,28 @@ func (c Controller) Validate() error {
 		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 			return fmt.Errorf("WEB_UI_CONTROLLER_URL must be an http:// or https:// URL, not %q", c.URL)
 		}
-		// A beat without a token is an unauthenticated POST to someone
-		// else's service that tells a stranger what this fleet holds. The
-		// panel issues the token, so the operator has one to paste.
-		if c.Token == "" {
-			return errors.New("WEB_UI_CONTROLLER_URL needs WEB_UI_CONTROLLER_TOKEN: a panel issues one, and a beat without one is a stranger reading this installation")
-		}
-		if c.Interval <= 0 && !c.Enabled {
-			return errors.New("WEB_UI_CONTROLLER_URL is set with WEB_UI_CONTROLLER_HEARTBEAT_SECONDS=0 and WEB_UI_CONTROLLER is off: nothing is left to do with either")
-		}
 	}
-	if c.Token != "" && !c.Publishes() && c.URL == "" {
-		return errors.New("WEB_UI_CONTROLLER_TOKEN is set but neither WEB_UI_CONTROLLER (publish, so a panel can call in) nor WEB_UI_CONTROLLER_URL (post beats out) is: the token has nothing to do")
+
+	if c.Push {
+		// A beat without a token is an unauthenticated POST to someone
+		// else's service that tells a stranger what this fleet holds, and a
+		// push with nowhere to post is a switch that does nothing.
+		if c.URL == "" {
+			return errors.New("WEB_UI_CONTROLLER_PUSH is on but WEB_UI_CONTROLLER_URL is not set: push mode needs the panel's registration URL")
+		}
+		if c.Token == "" {
+			return errors.New("WEB_UI_CONTROLLER_PUSH is on but WEB_UI_CONTROLLER_TOKEN is not set: the panel issues one, and a beat without one is a stranger reading this installation")
+		}
+		return nil
+	}
+
+	// Push off: an address with no switch is a typo, and a token that neither
+	// direction uses does nothing.
+	if c.URL != "" {
+		return errors.New("WEB_UI_CONTROLLER_URL is set but WEB_UI_CONTROLLER_PUSH is not: turn push on, or drop the URL")
+	}
+	if c.Token != "" && !c.Pull {
+		return errors.New("WEB_UI_CONTROLLER_TOKEN is set but neither WEB_UI_CONTROLLER (a panel calls in) nor WEB_UI_CONTROLLER_PUSH (this installation registers out) is: the token has nothing to do")
 	}
 	return nil
 }
@@ -168,13 +185,17 @@ func (c Controller) Describe() []string {
 		lines = append(lines, "Pull mode: GET /api/instance is published (WEB_UI_CONTROLLER)")
 		if c.Token != "" {
 			lines = append(lines, "Controller token accepted on the instance, server and client routes")
+		} else {
+			lines = append(lines, "No controller token: a panel calling in needs the admin password")
 		}
 	}
-	if c.URL != "" {
-		if c.Pushes() {
-			lines = append(lines, fmt.Sprintf("Push mode: the instance document and its inventory go to %s every %s", c.URL, c.Interval))
-		} else {
-			lines = append(lines, fmt.Sprintf("Heartbeat to %s is off (WEB_UI_CONTROLLER_HEARTBEAT_SECONDS=0)", c.URL))
+	if c.Pushes() {
+		lines = append(lines, fmt.Sprintf("Push mode: this installation registers with %s (WEB_UI_CONTROLLER_PUSH)", c.URL))
+		switch {
+		case c.HeartbeatEnabled():
+			lines = append(lines, fmt.Sprintf("Heartbeat to %s every %s, carrying the instance document and its inventory", c.URL, c.Interval))
+		default:
+			lines = append(lines, "Reports are off (WEB_UI_CONTROLLER_HEARTBEAT_SECONDS=0): the panel hears nothing from this installation")
 		}
 	}
 	return lines

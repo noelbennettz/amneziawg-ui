@@ -646,7 +646,7 @@ func TestInstanceDocumentRequiresControllerMode(t *testing.T) {
 // switched: a token only when one is configured, a heartbeat only when a
 // receiver is.
 func TestInstanceDocumentCarriesIdentityAndCapabilities(t *testing.T) {
-	app, m, _ := newTestAPIWith(t, func(s *config.Settings) { s.Controller.Enabled = true })
+	app, m, _ := newTestAPIWith(t, func(s *config.Settings) { s.Controller.Pull = true })
 
 	status, body := call(t, app, http.MethodGet, "/api/instance", "")
 	if status != http.StatusOK {
@@ -688,7 +688,8 @@ func TestInstanceDocumentCarriesIdentityAndCapabilities(t *testing.T) {
 func TestInstanceDocumentReportsTokenAndHeartbeat(t *testing.T) {
 	app, _, _ := newTestAPIWith(t, func(s *config.Settings) {
 		s.Controller = config.Controller{
-			Enabled:  true,
+			Pull:     true,
+			Push:     true,
 			Token:    strings.Repeat("t", config.MinTokenLength),
 			URL:      "https://panel.example.com/beat",
 			Interval: time.Minute,
@@ -718,6 +719,7 @@ func TestInstanceDocumentReportsTokenAndHeartbeat(t *testing.T) {
 func TestPushModeClosesInboundAndCarriesInventory(t *testing.T) {
 	app, m, _ := newTestAPIWith(t, func(s *config.Settings) {
 		s.Controller = config.Controller{
+			Push:     true,
 			Token:    strings.Repeat("t", config.MinTokenLength),
 			URL:      "https://panel.example.com/beat",
 			Interval: time.Minute,
