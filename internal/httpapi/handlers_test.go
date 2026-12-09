@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -624,9 +625,9 @@ func TestAuditLogDownload404WhenOff(t *testing.T) {
 	}
 }
 
-// The instance document is the controller surface: read-only, and published
-// only when the operator turned WEB_UI_CONTROLLER on. An instance nobody opted
-// in is told why rather than answered as if it were unmanaged.
+// The instance document is the controller surface: published only when the
+// operator turned WEB_UI_CONTROLLER on. An instance nobody opted in is told why
+// rather than answered as if it were unmanaged.
 func TestInstanceDocumentRequiresControllerMode(t *testing.T) {
 	app, _, _ := newTestAPI(t)
 
@@ -640,11 +641,12 @@ func TestInstanceDocumentRequiresControllerMode(t *testing.T) {
 	}
 }
 
-// With the switch on, the document carries the stored identity, the counts and
-// the capability names a controller plans against - and says it is read-only,
-// which is what this release's controller surface is.
+// With the switch on, the document carries the stored identity, the counts, the
+// capability names a controller plans against, and how the management half is
+// switched: a token only when one is configured, a heartbeat only when a
+// receiver is.
 func TestInstanceDocumentCarriesIdentityAndCapabilities(t *testing.T) {
-	app, m, _ := newTestAPIWith(t, func(s *config.Settings) { s.ControllerMode = true })
+	app, m, _ := newTestAPIWith(t, func(s *config.Settings) { s.Controller.Enabled = true })
 
 	status, body := call(t, app, http.MethodGet, "/api/instance", "")
 	if status != http.StatusOK {
@@ -661,13 +663,47 @@ func TestInstanceDocumentCarriesIdentityAndCapabilities(t *testing.T) {
 	if info.APIVersion != api.ControllerAPIVersion {
 		t.Errorf("api_version = %d, want %d", info.APIVersion, api.ControllerAPIVersion)
 	}
-	if !info.Controller.Enabled || !info.Controller.ReadOnly {
-		t.Errorf("controller = %+v, want enabled and read-only", info.Controller)
+	if !info.Controller.Enabled {
+		t.Error("controller.enabled is false in a document that was served")
+	}
+	if info.Controller.TokenAuth || info.Controller.Heartbeat {
+		t.Errorf("controller = %+v, want neither a token nor a heartbeat configured", info.Controller)
+	}
+	if info.Timestamp <= 0 {
+		t.Errorf("timestamp = %v, want epoch seconds", info.Timestamp)
 	}
 	if info.TotalServers != 1 {
 		t.Errorf("total_servers = %d, want 1", info.TotalServers)
 	}
 	if !slices.Contains(info.Capabilities, "servers") {
 		t.Errorf("capabilities = %v, want servers among them", info.Capabilities)
+	}
+	if !slices.Equal(info.Controller.Scopes, ControllerScopes()) || len(info.Controller.Scopes) == 0 {
+		t.Errorf("scopes = %v, want the route table's names", info.Controller.Scopes)
+	}
+}
+
+// The token and the heartbeat are reported as configured, and the scope list is
+// the same either way: the token's scope does not depend on whether one is set.
+func TestInstanceDocumentReportsTokenAndHeartbeat(t *testing.T) {
+	app, _, _ := newTestAPIWith(t, func(s *config.Settings) {
+		s.Controller = config.Controller{
+			Enabled:  true,
+			Token:    strings.Repeat("t", config.MinTokenLength),
+			URL:      "https://panel.example.com/beat",
+			Interval: time.Minute,
+		}
+	})
+
+	status, body := call(t, app, http.MethodGet, "/api/instance", "")
+	if status != http.StatusOK {
+		t.Fatalf("/api/instance = %d %s", status, body)
+	}
+	var info api.InstanceInfo
+	if err := json.Unmarshal(body, &info); err != nil {
+		t.Fatalf("payload = %s (%v)", body, err)
+	}
+	if !info.Controller.TokenAuth || !info.Controller.Heartbeat {
+		t.Errorf("controller = %+v, want token_auth and heartbeat true", info.Controller)
 	}
 }

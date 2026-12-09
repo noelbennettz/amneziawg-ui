@@ -648,6 +648,9 @@ type InstanceInfo struct {
 	ActiveServers int `json:"active_servers"`
 	// UptimeSeconds is how long the backend process has been running.
 	UptimeSeconds float64 `json:"uptime_seconds"`
+	// Timestamp is when this document was composed, in epoch seconds: what
+	// tells a receiver how old a heartbeat is.
+	Timestamp float64 `json:"timestamp"`
 
 	// Capabilities names the areas a controller may use, one per REST group.
 	// A name that is absent is a route group this build does not serve.
@@ -658,15 +661,22 @@ type InstanceInfo struct {
 }
 
 // InstanceController is the management half of the instance document: the
-// switch that published it, and what a controller may do through it. The
-// switches themselves are environment variables, so a session cannot turn
-// them on - the operator sets them where the container is started.
+// switch that published it, the credentials it accepts, and how much of the API
+// a token reaches. All of it is deployment configuration, set where the
+// container is started rather than anywhere a session can write.
 type InstanceController struct {
 	// Enabled is WEB_UI_CONTROLLER, always true in a document that was
 	// served at all: the answer to a disabled instance is 403.
 	Enabled bool `json:"enabled"`
-	// ReadOnly says this surface only reads. It is true in this release: the
-	// controller routes that change state are reserved, and the existing
-	// REST API is the way to change anything until they land.
-	ReadOnly bool `json:"read_only"`
+	// TokenAuth says "Authorization: Bearer <token>" is accepted, so a
+	// controller needs no admin password. False means the admin credential is
+	// the only way in.
+	TokenAuth bool `json:"token_auth"`
+	// Heartbeat says this installation posts its document to the receiver it
+	// was started with.
+	Heartbeat bool `json:"heartbeat"`
+	// Scopes names what the token may use. The write side of those areas is
+	// the existing REST API, and this list is the whole of it: the panel's
+	// settings, its audit log and backup/restore are outside every scope.
+	Scopes []string `json:"scopes"`
 }

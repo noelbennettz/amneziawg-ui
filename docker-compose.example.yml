@@ -90,9 +90,13 @@ services:
       # WEB_UI_TOTP_SECRET: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
       # Profiler at /debug/pprof, behind the same login.
       # WEB_UI_PPROF: "true"
-      # The instance document a central control panel reads: a stable ID, the
-      # build, the counts and a capability list. Read-only in this release.
+      # The instance document a central control panel reads, the token it
+      # authenticates with instead of the admin password (32+ characters), and
+      # where the panel posts its heartbeat.
       # WEB_UI_CONTROLLER: "true"
+      # WEB_UI_CONTROLLER_TOKEN: "..."
+      # WEB_UI_CONTROLLER_URL: "https://panel.example.com/instances/heartbeat"
+      # WEB_UI_CONTROLLER_HEARTBEAT_SECONDS: "60"   # 0 turns the beat off
       # Defaults for servers created in the panel. Each server can override them.
       # AUTO_START_SERVERS: "true"
       # DEFAULT_MTU: "1280"

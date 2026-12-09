@@ -124,6 +124,11 @@ E2E_NAME_NOAUTO   ?= awgui-test-noautostart
 E2E_VOLUME_NOAUTO ?= awgui-test-noautostart-data
 E2E_PORT_NOAUTO   ?= 51837
 E2E_URL_NOAUTO    ?= http://localhost:$(E2E_PORT_NOAUTO)
+# The second instance is also the one started in controller mode, so the scoped
+# token is exercised through the real guard and the real route table rather than
+# a unit test's fake. Long enough for the 32-character floor, and no character
+# make or compose would expand.
+E2E_CONTROLLER_TOKEN ?= 0f6a2c1d4e8b7a90c3d5e2f1a4b6c8d0
 # argon2id hash of "not-the-default-password" - the password the tests log in
 # with. Not "changeme": the panel refuses that one at startup, so a test
 # instance configured with it would never come up. The hash is written with $$
@@ -158,6 +163,7 @@ e2e-reset: ## Recreate the test instances from scratch, discarding every server 
 	docker run -d --name $(E2E_NAME_NOAUTO) -p $(E2E_PORT_NOAUTO):$(E2E_PORT_NOAUTO)/tcp \
 		-e WEB_UI_PORT=$(E2E_PORT_NOAUTO) -e WEB_UI_USER=admin -e 'WEB_UI_PASSWORD=$(E2E_PASSWORD)' \
 		-e AUTO_START_SERVERS=false \
+		-e WEB_UI_CONTROLLER=true -e 'WEB_UI_CONTROLLER_TOKEN=$(E2E_CONTROLLER_TOKEN)' \
 		-v $(E2E_VOLUME_NOAUTO):/etc/amnezia \
 		--cap-add NET_ADMIN --device /dev/net/tun \
 		--sysctl net.ipv4.ip_forward=1 --sysctl net.ipv4.conf.all.src_valid_mark=1 \

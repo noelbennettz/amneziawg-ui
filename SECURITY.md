@@ -147,13 +147,22 @@ Written down rather than left to be discovered:
   (24 hours by default, 30 days at most). The file is swept on startup and then
   hourly, so an entry can outlive the window by up to an hour, and the panel
   holds no lock on it — an operator who deletes the file just loses the record.
-* **Central management is reserved, not implemented.** `WEB_UI_CONTROLLER=true`
-  publishes `GET /api/instance` — a stable instance ID, the build, the counts
-  and a capability list — and nothing else. The document only reads: the
-  routes that would change state are the existing REST API behind the ordinary
-  login, and the switch is off by default, so an installation nobody opted in
-  answers `403`. The ID is a random UUID written once to `web_config.json`; it
-  carries no host name, address or account.
+* **Central management is a second credential with a fixed scope.**
+  `WEB_UI_CONTROLLER=true` publishes `GET /api/instance` and makes
+  `WEB_UI_CONTROLLER_TOKEN` acceptable as `Authorization: Bearer …`. The token
+  reaches the instance, server, client, traffic and diagnostics routes — not
+  `/api/settings`, not the audit log, not backup/restore — and it is an allow
+  list, so a route added later starts out of scope. It is one shared string per
+  installation with no expiry and no per-controller identity: rotating it is
+  changing the variable and restarting. A wrong token is refused like any failed
+  credential but never feeds the login limiter, so a typo in a controller cannot
+  lock the operator out. With `WEB_UI_CONTROLLER_URL` set, the panel POSTs its
+  instance document — the same JSON `GET /api/instance` answers — to that
+  address every interval, carrying the same token; that egress goes only to the
+  operator's own receiver, and a failed beat is only a log line. The token sits
+  in the container's environment, visible to `docker inspect` exactly as
+  `WEB_UI_PASSWORD` is; the switch is off by default, so nothing of this exists
+  on a panel nobody opted in.
 
 ## The tunnel
 

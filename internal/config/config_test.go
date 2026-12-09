@@ -2,6 +2,7 @@ package config
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -59,14 +60,67 @@ func TestSecuritySettingsDefaultToOff(t *testing.T) {
 }
 
 // Publishing the instance document to a central control panel is an opt-in:
-// the switch is off unless WEB_UI_CONTROLLER says otherwise.
-func TestControllerModeIsOffUnlessSet(t *testing.T) {
-	if FromEnv().ControllerMode {
-		t.Error("ControllerMode is on by default")
+// the switch is off unless WEB_UI_CONTROLLER says otherwise, and the token and
+// the receiver have defaults that do nothing.
+func TestControllerIsOffUnlessSet(t *testing.T) {
+	controller := FromEnv().Controller
+	if controller.Enabled || controller.Token != "" || controller.URL != "" {
+		t.Errorf("Controller = %+v, want everything off and empty", controller)
 	}
+	if controller.Interval != DefaultHeartbeat {
+		t.Errorf("Interval = %s, want %s", controller.Interval, DefaultHeartbeat)
+	}
+
 	t.Setenv("WEB_UI_CONTROLLER", "true")
-	if !FromEnv().ControllerMode {
-		t.Error("WEB_UI_CONTROLLER=true did not turn ControllerMode on")
+	if !FromEnv().Controller.Enabled {
+		t.Error("WEB_UI_CONTROLLER=true did not turn the controller on")
+	}
+}
+
+// The heartbeat interval has a floor, a ceiling and an off switch, and a value
+// nobody can parse falls back to the default rather than silently disabling the
+// beat.
+func TestHeartbeatInterval(t *testing.T) {
+	for raw, want := range map[string]time.Duration{
+		"":        DefaultHeartbeat,
+		"30":      30 * time.Second,
+		"0":       0,
+		"-5":      0,
+		"5":       MinHeartbeat,
+		"864000":  MaxHeartbeat,
+		"later?":  DefaultHeartbeat,
+		" 120\n ": 2 * time.Minute,
+	} {
+		t.Setenv("WEB_UI_CONTROLLER_HEARTBEAT_SECONDS", raw)
+		if got := FromEnv().Controller.Interval; got != want {
+			t.Errorf("WEB_UI_CONTROLLER_HEARTBEAT_SECONDS=%q: Interval = %s, want %s", raw, got, want)
+		}
+	}
+}
+
+// A configuration that cannot work is refused by name, before the process
+// starts listening.
+func TestControllerValidate(t *testing.T) {
+	long := strings.Repeat("t", MinTokenLength)
+
+	cases := []struct {
+		name       string
+		controller Controller
+		wantErr    bool
+	}{
+		{"off", Controller{}, false},
+		{"token without the switch", Controller{Token: long}, true},
+		{"receiver without the switch", Controller{URL: "https://panel.example.com/beat"}, true},
+		{"on, published", Controller{Enabled: true}, false},
+		{"token too short", Controller{Enabled: true, Token: "short"}, true},
+		{"token and receiver", Controller{Enabled: true, Token: long, URL: "https://panel.example.com/beat"}, false},
+		{"receiver is not a URL", Controller{Enabled: true, URL: "panel.example.com"}, true},
+		{"receiver is not http", Controller{Enabled: true, URL: "ftp://panel.example.com/beat"}, true},
+	}
+	for _, tc := range cases {
+		if err := tc.controller.Validate(); (err != nil) != tc.wantErr {
+			t.Errorf("%s: Validate() = %v, want error %v", tc.name, err, tc.wantErr)
+		}
 	}
 }
 

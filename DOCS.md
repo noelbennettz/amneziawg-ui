@@ -155,9 +155,9 @@ form for such clients; a missing key means "off".
 *   **REST API**: every action the UI takes is an endpoint behind the same
     login — [API endpoints](#api-endpoints).
 *   **Ready for a central control panel**: an instance document with a stable
-    ID and a capability list, published only when `WEB_UI_CONTROLLER` is on and
-    read-only in this release — [the instance
-    document](#the-instance-document-controller-mode).
+    ID and a capability list, a scoped token so the panel needs no admin
+    password, and a heartbeat posted to the team's own receiver — [Central
+    control panel](#central-control-panel).
 *   **Six UI languages**: English, Spanish, French, Russian, Simplified and
     Traditional Chinese, from the browser's language list.
 *   **Auto-start**: servers come back up with the container, and the firewall
@@ -424,8 +424,9 @@ exchange — and `Options.MaxConcurrent` (Go API) moves the line.
     loading page carries, `X-Frame-Options`, `nosniff`, `Referrer-Policy`, and
     `Strict-Transport-Security` on a TLS response
 *   `internal/audit` — the opt-in security log (`WEB_UI_AUDIT_LOG`): logins,
-    logouts, rejected writes and API changes as JSON lines, kept to a window of
-    time (`WEB_UI_AUDIT_RETENTION_HOURS`)
+    logouts, rejected writes, a controller call outside its token's scope and
+    API changes as JSON lines, kept to a window of time
+    (`WEB_UI_AUDIT_RETENTION_HOURS`)
 *   `internal/frontend` — serving the frontend off disk: the gzip bundle and the
     CJK faces beside it, the loading page (written by this package, in the
     panel's palette and its six languages), content hashes that serve as both
@@ -597,23 +598,26 @@ one `make run` leaves behind — their own containers `awgui-test` and
 `awgui-test-noautostart-data`, ports `51836` and `51837` — because wiping state
 before the tests must not touch the servers you are working on. The second
 instance runs with `AUTO_START_SERVERS=false`, which is the only thing
-`10_defaults_test.go` can see the effect of from outside the canvas. Both stay
-up after the run so a failing test can be inspected; `make e2e-down` removes
-the containers together with the volumes.
+`10_defaults_test.go` can see the effect of from outside the canvas, and with
+the controller on and a token of its own (`E2E_CONTROLLER_TOKEN`), which is what
+`14_controller_test.go` drives: the token through the real guard, a route inside
+its scope, one outside it, and the admin credential beside it. Both stay up
+after the run so a failing test can be inspected; `make e2e-down` removes the
+containers together with the volumes.
 
 These are overridden with Makefile variables: `E2E_IMAGE`, `E2E_NAME`,
 `E2E_VOLUME`, `E2E_PORT`, `E2E_URL`, `E2E_PASSWORD`, `E2E_TIMEOUT`,
-`E2E_TEST_TIMEOUT`, and the `_NOAUTO` versions of `E2E_NAME`, `E2E_VOLUME`,
-`E2E_PORT` and `E2E_URL` for the second instance. Running the tests
-against an instance that is already up, without recreating anything, still
-works directly:
+`E2E_TEST_TIMEOUT`, `E2E_CONTROLLER_TOKEN`, and the `_NOAUTO` versions of
+`E2E_NAME`, `E2E_VOLUME`, `E2E_PORT` and `E2E_URL` for the second instance.
+Running the tests against an instance that is already up, without recreating
+anything, still works directly:
 
 ```bash
 cd e2e && AWG_URL=http://localhost:54845 go test -count=1 -v .
 ```
 
-The defaults test is the exception: it reads `AWG_URL_NOAUTOSTART` and skips
-itself when that is not set.
+The two tests against the second instance are the exception: they read
+`AWG_URL_NOAUTOSTART` and skip themselves when that is not set.
 
 ## API endpoints
 
@@ -1172,7 +1176,8 @@ for checking a pulled image against the commit it claims.
 
 `GET /api/instance` — what a central control panel reads to recognise this
 installation and learn what it may do with it. It answers `403` unless the panel
-was started with `WEB_UI_CONTROLLER=true`, and it only reads.
+was started with `WEB_UI_CONTROLLER=true`; the token, the heartbeat and the
+scopes behind it are in [Central control panel](#central-control-panel).
 
 ```json
 {
@@ -1184,8 +1189,14 @@ was started with `WEB_UI_CONTROLLER=true`, and it only reads.
   "total_clients": 8,
   "active_servers": 2,
   "uptime_seconds": 5821.4,
+  "timestamp": 1770000000,
   "capabilities": ["servers", "clients", "traffic", "settings", "diagnostics", "backup"],
-  "controller": {"enabled": true, "read_only": true}
+  "controller": {
+    "enabled": true,
+    "token_auth": true,
+    "heartbeat": true,
+    "scopes": ["instance", "servers", "clients", "traffic", "diagnostics"]
+  }
 }
 ```
 
@@ -1193,16 +1204,105 @@ was started with `WEB_UI_CONTROLLER=true`, and it only reads.
 survives a restart, a host rename, a new address and — because a backup carries
 it — a restore. It is also in `GET /api/system/status` and on the About page.
 `api_version` is the revision of this document; a controller refuses one it does
-not speak. `capabilities` names the areas of the REST API it may plan against —
-the calls themselves are the endpoints in this chapter, behind the same login,
-so a controller uses an `Authorization: Basic` credential or a session cookie.
-`read_only` is `true` while the controller surface reads only: the routes that
-change state are reserved for a later release, and today's API is how anything
-is changed.
+not speak. `timestamp` is when the document was composed, which is how a
+receiver tells a live beat from a stale one. `capabilities` names the areas of
+the REST API this build serves; `controller.scopes` names the ones the token
+actually reaches, and the two are not the same list on purpose.
 
 #### Health check (no credentials)
 
 `GET /status` — the container uptime; used by the image's `HEALTHCHECK`.
+
+### Central control panel
+
+The panel is meant to be one of several: a small fleet whose operator wants one
+place to see which installations are alive and to add a server without opening
+each one. Four environment variables are the whole of it, and all four are
+deployment settings — a session cannot turn any of them on.
+
+| Variable | Meaning |
+|----------|---------|
+| `WEB_UI_CONTROLLER` | The switch. Publishes `GET /api/instance` and makes the token a credential. Off by default; an installation nobody set it on is invisible to fleet tooling. |
+| `WEB_UI_CONTROLLER_TOKEN` | The credential a central panel sends instead of the admin password. At least 32 characters. |
+| `WEB_UI_CONTROLLER_URL` | Where heartbeats are posted: the receiver's own complete endpoint, `http://` or `https://`. |
+| `WEB_UI_CONTROLLER_HEARTBEAT_SECONDS` | How often a beat goes out. A minute by default, `0` turns the beat off, ten seconds at the least and a day at most. |
+
+A token or a URL without the switch stops the container at startup rather than
+being quietly ignored, and so does a token shorter than 32 characters.
+
+In `docker-compose.yml` (or `.env`) that is four lines next to the image:
+
+```yaml
+    environment:
+      WEB_UI_CONTROLLER: "true"
+      WEB_UI_CONTROLLER_TOKEN: "paste-32-random-characters-here"
+      WEB_UI_CONTROLLER_URL: "https://panel.example.com/instances/heartbeat"
+      WEB_UI_CONTROLLER_HEARTBEAT_SECONDS: "60"
+```
+
+Two calls say whether it works. The token is a credential of its own, so the
+admin password is not needed:
+
+```bash
+curl -fsS -H "Authorization: Bearer $TOKEN" http://panel.example.com:54845/api/instance
+curl -fsS -H "Authorization: Bearer $TOKEN" http://panel.example.com:54845/api/servers
+```
+
+The first answers the document, the second the server list. Asking for
+`/api/settings` with the same token is a `403` — that is the scope working, not
+a broken token.
+
+#### The token
+
+`Authorization: Bearer <token>` on any call. It is a second credential, not a
+second account: it reaches the same manager through the same handlers, the audit
+log names it `controller` so a change it made is told apart from the operator's,
+and it reaches exactly the routes in the table in
+`internal/httpapi/instance.go` — nothing else.
+
+| Scope | Calls it opens |
+|-------|----------------|
+| `instance` | `GET /api/instance` |
+| `servers` | list, create, import, update and delete a server; start and stop it; its info; its `.conf` and its download |
+| `clients` | list all clients or one server's; add, update and delete one; its allowed IPs, I-settings and expiry; its `.conf`, QR/JSON pair and `vpn://` link; suspend, activate, reset traffic |
+| `traffic` | `GET /api/traffic` |
+| `diagnostics` | `GET /api/system/status` and `GET /api/system/diagnostics` |
+
+Outside every scope, deliberately: `/api/settings` (the webhook and the panel's
+own settings), `/api/backup` and `/api/backup/restore` (the archive of every
+key), `/api/system/audit-log` (who reached the panel), `/api/version`,
+`/api/system/refresh-ip` and `/api/default-i-settings`. A route added in a later
+release also starts out of scope: the table is an allow list, so nobody opens a
+new endpoint to the token by forgetting about it.
+
+A correct token on a route outside its scope answers `403` naming the call; a
+wrong token answers `401` like any failed credential, and it does **not** feed
+the login limiter — a typo in a controller's configuration must not be able to
+lock an operator out of the address it shares with the panel.
+
+The token is one shared string, with no expiry and no per-controller identity:
+rotating it is changing the variable and restarting, and that is the whole of
+the revocation story. That is the right size for a team that can count its
+panels, and it is why the scope list above exists instead of roles.
+
+#### The heartbeat
+
+With a receiver and a non-zero interval, the panel POSTs the instance document
+to `WEB_UI_CONTROLLER_URL` immediately at startup and then once per interval. It
+is the same JSON as `GET /api/instance`, `Content-Type: application/json`, and
+the same token in `Authorization: Bearer …` — one shared secret, sent both ways,
+because a team that can count its panels can hold one string.
+
+Any 2xx is a delivered beat. Anything else — a refusal, a timeout, a receiver
+that is not there — is a line in the container log, and the next beat is the
+retry: there is no queue, no backoff and no second attempt inside an interval.
+The receiver reads `timestamp` when the beat arrives and treats one older than
+the interval as an offline installation, which is what the interval is for.
+
+The receiving half is the team's own: a small service that checks the token,
+upserts by `instance_id` and shows the last `timestamp` per installation. This
+end promises only the document and the schedule, and nothing in the document
+changes inside `api_version` 1.
 
 ### Panel settings and diagnostics
 
@@ -1423,7 +1523,10 @@ the two failures that happen before anything is logged by the panel itself.
 | `WEB_UI_TOTP_SECRET` | *unset* | Optional second factor: the base32 secret an authenticator app is given (grouping spaces and dashes are accepted). When set, the login form draws an authentication-code field, and a Basic credential has to carry the six digits in `X-TOTP-Code`. A code is accepted in its own 30-second step and one step either side, and **only once**: the panel remembers the last accepted step and refuses anything at or before it, so a script that sends one code twice gets `401` the second time — log in for a session cookie instead. The counter is in memory and a restart forgets it. Adding or replacing the secret ends every existing session, because the session key is derived from it as well as from the password. A secret that is not valid base32, or shorter than 80 bits, stops the container at startup |
 | `WEB_UI_TRUST_PROXY` | `false` | Take the client address from `X-Forwarded-For` instead of the connection: the left-most entry, and only when it parses as an IP. It feeds the limiter and the audit log. Only turn it on when every request arrives through a proxy that appends the address it saw — a client that can reach the panel directly sets that header itself, and a limiter counting a value the attacker picks is no limiter |
 | `WEB_UI_PPROF` | `false` | Enables the profiler at `/debug/pprof` (behind the same login). Parsed as a boolean (`1`, `true`, `t`); anything else is "off" |
-| `WEB_UI_CONTROLLER` | `false` | Publishes the instance document at `GET /api/instance`: the stable instance ID, the build, the counts and the capability list a central control panel plans against. Off by default — an installation nobody opted in answers `403` with this variable's name. The document is read-only in this release; changes go through the REST API as before. Parsed as a boolean (`1`, `true`, `t`); anything else is "off" |
+| `WEB_UI_CONTROLLER` | `false` | Turns the central control panel half on: publishes the instance document at `GET /api/instance` (the stable instance ID, the build, the counts and the capability list) and makes `WEB_UI_CONTROLLER_TOKEN` a credential. Off by default — an installation nobody opted in answers `403` naming this variable. Parsed as a boolean (`1`, `true`, `t`); anything else is "off". See [Central control panel](#central-control-panel) |
+| `WEB_UI_CONTROLLER_TOKEN` | *unset* | The bearer credential a central control panel sends instead of the admin password, at least 32 characters. It reaches the instance, server, client, traffic and diagnostics routes and nothing else; the audit log names it `controller`; a wrong token is refused without touching the login limiter. Unset means only the admin credential reaches the API, and setting it without `WEB_UI_CONTROLLER` stops the start |
+| `WEB_UI_CONTROLLER_URL` | *unset* | Where heartbeats go: the receiver's complete endpoint, `http://` or `https://`. The panel POSTs the instance document there at startup and then every interval, with the token in `Authorization: Bearer`. A beat that fails is a line in the container log; the next beat is the retry. Setting it without `WEB_UI_CONTROLLER` stops the start |
+| `WEB_UI_CONTROLLER_HEARTBEAT_SECONDS` | `60` | How often a beat goes out. `0` turns the beat off while leaving the token and the instance document in place; a value below `10` is raised to `10` and one above `86400` (a day) is lowered; anything that is not a number falls back to `60` |
 | `AUTO_START_SERVERS` | `true` | Bring servers up automatically: on container start, and for a server created in the panel — the form's "Auto-start server on creation" switch defaults to it |
 | `DEFAULT_MTU` | `1280` | Default MTU for new servers: what the panel's form defaults to, and what an API request that omits `mtu` gets. With obfuscation enabled an MTU above 1428 has no legal padding left under a 1500-byte path |
 | `DEFAULT_SUBNET` | `10.0.0.0/24` | Default subnet for new servers: the first one the panel's form offers — a second server moves to the next `/24` of the same block — and what an API request that omits `subnet` gets |

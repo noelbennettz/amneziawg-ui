@@ -18,12 +18,14 @@ import (
 	"amneziawg-web-ui/internal/awg"
 	"amneziawg-web-ui/internal/config"
 	"amneziawg-web-ui/internal/frontend"
+	"amneziawg-web-ui/internal/heartbeat"
 	"amneziawg-web-ui/internal/httpapi"
 	"amneziawg-web-ui/internal/manager"
 	"amneziawg-web-ui/internal/security"
 	"amneziawg-web-ui/internal/store"
 	"amneziawg-web-ui/internal/totp"
 	"amneziawg-web-ui/internal/version"
+	"amneziawg-web-ui/web-ui/api"
 )
 
 // staticDir is where "make web-ui" leaves the packaged frontend, relative to
@@ -76,6 +78,12 @@ func main() {
 	if err := settings.TLS.Validate(); err != nil {
 		log.Fatalf("TLS: %v", err)
 	}
+	// A controller configuration that cannot work is refused here, not
+	// discovered on the first failed beat: a token without the switch, a
+	// token short enough to guess, a receiver that is not a URL.
+	if err := settings.Controller.Validate(); err != nil {
+		log.Fatalf("controller: %v", err)
+	}
 
 	// The login name: WEB_UI_USER when the deployment set it, the name a
 	// previous first run stored, and otherwise "admin" - with no name chosen
@@ -121,6 +129,16 @@ func main() {
 	}
 	mgr.Start()
 
+	// A central control panel is told what this installation is rather than
+	// polling for it. The sender is nil when the switch, the receiver or the
+	// interval says there is nothing to send, so this costs a switched-off
+	// deployment one nil test.
+	if sender := heartbeat.New(settings.Controller, func() api.InstanceInfo {
+		return httpapi.InstanceDocument(mgr)
+	}); sender != nil {
+		go sender.Run()
+	}
+
 	// The frontend is opened before the app so the nonce its loader page is
 	// rewritten around can go into the policy the app answers with.
 	nonce := security.NewNonce()
@@ -162,6 +180,11 @@ func main() {
 		auth.WithTrustProxy(settings.TrustProxy),
 		auth.WithTOTP(secondFactor),
 		auth.WithSetup(setup),
+		// The token a central control panel uses instead of the admin
+		// password. The guard checks the secret; httpapi.ControllerAllowed
+		// decides which routes it reaches, so the scope lives next to the
+		// routes rather than in the guard.
+		auth.WithControllerToken(settings.Controller.Token, httpapi.ControllerAllowed),
 		// An address blocked after five wrong passwords is an attack in
 		// progress; the operator hears about it through the same webhook as
 		// everything else rather than finding it in the audit log later.
@@ -203,8 +226,8 @@ func main() {
 	if settings.TrustProxy {
 		fmt.Println("Client addresses come from X-Forwarded-For (WEB_UI_TRUST_PROXY)")
 	}
-	if settings.ControllerMode {
-		fmt.Println("Controller mode: GET /api/instance is published (WEB_UI_CONTROLLER)")
+	for _, line := range settings.Controller.Describe() {
+		fmt.Println(line)
 	}
 	if settings.SecureCookie == config.SecureOn {
 		fmt.Println("Cookies will be marked Secure: the panel must be reached over HTTPS")

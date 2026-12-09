@@ -47,6 +47,11 @@ backend.
 - `10_defaults_test.go` - the create form's defaults on a *second* instance,
   started with `AUTO_START_SERVERS=false`; skipped when the run has no such
   instance to talk to
+- `11` ... `13` - the settings page, the client list and its toolbar
+- `14_controller_test.go` - the controller token on that second instance, which
+  `make e2e` also starts with `WEB_UI_CONTROLLER=true`: a route inside the
+  token's scope, one outside it (`403`), and the admin credential beside it;
+  skipped when there is no second instance
 
 ## Running
 
@@ -60,7 +65,8 @@ That is the whole thing. `make e2e` depends on `make e2e-reset`, which
 recreates the backends from scratch before every run: it removes both test
 containers and their volumes, rebuilds the image from the working tree, starts
 the main instance on port 51836 and a second one on 51837 with
-`AUTO_START_SERVERS=false`, and waits for `/status` on both to answer.
+`AUTO_START_SERVERS=false`, the controller on and a token of its own, and waits
+for `/status` on both to answer.
 
 The reset is why the suite gets its own container, volume and port rather than
 the stack `make run` leaves behind: the tests share one backend and build on
@@ -77,9 +83,10 @@ test, <http://localhost:51837>. `make e2e-down` removes the containers and the
 volumes.
 
 Override any of it with the Makefile variables `E2E_PORT`, `E2E_NAME`,
-`E2E_VOLUME`, `E2E_IMAGE`, `E2E_URL`, `E2E_TIMEOUT`, `E2E_TEST_TIMEOUT`, and
-their `_NOAUTO` twins (`E2E_PORT_NOAUTO`, `E2E_NAME_NOAUTO`,
-`E2E_VOLUME_NOAUTO`, `E2E_URL_NOAUTO`) for the second instance.
+`E2E_VOLUME`, `E2E_IMAGE`, `E2E_URL`, `E2E_TIMEOUT`, `E2E_TEST_TIMEOUT`,
+`E2E_CONTROLLER_TOKEN`, and their `_NOAUTO` twins (`E2E_PORT_NOAUTO`,
+`E2E_NAME_NOAUTO`, `E2E_VOLUME_NOAUTO`, `E2E_URL_NOAUTO`) for the second
+instance.
 
 To run the tests against a backend you started yourself, skip the Makefile:
 
@@ -92,8 +99,9 @@ AWG_URL=http://localhost:54845 go test -count=1 -v .
 `WEB_UI_USER=admin` and an argon2id hash of `not-the-default-password` in
 `WEB_UI_PASSWORD` - that is the password the tests type into the login form
 (`make e2e` sets exactly that). It is deliberately not `changeme`: the panel
-refuses the old default password at startup. `10_defaults_test.go` reads `AWG_URL_NOAUTOSTART` instead, and skips when
-it is not set.
+refuses the old default password at startup. `10_defaults_test.go` and
+`14_controller_test.go` read `AWG_URL_NOAUTOSTART` instead, and skip when it is
+not set.
 
 No Node.js is needed: on the first run `TestMain` downloads the Playwright
 driver (with its own Node) into `~/.cache/ms-playwright-go`. Browsers are not

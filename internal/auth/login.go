@@ -72,7 +72,7 @@ func (a *Auth) showLogin(c fiber.Ctx) error {
 		// the only thing that can finish this installation.
 		return c.Redirect().To(SetupPath)
 	}
-	if a.authenticated(c) {
+	if _, result := a.authenticate(c); result == granted {
 		return c.Redirect().To(safeNext(c.Query("next")))
 	}
 	if wait := a.limiter.retryAfter(a.clientIP(c)); wait > 0 {

@@ -4,6 +4,8 @@ package manager
 // central control panel. The field itself lives in web_config.json (see
 // store.AppConfig); this file is the reading side of it.
 
+import "amneziawg-web-ui/internal/config"
+
 // InstanceID is the stable identity of this installation: the value generated
 // once onto the config volume (see store.ensureInstanceID) and reported to a
 // central control panel. It is empty only for a Manager built by hand in a
@@ -17,9 +19,9 @@ func (m *Manager) InstanceID() string {
 	return m.cfg.InstanceID
 }
 
-// ControllerMode reports whether WEB_UI_CONTROLLER published the controller
-// surface. The HTTP layer asks before it answers the instance document; the
-// switch is read once at startup and never changes while the process runs.
-func (m *Manager) ControllerMode() bool {
-	return m.settings.ControllerMode
+// Controller is the settings the process started with: the switch, the token a
+// central control panel authenticates with, and where and how often to post
+// heartbeats. Read once at startup; nothing in a session can change it.
+func (m *Manager) Controller() config.Controller {
+	return m.settings.Controller
 }

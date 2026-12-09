@@ -8,7 +8,10 @@
 // cookie. The three public paths are the health check and the login page
 // itself; everything else - the wasm bundle above all - needs the cookie. A
 // script never sees the page: an Authorization: Basic header is still
-// accepted, which is what keeps "curl -u admin:<password>" working.
+// accepted, which is what keeps "curl -u admin:<password>" working. A central
+// control panel sends a third credential instead - the controller token, in
+// Authorization: Bearer - and reaches only the routes its scope names (see
+// token.go).
 package auth
 
 import (
@@ -100,6 +103,13 @@ type Auth struct {
 	setup *adminpw.Setup
 	// totp is the optional second factor, nil when none is configured.
 	totp *totp.Key
+	// token is the controller token a central control panel authenticates
+	// with instead of the admin password; empty when none is configured.
+	token string
+	// tokenAllow answers whether that token may make a request. It is
+	// httpapi.ControllerAllowed in production, which is where the route
+	// table lives; nil when no token is configured.
+	tokenAllow func(method, path string) bool
 	// totpMu guards the last step a code was accepted for. A code is single
 	// use: the step it belonged to is remembered, and any code at or before
 	// that step is refused afterwards, so a code somebody watched go past -
@@ -334,17 +344,36 @@ func (a *Auth) Middleware() fiber.Handler {
 			}
 			return c.Redirect().To(SetupPath)
 		}
-		if a.authenticated(c) {
+		identity, result := a.authenticate(c)
+		if result == granted {
 			// A page that is about to write needs the token that goes with
 			// it, and the panel's page is a wasm bundle that cannot be
 			// handed one in its markup: the cookie is where it reads it,
-			// so it is issued here, on the way in.
-			if c.Method() == fiber.MethodGet && c.Cookies(CSRFCookieName) == "" {
+			// so it is issued here, on the way in. A controller sends its
+			// credential on every call and has no page to hand anything.
+			if identity != ControllerUser && c.Method() == fiber.MethodGet && c.Cookies(CSRFCookieName) == "" {
 				a.csrfToken(c)
 			}
-			c.Locals(UserLocalKey, a.users.User())
+			c.Locals(UserLocalKey, identity)
 			c.Locals(audit.IPLocalKey, a.clientIP(c))
 			return c.Next()
+		}
+		if result == outOfScope {
+			// The credential was the token; the route is not in its scope.
+			// 403 rather than 401, and a line in the audit log, because a
+			// controller calling something it may not is worth finding
+			// afterwards.
+			a.audit.Record(audit.Event{
+				Event:  audit.EventScopeRejected,
+				User:   ControllerUser,
+				IP:     a.clientIP(c),
+				Method: c.Method(),
+				Path:   c.Path(),
+				Status: fiber.StatusForbidden,
+			})
+			return c.Status(fiber.StatusForbidden).JSON(api.ErrorResponse{
+				Error: "this controller token may not call " + c.Method() + " " + c.Path(),
+			})
 		}
 
 		// A request for data gets data back: the frontend shows the error,
@@ -386,12 +415,32 @@ func (a *Auth) Register(app *fiber.App) {
 	app.Post(SetupPath, a.submitSetup)
 }
 
-// authenticated reports whether the request carries proof of identity: a valid
-// session cookie, or basic-auth credentials for the scripts and the health of
-// existing automation.
-func (a *Auth) authenticated(c fiber.Ctx) bool {
+// outcome is what authenticate found: the request proved who it is, it asked
+// with the right token for something outside that token's scope, or it has not
+// proved anything yet.
+type outcome int
+
+const (
+	// anonymous is a request with no credential, or one that failed: the
+	// caller gets the login redirect, the 401, or the limiter's 429.
+	anonymous outcome = iota
+	// granted is a valid session, Basic credential or controller token.
+	granted
+	// outOfScope is the controller token on a route it may not call.
+	outOfScope
+)
+
+// authenticate reports who the request is, if it proved that, and how.
+//
+// The credential is one of three: a signed session cookie (the browser), an
+// Authorization: Basic header (the script, and the health of existing
+// automation), or the controller token (a central control panel, on the routes
+// the API gives it). The token is checked after the session and before the
+// password, which is what keeps the expensive argon2id derivation out of the
+// path of a controller that calls every minute.
+func (a *Auth) authenticate(c fiber.Ctx) (string, outcome) {
 	if a.sessionValid(c.Cookies(CookieName), a.now()) {
-		return true
+		return a.users.User(), granted
 	}
 	// A blocked address is not verified at all. The limiter exists to make
 	// guessing expensive, and hashing argon2id for an address that is already
@@ -399,17 +448,33 @@ func (a *Auth) authenticated(c fiber.Ctx) bool {
 	// two concurrent derivations peg the semaphore and stall the operator's
 	// own login behind the guesser.
 	if a.limiter.retryAfter(a.clientIP(c)) > 0 {
-		return false
+		return "", anonymous
+	}
+	switch a.tokenAttempt(c) {
+	case controllerTokenAccepted:
+		return ControllerUser, granted
+	case controllerTokenOutOfScope:
+		return "", outOfScope
+	case controllerTokenWrong:
+		// Not a password: refused without teaching the limiter anything.
+		return "", anonymous
 	}
 	if a.basicValid(c) {
-		return true
+		return a.users.User(), granted
 	}
 	// A header that was offered and refused is a wrong password, and the
-	// limiter is the only thing that makes guessing one expensive.
-	if c.Get(fiber.HeaderAuthorization) != "" {
+	// limiter is the only thing that makes guessing one expensive. A Bearer
+	// header is not a password - it was refused above, for free.
+	if header := c.Get(fiber.HeaderAuthorization); header != "" && !isBearer(header) {
 		a.noteFailure(c)
 	}
-	return false
+	return "", anonymous
+}
+
+// isBearer reports whether header uses the Bearer scheme.
+func isBearer(header string) bool {
+	const prefix = "bearer "
+	return len(header) > len(prefix) && strings.EqualFold(header[:len(prefix)], prefix)
 }
 
 func (a *Auth) basicValid(c fiber.Ctx) bool {

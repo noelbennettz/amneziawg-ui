@@ -46,7 +46,11 @@ const (
 	EventLoginFailed  = "login-failed"
 	EventLogout       = "logout"
 	EventCSRFRejected = "csrf-rejected"
-	EventChange       = "change"
+	// EventScopeRejected is a controller call its token may not make: the
+	// credential was right, the route was not, and the operator should be
+	// able to find out that something asked.
+	EventScopeRejected = "scope-rejected"
+	EventChange        = "change"
 	// EventSetup is the first run being finished: the password the operator
 	// chose was stored, and the token that authorised it stopped working.
 	EventSetup = "setup"

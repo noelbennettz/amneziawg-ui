@@ -115,13 +115,12 @@ type Settings struct {
 	// Pprof mounts /debug/pprof behind the same credentials as the API.
 	Pprof bool
 
-	// ControllerMode publishes the controller surface: GET /api/instance, the
-	// document a central control panel reads to recognise this installation
-	// and learn what it may do with it. Off by default, because the switch is
-	// the operator's opt-in to being managed from outside - an instance nobody
-	// turned it on for stays invisible to fleet tooling, and the existing REST
-	// API remains the only way in. WEB_UI_CONTROLLER.
-	ControllerMode bool
+	// Controller is the switch, the token and the heartbeat of a central
+	// control panel: see Controller in controller.go. Off by default, because
+	// the switch is the operator's opt-in to being managed from outside - an
+	// instance nobody turned it on for stays invisible to fleet tooling, and
+	// the existing REST API remains the only way in.
+	Controller Controller
 
 	// User is WEB_UI_USER as configured, and empty when it is unset - which
 	// is what lets the first-run page ask for a login name instead of
@@ -179,7 +178,7 @@ func FromEnv() Settings {
 		EnableObfuscation:    true,
 		SuspendCheckInterval: time.Minute,
 		Pprof:                parseBool(os.Getenv("WEB_UI_PPROF")),
-		ControllerMode:       parseBool(os.Getenv("WEB_UI_CONTROLLER")),
+		Controller:           controllerFromEnv(),
 		// Unset by default, and empty stays empty: with no name
 		// configured the first-run page asks for one. See adminpw.OpenUser
 		// for the resolution order.
