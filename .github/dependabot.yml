@@ -1,5 +1,5 @@
 # Dependabot keeps the things this project does not write itself current: the
-# actions every workflow pins by commit, the two Go modules and the images the
+# actions every workflow pins by commit, both Go modules and the images the
 # Dockerfile builds from. A pin is only useful if something moves it, and moving
 # it by hand is what gets forgotten.
 #
@@ -21,17 +21,6 @@ updates:
 
   - package-ecosystem: gomod
     directory: /
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: deps
-    groups:
-      go:
-        patterns: ["*"]
-
-  - package-ecosystem: gomod
-    directory: /web-ui
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
