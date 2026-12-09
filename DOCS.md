@@ -1788,8 +1788,8 @@ needs no login. To run your own build instead, `make run` or
 The CI job prints the pulled image's compressed size on every build, with a
 warning above 40 MB; it has been around 41 MB. No nginx, no supervisor, and no
 language runtime beyond what `awg-quick` itself needs (bash, `ip`, `iptables`,
-`resolvconf`). Most of the size is the front end; [Components](#components)
-breaks down the bundle and the two CJK faces.
+`resolvconf`). Most of the size is the AmneziaWG engine built from source;
+[Components](#components) breaks the image down.
 
 The upstream AmneziaWG versions are pinned in the `Dockerfile`
 (`AWG_GO_VERSION` and `AWG_TOOLS_VERSION`), so a rebuild cannot silently pick up
@@ -2830,9 +2830,10 @@ has the encrypted archive in one file.
 
 `docker compose pull && docker compose up -d` from the directory holding the
 compose file. State is untouched, and the container brings the servers it finds
-back up on its own; VPN clients reconnect by themselves. A browser tab left open from the previous version can still read,
-but its writes are refused until it is reloaded, because the old bundle never
-sends the CSRF token the new one expects.
+back up on its own; VPN clients reconnect by themselves. A browser tab left open
+from the previous version can still read, but its writes are refused until it is
+reloaded, because a tab keeps the modules it loaded and they do not know the
+token the new page carries.
 
 The package keeps one build, so an upgrade that has to wait means saving the
 image you run now; [Deploying in Docker](#deploying-in-docker) covers that, and

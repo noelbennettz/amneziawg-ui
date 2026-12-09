@@ -53,7 +53,7 @@ truth for such a build: it did not record where it came from.
 
 Then this directory grows one file per version (`1.0.0.md`, `1.1.0.md`, …) with
 what changed and what it means for an upgrade, the `VERSION` build argument
-carries the same number as the git tag, and the frontend's
-`web-ui/FyneApp.toml` (which already takes its `Version` from the newest tag)
-shows it in the header. Nothing here has to be backfilled: the fields already
-exist, only the meaning of `version` would change.
+carries the same number as the git tag, and `/api/version` answers with it —
+the image is built with `git describe`, so the number the tag carries is the
+number the binary reports. Nothing here has to be backfilled: the fields
+already exist, only the meaning of `version` would change.

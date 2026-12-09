@@ -20,7 +20,7 @@ amnezialink, publicip, config, sysinfo}`:
   its strings from `setup.go`, and the middleware that guards every route but
   `/status`, `/login`, `/logout` and `/setup`
 - `security` — the response headers and the CSP nonce, which is generated once
-  per process and written into the loader page
+  per process and carried by the two inline blocks of the panel document
 - `audit` — logins, logouts, rejected writes and API changes, as JSON lines in
   `/etc/amnezia/audit.log`; off unless `WEB_UI_AUDIT_LOG` is set
 - `manager` — the state and the operations on it; the only package that
