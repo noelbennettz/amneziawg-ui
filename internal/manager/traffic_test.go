@@ -2,6 +2,7 @@ package manager
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,6 +124,43 @@ func TestTrafficSnapshotIsSharedForAMoment(t *testing.T) {
 	m.TrafficSnapshot()
 	m.TrafficSnapshot()
 
+	if len(run.Commands) != 1 {
+		t.Errorf("ran %d commands, want 1: %v", len(run.Commands), run.Commands)
+	}
+}
+
+// A panel with more than one server asks awg once for all of them: the kernel
+// dumps every peer table either way, so the poll costs one process instead of
+// one per server, every few seconds, for every open tab.
+func TestTrafficSnapshotAsksOnceForEveryInterface(t *testing.T) {
+	m, run := newTestManager(t)
+	alice, _, err := m.AddClient("s1", api.AddClientRequest{Name: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.cfg.Servers = append(m.cfg.Servers, api.Server{
+		ID: "s2", Name: "srv2", Interface: "wg-second", ConfigPath: m.cfg.Servers[0].ConfigPath,
+		Subnet: "10.0.2.0/24", ServerIP: "10.0.2.1", MTU: 1280, Port: 54846, Clients: []api.Client{},
+	})
+
+	handshake := strconv.FormatInt(time.Now().Add(-time.Minute).Unix(), 10)
+	run.Commands = nil
+	run.Stub("/usr/bin/awg show all dump", strings.Join([]string{
+		"wg-test-absent\tPRIV1\tPUB1\t54844\toff",
+		"wg-test-absent\t" + alice.ClientPublicKey + "\t(none)\t203.0.113.5:1\t10.0.1.2/32\t" + handshake + "\t1024\t2048\toff",
+		"wg-second\tPRIV2\tPUB2\t54846\toff",
+	}, "\n"))
+
+	snap := m.TrafficSnapshot()
+
+	if got := snap.ClientTraffic["s1"][alice.ID]; got.Received != "1.00 KB" || got.Sent != "2.00 KB" || !got.Online {
+		t.Errorf("alice = %+v", got)
+	}
+	// The second interface has no peers: it is still up, and reported with
+	// zeros rather than left out.
+	if _, ok := snap.ServerTraffic["s2"]; !ok {
+		t.Errorf("server traffic = %+v, want an entry for s2", snap.ServerTraffic)
+	}
 	if len(run.Commands) != 1 {
 		t.Errorf("ran %d commands, want 1: %v", len(run.Commands), run.Commands)
 	}

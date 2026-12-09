@@ -96,6 +96,43 @@ func (m *Manager) copyServers() []api.Server {
 	return out
 }
 
+// trafficServer is what one poll of the counters needs from a server: which
+// one it is, which interface carries its peers, and the identity of each
+// client, which is the key its counters are filed under.
+//
+// It is a projection rather than a copyServers because that poll runs every few
+// seconds for every open tab, and a detached copy clones every client's
+// I-settings map - two fields of which this pass reads none. Nothing else in
+// the package outside this file and traffic.go sees these types.
+type trafficServer struct {
+	id      string
+	iface   string
+	clients []trafficClient
+}
+
+type trafficClient struct {
+	id        string
+	publicKey string
+}
+
+// copyTrafficSources snapshots what a traffic poll needs, under the read lock
+// and nothing more.
+func (m *Manager) copyTrafficSources() []trafficServer {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	out := make([]trafficServer, len(m.cfg.Servers))
+	for i := range m.cfg.Servers {
+		srv := &m.cfg.Servers[i]
+		sources := trafficServer{id: srv.ID, iface: srv.Interface, clients: make([]trafficClient, len(srv.Clients))}
+		for j := range srv.Clients {
+			sources.clients[j] = trafficClient{id: srv.Clients[j].ID, publicKey: srv.Clients[j].ClientPublicKey}
+		}
+		out[i] = sources
+	}
+	return out
+}
+
 // cloneServer detaches a server from the config: a plain copy would still
 // share the Clients slice and the obfuscation parameters, which the next
 // request is free to mutate while the result is being serialised.

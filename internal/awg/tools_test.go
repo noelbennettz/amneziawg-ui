@@ -95,6 +95,85 @@ func TestInterfaceUpAsksTheKernel(t *testing.T) {
 	}
 }
 
+// `awg show all dump` carries every interface's peers in one answer, with the
+// interface name in front of each field group: one process for the whole
+// traffic poll instead of one per server.
+func TestParseAllPeerDump(t *testing.T) {
+	now := time.Unix(1_700_000_100, 0)
+	output := strings.Join([]string{
+		"wg-1\tPRIV1\tPUB1\t51820\toff",
+		"wg-1\tPEER1\t(none)\t203.0.113.5:1\t10.0.1.2/32\t1700000040\t1024\t2048\toff",
+		"wg-2\tPRIV2\tPUB2\t51821\toff",
+	}, "\n")
+
+	peers, ok := awg.ParseAllPeerDump(output, now)
+	if !ok {
+		t.Fatalf("the batch dump was refused: %q", output)
+	}
+	if len(peers) != 2 {
+		t.Fatalf("interfaces = %d, want 2: %v", len(peers), peers)
+	}
+	got := peers["wg-1"]["PEER1"]
+	if got.RXBytes != 1024 || got.TXBytes != 2048 || got.Endpoint != "203.0.113.5:1" {
+		t.Errorf("PEER1 = %+v", got)
+	}
+	if want := "1 minute, 0 seconds ago"; got.LastHandshake != want {
+		t.Errorf("PEER1 handshake = %q, want %q", got.LastHandshake, want)
+	}
+	// An interface with no peers is up, not missing: the card shows a live
+	// server with zeros.
+	if empty, ok := peers["wg-2"]; !ok || len(empty) != 0 {
+		t.Errorf("wg-2 = %v, want an interface with no peers", peers["wg-2"])
+	}
+}
+
+// A dump that is not the format above must not be reported as traffic: the
+// caller asks per interface instead of inventing counters.
+func TestParseAllPeerDumpRefusesAnotherFormat(t *testing.T) {
+	if _, ok := awg.ParseAllPeerDump("wg-1 alternative-format\tline", time.Now()); ok {
+		t.Error("an unknown line shape was accepted as a peer dump")
+	}
+}
+
+func TestShowPeersAllAnswersInOneCommand(t *testing.T) {
+	run := awgtest.New().Stub("/usr/bin/awg show all dump",
+		"wg-1\tPRIV1\tPUB1\t51820\toff\n"+
+			"wg-1\tPEER1\t(none)\t(none)\t10.0.1.2/32\t0\t7\t9\toff\n"+
+			"wg-2\tPRIV2\tPUB2\t51821\toff")
+	tools := awg.New(run)
+
+	peers, ok := tools.ShowPeersAll()
+	if !ok {
+		t.Fatal("the batch dump was refused")
+	}
+	if peers["wg-1"]["PEER1"].RXBytes != 7 || peers["wg-1"]["PEER1"].TXBytes != 9 {
+		t.Errorf("wg-1 peers = %v", peers["wg-1"])
+	}
+	if len(peers["wg-2"]) != 0 {
+		t.Errorf("wg-2 peers = %v, want none", peers["wg-2"])
+	}
+	if len(run.Commands) != 1 {
+		t.Errorf("ran %d commands, want 1: %v", len(run.Commands), run.Commands)
+	}
+}
+
+// An awg without the batch form is asked once, not on every poll: tools change
+// with the image, and a probe per poll would be a failing process every few
+// seconds.
+func TestShowPeersAllRemembersARefusal(t *testing.T) {
+	run := awgtest.New().Fail("/usr/bin/awg show all dump", awgtest.ErrNotInstalled)
+	tools := awg.New(run)
+
+	for range 3 {
+		if _, ok := tools.ShowPeersAll(); ok {
+			t.Fatal("an unsupported batch dump was reported as an answer")
+		}
+	}
+	if len(run.Commands) != 1 {
+		t.Errorf("ran %d commands, want 1: %v", len(run.Commands), run.Commands)
+	}
+}
+
 // Without the binaries the fallback keys must still be well-formed, so the
 // config can be written and read back on a development machine.
 func TestKeyGenerationFallsBackToRandomKeys(t *testing.T) {

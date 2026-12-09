@@ -490,6 +490,10 @@ func exchangeUDP(upstream string, port int, query []byte, timeout time.Duration)
 		return nil, err
 	}
 
+	// The buffer stays off the heap: net.UDPConn.Read does not keep it, so the
+	// compiler keeps the 64 KiB in this frame instead of handing the garbage
+	// collector a fresh one per query. A sync.Pool here would put it back on
+	// the heap and buy nothing.
 	buf := make([]byte, 65535)
 	for {
 		n, err := conn.Read(buf)

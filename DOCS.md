@@ -464,10 +464,11 @@ exchange — and `Options.MaxConcurrent` (Go API) moves the line.
 *   Status and traffic refresh by REST polling: the counters every 5 seconds
     with one `GET /api/traffic` request, the server list every 30 seconds (and
     right after every action from that tab). A hidden tab skips its rounds and
-    refreshes as soon as it is visible again, and the backend answers a traffic
-    request from a three-second cache so several tabs do not run `awg` once
-    each. No sockets: a wasm build has no TCP stack, and the browser hands you
-    `fetch` for free, the session cookie included
+    refreshes as soon as it is visible again; while it is hidden it holds no
+    timers at all, so a background tab costs no CPU. The backend answers a
+    traffic request from a three-second cache so several tabs do not run `awg`
+    once each. No sockets: a wasm build has no TCP stack, and the browser hands
+    you `fetch` for free, the session cookie included
 *   All request and response structs live in `web-ui/api`. The backend imports
     the same package through a `replace` directive, so the two sides cannot
     drift apart
@@ -930,13 +931,16 @@ response — what the frontend polls every 5 seconds:
 ```
 
 Every value is a snapshot: `rx_bytes`/`tx_bytes` and `cpu` are cumulative
-counters since the interface came up and since the system booted, and the panel
-derives the rate and the CPU load from the difference between two consecutive
-responses. The server and client bytes come from one source,
-`awg show <iface> dump` (falling back to `awg show <iface>` plus
-`awg show <iface> transfer` on an `awg` without `dump`): the server is the sum
-over its peers, so its figure always equals the sum of the client rows (peers
-written into the `.conf` outside the panel count in the sum but get no row).
+counters since the interface came up and since the system booted, and the
+derived figures are differences between two consecutive responses. The server
+and client bytes come from one source: `awg show all dump` when the installation
+runs more than one server, which answers for every interface in one process, and
+`awg show <iface> dump` per server otherwise (falling back to
+`awg show <iface>` plus `awg show <iface> transfer` on an `awg` without `dump`).
+The server figure is the sum over its peers, so it always equals the sum of the
+client rows (peers written into the `.conf` outside the panel count in the sum
+but get no row). An `awg` that refuses `show all dump` is asked the per-server
+way from then on; the refusal is remembered until the container restarts.
 Only the page keeps the 5-minute history; the server remembers nothing between
 requests. `storage` is the filesystem under `/etc/amnezia/amneziawg` (the
 config volume), `memory` is as `free` reports it (used = total − available). A

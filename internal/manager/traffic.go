@@ -40,38 +40,40 @@ const quietTTL = 20 * time.Second
 // collectTraffic walks every server and asks awg for its peers. Servers that
 // are down contribute no entry at all; the page keeps the last counters it
 // showed for their clients and only clears their presence lights.
+//
+// The peers come from one `awg show all dump` when there is more than one
+// interface to ask about, and from one call per interface otherwise: the kernel
+// dumps a peer table per call either way, so the saving is the processes - a
+// poll every five seconds for every open tab should not cost two forks per
+// server. An awg without that form is asked the old way, once per interface.
 func (m *Manager) collectTraffic() api.TrafficSnapshot {
-	servers := m.copyServers()
+	servers := m.copyTrafficSources()
+	dump, batched := m.peersForAll(len(servers))
 
 	clientTraffic := map[string]map[string]api.ClientTraffic{}
 	serverTraffic := map[string]api.InterfaceTraffic{}
 	for i := range servers {
 		srv := &servers[i]
-		if m.isQuiet(srv.Interface) {
-			continue
-		}
-		peers := m.tools.ShowPeers(srv.Interface)
-		if peers == nil {
-			m.markQuiet(srv.Interface)
+		peers, ok := m.peersOf(srv.iface, dump, batched)
+		if !ok {
 			continue
 		}
 		// Peers coming back is the interface being up, and this poll is
 		// the most frequent one: noting it here is what keeps the uptime
 		// running from the first sighting.
-		m.wake(srv.Interface)
-		m.noteServerStatus(srv.Interface, "running")
+		m.noteServerStatus(srv.iface, "running")
 		if t := peerTraffic(srv, peers); len(t) > 0 {
-			clientTraffic[srv.ID] = t
+			clientTraffic[srv.id] = t
 		}
 		var rx, tx uint64
 		for _, p := range peers {
 			rx += p.RXBytes
 			tx += p.TXBytes
 		}
-		serverTraffic[srv.ID] = api.InterfaceTraffic{
+		serverTraffic[srv.id] = api.InterfaceTraffic{
 			RX: api.FormatBytes(float64(rx)), TX: api.FormatBytes(float64(tx)),
 			RXBytes: rx, TXBytes: tx,
-			UptimeSeconds: m.interfaceUptime(srv.Interface),
+			UptimeSeconds: m.interfaceUptime(srv.iface),
 		}
 	}
 
@@ -83,6 +85,45 @@ func (m *Manager) collectTraffic() api.TrafficSnapshot {
 	}
 }
 
+// peersForAll asks awg about every interface at once, and reports false when
+// the caller should ask per interface instead: there is a single interface to
+// ask about, or the installed awg does not have the batch form.
+func (m *Manager) peersForAll(count int) (map[string]map[string]awg.PeerStats, bool) {
+	if count < 2 {
+		return nil, false
+	}
+	return m.tools.ShowPeersAll()
+}
+
+// peersOf is one server's peer counters, from the batch answer when there is
+// one and from its own call otherwise. ok is false when the interface has
+// nothing to report - it is down, or it is inside the quiet window a failed
+// call bought - and the caller skips it.
+func (m *Manager) peersOf(iface string, dump map[string]map[string]awg.PeerStats, batched bool) (map[string]awg.PeerStats, bool) {
+	if batched {
+		// An interface the answer does not name is one the kernel does not
+		// have: nothing to ask again, and nothing to report.
+		peers, ok := dump[iface]
+		if !ok {
+			m.markQuiet(iface)
+			return nil, false
+		}
+		m.wake(iface)
+		return peers, true
+	}
+
+	if m.isQuiet(iface) {
+		return nil, false
+	}
+	peers := m.tools.ShowPeers(iface)
+	if peers == nil {
+		m.markQuiet(iface)
+		return nil, false
+	}
+	m.wake(iface)
+	return peers, true
+}
+
 // onlineWindow is how old a handshake may be for the peer to count as
 // online. WireGuard renews the session every two minutes while traffic
 // flows and drops the keys after three (REJECT_AFTER_TIME): a peer quiet for
@@ -91,15 +132,15 @@ const onlineWindow = 3 * time.Minute
 
 // peerTraffic joins what `awg show` reports with the clients the server
 // owns, keyed by client ID. srv is a snapshot, so no lock is needed.
-func peerTraffic(srv *api.Server, peers map[string]awg.PeerStats) map[string]api.ClientTraffic {
-	result := map[string]api.ClientTraffic{}
+func peerTraffic(srv *trafficServer, peers map[string]awg.PeerStats) map[string]api.ClientTraffic {
+	result := make(map[string]api.ClientTraffic, len(srv.clients))
 	now := time.Now()
-	for _, c := range srv.Clients {
-		p, ok := peers[c.ClientPublicKey]
+	for _, c := range srv.clients {
+		p, ok := peers[c.publicKey]
 		if !ok {
 			p = awg.PeerStats{LastHandshake: "Never"}
 		}
-		result[c.ID] = api.ClientTraffic{
+		result[c.id] = api.ClientTraffic{
 			Received:      api.FormatBytes(float64(p.RXBytes)),
 			Sent:          api.FormatBytes(float64(p.TXBytes)),
 			LastHandshake: p.LastHandshake,

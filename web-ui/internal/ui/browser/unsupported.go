@@ -23,6 +23,14 @@ func Visible() bool {
 	panic(unsupportedPlatform)
 }
 
+func Visibility() <-chan struct{} {
+	panic(unsupportedPlatform)
+}
+
+func WaitForVisible() {
+	panic(unsupportedPlatform)
+}
+
 func CSRFToken() string {
 	panic(unsupportedPlatform)
 }

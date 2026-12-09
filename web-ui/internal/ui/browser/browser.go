@@ -35,6 +35,29 @@ func Visible() bool {
 	return js.Global().Get("document").Get("visibilityState").String() != "hidden"
 }
 
+// Visibility is the channel WaitForVisible reads: it is closed the moment the
+// page is in front of the user again, and every caller waiting on it wakes at
+// once. The polling loops select on it against their own timer, which is how a
+// round that is parked comes back as soon as the tab does.
+func Visibility() <-chan struct{} {
+	return pageVisibility.wait()
+}
+
+// WaitForVisible parks the caller until the page is visible again, and returns
+// at once if it already is.
+//
+// The channel is taken before the check: a wake-up that lands in between closes
+// the one this caller holds instead of being lost, and the check covers the
+// transition that already happened. Off the browser there is nothing to wait
+// for - the window is always in front - see unsupported.go.
+func WaitForVisible() {
+	wake := pageVisibility.wait()
+	if Visible() {
+		return
+	}
+	<-wake
+}
+
 // CSRFToken is the double-submit token the panel handed the browser in a
 // cookie. The page is the only place it can be read - a cookie another site
 // cannot read is one another site cannot echo - so every write sends it back

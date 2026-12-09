@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -24,6 +25,13 @@ type Tools struct {
 
 	// BinDir is where awg and awg-quick are installed.
 	BinDir string
+
+	// batchUnsupported records that the installed awg refused `show all
+	// dump`, so no later poll probes for it again. Guarded by batchMu
+	// because the traffic poll and the quota pass both ask, on goroutines of
+	// their own.
+	batchMu          sync.Mutex
+	batchUnsupported bool
 }
 
 // New returns Tools issuing commands through run, with the container's
@@ -331,6 +339,84 @@ func (t *Tools) ShowPeers(iface string) map[string]PeerStats {
 	return peers
 }
 
+// ShowPeersAll reads the peers of every interface in one call - `awg show all
+// dump` - and keys them by interface name. ok is false when the installed awg
+// does not answer that form; the caller then asks per interface, which is what
+// the panel did before.
+//
+// It exists for the traffic poll, the one read that runs every few seconds for
+// every open tab: `show <iface> dump` costs a process per interface, and the
+// kernel dumps each interface's peer table whether or not the caller needed
+// the others. One call has the same kernel work and one process instead of N.
+// A panel with a single server gains nothing from it and does not ask.
+//
+// A refusal is remembered for the life of the process: amneziawg-tools changes
+// only with the image, so probing again on the next poll would be one failed
+// process every few seconds for a form that is not there.
+func (t *Tools) ShowPeersAll() (map[string]map[string]PeerStats, bool) {
+	t.batchMu.Lock()
+	unsupported := t.batchUnsupported
+	t.batchMu.Unlock()
+	if unsupported {
+		return nil, false
+	}
+
+	awg := filepath.Join(t.BinDir, "awg")
+	dump, err := t.run.Run(awg + " show all dump")
+	peers, ok := map[string]map[string]PeerStats(nil), false
+	if err == nil {
+		peers, ok = ParseAllPeerDump(dump, time.Now())
+	}
+	if !ok {
+		t.batchMu.Lock()
+		t.batchUnsupported = true
+		t.batchMu.Unlock()
+		return nil, false
+	}
+	return peers, true
+}
+
+// ParseAllPeerDump reads `awg show all dump`, whose lines carry the interface
+// name in front of every field group `show <iface> dump` prints:
+//
+//	<iface> <privkey> <pubkey> <port> <fwmark>                      (interface)
+//	<iface> <pubkey> <psk> <endpoint> <allowed ips> <handshake> <rx> <tx> <keepalive>
+//
+// An interface the output does not name is one the kernel does not have, and
+// one named with no peer line is up with no peers: it gets an empty map, not a
+// missing entry, because the card shows a live server with zeros. A line of
+// neither shape means this is not the format above - ok is false and the caller
+// falls back to asking per interface rather than reporting invented traffic.
+func ParseAllPeerDump(output string, now time.Time) (map[string]map[string]PeerStats, bool) {
+	peers := map[string]map[string]PeerStats{}
+	for line := range strings.SplitSeq(output, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		fields := strings.Split(line, "\t")
+		switch len(fields) {
+		case 5: // an interface with no peers
+			name := strings.TrimSpace(fields[0])
+			if _, seen := peers[name]; !seen {
+				peers[name] = map[string]PeerStats{}
+			}
+		case 9: // one peer
+			name := strings.TrimSpace(fields[0])
+			key, stats, ok := peerDumpStats(fields[1:], now)
+			if !ok {
+				continue
+			}
+			if peers[name] == nil {
+				peers[name] = map[string]PeerStats{}
+			}
+			peers[name][key] = stats
+		default:
+			return nil, false
+		}
+	}
+	return peers, true
+}
+
 // ParsePeerDump reads `awg show <iface> dump`, whose peer lines are
 //
 //	<pubkey> <psk> <endpoint> <allowed ips> <handshake> <rx> <tx> <keepalive>
@@ -342,25 +428,37 @@ func ParsePeerDump(output string, now time.Time) map[string]PeerStats {
 	peers := map[string]PeerStats{}
 	for line := range strings.SplitSeq(output, "\n") {
 		fields := strings.Split(line, "\t")
-		if len(fields) < 7 {
+		key, stats, ok := peerDumpStats(fields, now)
+		if !ok {
 			continue
 		}
-		rx, errRX := strconv.ParseUint(strings.TrimSpace(fields[5]), 10, 64)
-		tx, errTX := strconv.ParseUint(strings.TrimSpace(fields[6]), 10, 64)
-		if errRX != nil || errTX != nil {
-			continue
-		}
-		stats := PeerStats{RXBytes: rx, TXBytes: tx, LastHandshake: "Never"}
-		if endpoint := strings.TrimSpace(fields[2]); endpoint != "(none)" {
-			stats.Endpoint = endpoint
-		}
-		if sec, err := strconv.ParseInt(strings.TrimSpace(fields[4]), 10, 64); err == nil && sec > 0 {
-			stats.HandshakeAt = time.Unix(sec, 0)
-			stats.LastHandshake = FormatHandshakeAge(now.Sub(stats.HandshakeAt))
-		}
-		peers[strings.TrimSpace(fields[0])] = stats
+		peers[key] = stats
 	}
 	return peers
+}
+
+// peerDumpStats turns one peer line of a dump into its statistics, from the
+// public key onwards: both forms print the same eight fields, `show all dump`
+// with the interface name in front of them. ok is false for a line that does not
+// carry the two byte counters.
+func peerDumpStats(fields []string, now time.Time) (string, PeerStats, bool) {
+	if len(fields) < 7 {
+		return "", PeerStats{}, false
+	}
+	rx, errRX := strconv.ParseUint(strings.TrimSpace(fields[5]), 10, 64)
+	tx, errTX := strconv.ParseUint(strings.TrimSpace(fields[6]), 10, 64)
+	if errRX != nil || errTX != nil {
+		return "", PeerStats{}, false
+	}
+	stats := PeerStats{RXBytes: rx, TXBytes: tx, LastHandshake: "Never"}
+	if endpoint := strings.TrimSpace(fields[2]); endpoint != "(none)" {
+		stats.Endpoint = endpoint
+	}
+	if sec, err := strconv.ParseInt(strings.TrimSpace(fields[4]), 10, 64); err == nil && sec > 0 {
+		stats.HandshakeAt = time.Unix(sec, 0)
+		stats.LastHandshake = FormatHandshakeAge(now.Sub(stats.HandshakeAt))
+	}
+	return strings.TrimSpace(fields[0]), stats, true
 }
 
 // FormatHandshakeAge words an age the way `awg show` does: every non-zero unit

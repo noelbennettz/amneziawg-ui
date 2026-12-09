@@ -168,3 +168,49 @@ func TestAddClientTakesAnExpiryAndALimit(t *testing.T) {
 		t.Error("a malformed expiry was accepted")
 	}
 }
+
+// A quota pass over two servers reads both interfaces in one call, the way the
+// traffic poll does: the minute that books the traffic should not cost a
+// process per server on top of the one the poll already ran.
+func TestQuotaPassAsksOnceForEveryInterface(t *testing.T) {
+	m, run := newTestManager(t)
+	first, _, err := m.AddClient("s1", api.AddClientRequest{Name: "a", TrafficLimit: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.cfg.Servers = append(m.cfg.Servers, api.Server{
+		ID: "s2", Name: "srv2", Interface: "wg-second", ConfigPath: m.cfg.Servers[0].ConfigPath,
+		Subnet: "10.0.2.0/24", ServerIP: "10.0.2.1", MTU: 1280, Port: 54846,
+		Clients: []api.Client{{ID: "c2", Name: "b", ClientPublicKey: "PUBSECOND", TrafficLimit: 1 << 20}},
+	})
+
+	run.Commands = nil
+	run.Stub("/usr/bin/awg show all dump",
+		"wg-test-absent\tPRIV1\tPUB1\t54844\toff\n"+
+			"wg-test-absent\t"+first.ClientPublicKey+"\t(none)\t(none)\t10.0.1.2/32\t0\t1000\t500\toff\n"+
+			"wg-second\tPRIV2\tPUB2\t54846\toff\n"+
+			"wg-second\tPUBSECOND\t(none)\t(none)\t10.0.2.2/32\t0\t70\t30\toff")
+
+	if !m.accrueTraffic() {
+		t.Fatal("the first sample of both servers should have been recorded")
+	}
+	if len(run.Commands) != 1 {
+		t.Errorf("ran %d commands, want 1: %v", len(run.Commands), run.Commands)
+	}
+
+	// Both baselines were taken from that one answer, so the second reading
+	// is a difference against it.
+	run.Stub("/usr/bin/awg show all dump",
+		"wg-test-absent\tPRIV1\tPUB1\t54844\toff\n"+
+			"wg-test-absent\t"+first.ClientPublicKey+"\t(none)\t(none)\t10.0.1.2/32\t0\t1600\t900\toff\n"+
+			"wg-second\tPRIV2\tPUB2\t54846\toff\n"+
+			"wg-second\tPUBSECOND\t(none)\t(none)\t10.0.2.2/32\t0\t270\t130\toff")
+	m.accrueTraffic()
+
+	if got, _ := m.Client("s1", first.ID); got.TrafficUsed != 1000 {
+		t.Errorf("first client used = %d, want 1000", got.TrafficUsed)
+	}
+	if got, _ := m.Client("s2", "c2"); got.TrafficUsed != 300 {
+		t.Errorf("second client used = %d, want 300", got.TrafficUsed)
+	}
+}

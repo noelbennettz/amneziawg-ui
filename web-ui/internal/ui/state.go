@@ -241,16 +241,24 @@ func (u *UI) Start() {
 // interval. While it stays hidden the polls are skipped altogether: every one
 // of them is a set of awg commands on the server for a page nobody is looking
 // at.
+//
+// Waiting is one timer and one channel, not a 500 ms step through the interval:
+// three loops stepping would read the document six times a second for as long
+// as the page is open, and a hidden tab would keep waking the wasm scheduler on
+// a timer the browser throttles but never stops. Parked on the channel, a hidden
+// loop asks for nothing until the browser reports the page back.
 func wait(d time.Duration) {
-	deadline := time.Now().Add(d)
-	wasHidden := !browser.Visible()
-	for time.Now().Before(deadline) {
-		hidden := !browser.Visible()
-		if wasHidden && !hidden {
-			return
-		}
-		wasHidden = hidden
-		time.Sleep(500 * time.Millisecond)
+	wake := browser.Visibility()
+	if !browser.Visible() {
+		browser.WaitForVisible()
+		return
+	}
+
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-wake:
 	}
 }
 

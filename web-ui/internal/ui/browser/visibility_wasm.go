@@ -8,6 +8,10 @@ import (
 	"fyne.io/fyne/v2"
 )
 
+// pageVisibility is the channel the polling loops park on; see visibility.go
+// for why it exists and what it replaced.
+var pageVisibility = &visibilitySignal{visible: make(chan struct{})}
+
 // installVisibilityRepaint fixes the page going dead after the tab has been in
 // the background (another tab in front, the window minimised) for longer than
 // a minute: once it is back, nothing on it updates and nothing reacts to
@@ -47,6 +51,10 @@ func installVisibilityRepaint(a fyne.App) {
 		if document.Get("visibilityState").String() != "visible" {
 			return nil
 		}
+		// The polling loops park here while the page is hidden. They are
+		// woken before the repaint is scheduled, so the first thing the
+		// returning tab does is ask the backend for what it missed.
+		pageVisibility.notify()
 		fyne.Do(func() {
 			for _, w := range a.Driver().AllWindows() {
 				c := w.Canvas()

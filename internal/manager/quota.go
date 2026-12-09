@@ -31,6 +31,10 @@ func (m *Manager) accrueTraffic() bool {
 	servers := m.copyServers()
 	now := time.Now().Unix()
 
+	// The same batch the traffic poll uses: a pass that has to read several
+	// interfaces asks once for all of them.
+	dump, batched := m.peersForAll(quotaServerCount(servers))
+
 	type sample struct {
 		serverID, clientID string
 		rx, tx             uint64
@@ -44,15 +48,10 @@ func (m *Manager) accrueTraffic() bool {
 		if !slices.ContainsFunc(srv.Clients, func(c api.Client) bool { return c.TrafficLimit > 0 }) {
 			continue
 		}
-		if m.isQuiet(srv.Interface) {
+		peers, ok := m.peersOf(srv.Interface, dump, batched)
+		if !ok {
 			continue
 		}
-		peers := m.tools.ShowPeers(srv.Interface)
-		if peers == nil {
-			m.markQuiet(srv.Interface)
-			continue
-		}
-		m.wake(srv.Interface)
 		for _, c := range srv.Clients {
 			if c.TrafficLimit == 0 {
 				continue
@@ -84,6 +83,18 @@ func (m *Manager) accrueTraffic() bool {
 		}
 	}
 	return changed
+}
+
+// quotaServerCount is how many servers a quota pass has to read, which is what
+// decides whether one batch call is worth it.
+func quotaServerCount(servers []api.Server) int {
+	n := 0
+	for i := range servers {
+		if slices.ContainsFunc(servers[i].Clients, func(c api.Client) bool { return c.TrafficLimit > 0 }) {
+			n++
+		}
+	}
+	return n
 }
 
 // accrueClient folds one counter reading into a client's total. The first

@@ -25,9 +25,16 @@ amnezialink, publicip, config, sysinfo}`:
   `/etc/amnezia/audit.log`; off unless `WEB_UI_AUDIT_LOG` is set
 - `manager` — the state and the operations on it; the only package that
   takes the config lock. One file per subject (`servers.go`, `clients.go`,
-  `quota.go`, `suspend.go`, `reconcile.go`, …)
+  `quota.go`, `suspend.go`, `reconcile.go`, …). Reads that leave the lock are
+  detached copies (`snapshot.go`), except the traffic pass, which takes a
+  projection of the two fields it reads (`trafficServer`): it runs every few
+  seconds and a full copy clones every client's I-settings map for nothing
 - `awg` — the only package that shells out, behind the `Runner` interface;
-  tests use `awg/awgtest` instead of the host
+  tests use `awg/awgtest` instead of the host. The peer counters - the one read
+  that runs on a timer - come from a single `awg show all dump` when there is
+  more than one interface to ask about (`ShowPeersAll`), and from one call per
+  interface otherwise, including on an `awg` that refuses the batch form (the
+  refusal is remembered for the life of the process)
 - `dnsproxy` — the per-server DNS proxy bound to the tunnel addresses; it caches
   answers for the TTLs the answer itself carries (`cache.go`), coalesces
   identical questions that are in flight, and drops - never queues - a query
@@ -70,10 +77,10 @@ holds two kinds of thing. The DOM helpers the UI calls by name (the origin,
 opening a link, handing over a file) and the page-level setup: `main.go` calls
 `browser.Install()` before the window starts, which adds the viewport meta,
 the on-screen keyboard, drag scrolling, a wheel event per frame, non-ASCII key
-delivery, a clipboard that survives plain http, and the repaint a hidden tab
-needs. Each of those is its own file and opens with the upstream behaviour it
-answers and when it can be dropped, because they are the panel's half of the
-browser contract — not patches kept away from the UI code.
+delivery, a clipboard that survives plain http, and the wake and repaint a
+hidden tab needs. Each of those is its own file and opens with the upstream
+behaviour it answers and when it can be dropped, because they are the panel's
+half of the browser contract — not patches kept away from the UI code.
 
 Build the bundle with `make web-ui`; it lands in `web-ui/wasm`, which the
 server serves straight off disk under the relative path `./web-ui/wasm`.
