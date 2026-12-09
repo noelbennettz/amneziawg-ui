@@ -115,11 +115,11 @@ type Settings struct {
 	// Pprof mounts /debug/pprof behind the same credentials as the API.
 	Pprof bool
 
-	// Controller is the switch, the token and the heartbeat of a central
-	// control panel: see Controller in controller.go. Off by default, because
-	// the switch is the operator's opt-in to being managed from outside - an
-	// instance nobody turned it on for stays invisible to fleet tooling, and
-	// the existing REST API remains the only way in.
+	// Controller is how this installation is managed from a central control
+	// panel: the switch that publishes it for a panel to call in, the token
+	// such a panel sends, and the receiver this installation posts beats to.
+	// See Controller in controller.go - pull, push, or both, read off the
+	// same variables.
 	Controller Controller
 
 	// User is WEB_UI_USER as configured, and empty when it is unset - which

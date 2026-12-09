@@ -124,10 +124,21 @@ E2E_NAME_NOAUTO   ?= awgui-test-noautostart
 E2E_VOLUME_NOAUTO ?= awgui-test-noautostart-data
 E2E_PORT_NOAUTO   ?= 51837
 E2E_URL_NOAUTO    ?= http://localhost:$(E2E_PORT_NOAUTO)
-# The second instance is also the one started in controller mode, so the scoped
+# A third instance, started the other way: no switch, a token and a receiver, so
+# it only calls out. The receiver is a port nothing listens on inside its own
+# container, so every beat fails by design - which is what proves the sender
+# runs in the real binary and that a failed beat costs a log line and no more.
+# Its own port and volume again.
+E2E_NAME_PUSH   ?= awgui-test-push
+E2E_VOLUME_PUSH ?= awgui-test-push-data
+E2E_PORT_PUSH   ?= 51838
+E2E_URL_PUSH    ?= http://localhost:$(E2E_PORT_PUSH)
+# The second instance is also the one started in pull mode, so the scoped
 # token is exercised through the real guard and the real route table rather than
-# a unit test's fake. Long enough for the 32-character floor, and no character
-# make or compose would expand.
+# a unit test's fake. The third sends the same value out, and nothing on it
+# accepts it - one token, to show that the two directions are not the same
+# credential. Long enough for the 32-character floor, and no character make or
+# compose would expand.
 E2E_CONTROLLER_TOKEN ?= 0f6a2c1d4e8b7a90c3d5e2f1a4b6c8d0
 # argon2id hash of "not-the-default-password" - the password the tests log in
 # with. Not "changeme": the panel refuses that one at startup, so a test
@@ -147,7 +158,7 @@ E2E_BUILD_FLAGS ?=
 
 .PHONY: e2e
 e2e: e2e-reset ## Rebuild the test instances from empty volumes and run the browser tests
-	cd e2e && AWG_URL=$(E2E_URL) AWG_URL_NOAUTOSTART=$(E2E_URL_NOAUTO) go test -count=1 -v -timeout $(E2E_TEST_TIMEOUT) .
+	cd e2e && AWG_URL=$(E2E_URL) AWG_URL_NOAUTOSTART=$(E2E_URL_NOAUTO) AWG_URL_PUSH=$(E2E_URL_PUSH) AWG_NAME_PUSH=$(E2E_NAME_PUSH) go test -count=1 -v -timeout $(E2E_TEST_TIMEOUT) .
 
 .PHONY: e2e-reset
 e2e-reset: ## Recreate the test instances from scratch, discarding every server they hold
@@ -168,7 +179,17 @@ e2e-reset: ## Recreate the test instances from scratch, discarding every server 
 		--cap-add NET_ADMIN --device /dev/net/tun \
 		--sysctl net.ipv4.ip_forward=1 --sysctl net.ipv4.conf.all.src_valid_mark=1 \
 		$(E2E_IMAGE)
-	@for url in $(E2E_URL) $(E2E_URL_NOAUTO); do \
+	docker run -d --name $(E2E_NAME_PUSH) -p $(E2E_PORT_PUSH):$(E2E_PORT_PUSH)/tcp \
+		-e WEB_UI_PORT=$(E2E_PORT_PUSH) -e WEB_UI_USER=admin -e 'WEB_UI_PASSWORD=$(E2E_PASSWORD)' \
+		-e AUTO_START_SERVERS=false \
+		-e 'WEB_UI_CONTROLLER_TOKEN=$(E2E_CONTROLLER_TOKEN)' \
+		-e WEB_UI_CONTROLLER_URL=http://127.0.0.1:9/heartbeat \
+		-e WEB_UI_CONTROLLER_HEARTBEAT_SECONDS=10 \
+		-v $(E2E_VOLUME_PUSH):/etc/amnezia \
+		--cap-add NET_ADMIN --device /dev/net/tun \
+		--sysctl net.ipv4.ip_forward=1 --sysctl net.ipv4.conf.all.src_valid_mark=1 \
+		$(E2E_IMAGE)
+	@for url in $(E2E_URL) $(E2E_URL_NOAUTO) $(E2E_URL_PUSH); do \
 		printf 'waiting for %s ' "$$url"; \
 		deadline=$$(( $$(date +%s) + $(E2E_TIMEOUT) )); \
 		until curl -fsS -o /dev/null "$$url/status" 2>/dev/null; do \
@@ -176,6 +197,7 @@ e2e-reset: ## Recreate the test instances from scratch, discarding every server 
 				echo "timed out after $(E2E_TIMEOUT)s"; \
 				docker logs --tail 50 $(E2E_NAME); \
 				docker logs --tail 50 $(E2E_NAME_NOAUTO); \
+				docker logs --tail 50 $(E2E_NAME_PUSH); \
 				exit 1; \
 			fi; \
 			printf '.'; sleep 2; \
@@ -189,8 +211,10 @@ e2e-reset: ## Recreate the test instances from scratch, discarding every server 
 e2e-down: ## Remove the test instances and their volumes
 	@docker rm -f $(E2E_NAME) >/dev/null 2>&1 || true
 	@docker rm -f $(E2E_NAME_NOAUTO) >/dev/null 2>&1 || true
+	@docker rm -f $(E2E_NAME_PUSH) >/dev/null 2>&1 || true
 	@docker volume rm -f $(E2E_VOLUME) >/dev/null 2>&1 || true
 	@docker volume rm -f $(E2E_VOLUME_NOAUTO) >/dev/null 2>&1 || true
+	@docker volume rm -f $(E2E_VOLUME_PUSH) >/dev/null 2>&1 || true
 
 ##@ Profiling
 

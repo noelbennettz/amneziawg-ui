@@ -52,6 +52,10 @@ backend.
   `make e2e` also starts with `WEB_UI_CONTROLLER=true`: a route inside the
   token's scope, one outside it (`403`), and the admin credential beside it;
   skipped when there is no second instance
+- `15_push_mode_test.go` - the *third* instance, started the other way: a token
+  and a receiver and no switch. `/api/instance` is `403`, the token it sends out
+  is `401` coming in, and its container log shows the failed beat and the push
+  mode summary; skipped when there is no third instance
 
 ## Running
 

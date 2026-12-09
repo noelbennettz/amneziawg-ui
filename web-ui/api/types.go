@@ -626,7 +626,13 @@ type BuildInfo struct {
 // of InstanceInfo and the meaning of the capability names in it. A central
 // control panel reads it before anything else and refuses a revision it does
 // not speak, which is what lets the document grow without a second endpoint.
-const ControllerAPIVersion = 1
+//
+// Revision 2 added the two modes, InstanceController.Mode, and the optional
+// inventory a heartbeat carries. Nothing of revision 1 changed shape, so a
+// receiver that only reads revision 1's fields can accept a 2 as well; a
+// controller that refuses what it does not speak by number simply has to know
+// the number first.
+const ControllerAPIVersion = 2
 
 // InstanceInfo is what GET /api/instance answers, and the whole of the
 // controller surface in this release: this installation's identity, what it
@@ -658,6 +664,58 @@ type InstanceInfo struct {
 	// Controller is how the management half is switched, and how much of it
 	// exists: see InstanceController.
 	Controller InstanceController `json:"controller"`
+	// Inventory is what the installation holds, server by server and client
+	// by client, and it is only ever carried by a heartbeat - GET
+	// /api/instance answers without it, because a controller that can call in
+	// reads /api/servers instead.
+	//
+	// It exists because push mode has no call-in: a panel that only receives
+	// beats would otherwise know the counts and never the names. Nothing in
+	// it is a secret: no private key, no preshared key, no config - the types
+	// below have nowhere to put one.
+	Inventory *InstanceInventory `json:"inventory,omitempty"`
+}
+
+// InstanceInventory is one installation's servers and clients as a panel sees
+// them from a beat: enough to draw a fleet and decide what to ask for, and
+// nothing that would let the receiver build a working tunnel on its own.
+type InstanceInventory struct {
+	Servers []InventoryServer `json:"servers"`
+}
+
+// InventoryServer is one server in a beat: identity, where it listens, how it
+// stands, and its clients.
+type InventoryServer struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Protocol     string `json:"protocol"`
+	Status       string `json:"status"`
+	PublicIP     string `json:"public_ip"`
+	Endpoint     string `json:"endpoint"`
+	Port         int    `json:"port"`
+	Subnet       string `json:"subnet"`
+	ClientsCount int    `json:"clients_count"`
+	// Clients is the same list the panel's own dialog shows, minus every
+	// key: a beat that carried a client private key would turn every
+	// receiver into a credential store.
+	Clients []InventoryClient `json:"clients"`
+}
+
+// InventoryClient is one client in a beat: who it is, whether it is on, what it
+// has used and when it expires. Its addresses come with it because that is what
+// a fleet view sorts and searches by; its keys never do.
+type InventoryClient struct {
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Status        string   `json:"status"`
+	ClientIP      string   `json:"client_ip"`
+	AllowedIPs    string   `json:"allowed_ips"`
+	CreatedAt     float64  `json:"created_at"`
+	TrafficUsed   uint64   `json:"traffic_used"`
+	TrafficLimit  uint64   `json:"traffic_limit"`
+	SuspendAt     *float64 `json:"suspend_at,omitempty"`
+	SuspendReason string   `json:"suspend_reason,omitempty"`
+	Imported      bool     `json:"imported,omitempty"`
 }
 
 // InstanceController is the management half of the instance document: the
@@ -665,15 +723,22 @@ type InstanceInfo struct {
 // a token reaches. All of it is deployment configuration, set where the
 // container is started rather than anywhere a session can write.
 type InstanceController struct {
-	// Enabled is WEB_UI_CONTROLLER, always true in a document that was
-	// served at all: the answer to a disabled instance is 403.
+	// Enabled is the switch: true in a document that was served at all,
+	// because the answer to a disabled installation is 403. It says nothing
+	// about a beat, which arrives without the switch.
 	Enabled bool `json:"enabled"`
-	// TokenAuth says "Authorization: Bearer <token>" is accepted, so a
-	// controller needs no admin password. False means the admin credential is
-	// the only way in.
+	// Mode is what the installation's configuration amounts to: "pull" when a
+	// panel may call in, "push" when it only posts beats, "both" when it does
+	// the two. A receiver reads it to know whether the reply's writer can be
+	// called back - in push mode there is no inbound surface to call.
+	Mode string `json:"mode"`
+	// TokenAuth says "Authorization: Bearer <token>" is accepted on this
+	// installation, so a panel needs no admin password. False means the
+	// admin credential is the only way in - always false in push mode, where
+	// the token is only ever sent.
 	TokenAuth bool `json:"token_auth"`
-	// Heartbeat says this installation posts its document to the receiver it
-	// was started with.
+	// Heartbeat says this installation posts its document, and its
+	// inventory, to the receiver it was started with.
 	Heartbeat bool `json:"heartbeat"`
 	// Scopes names what the token may use. The write side of those areas is
 	// the existing REST API, and this list is the whole of it: the panel's

@@ -1176,15 +1176,17 @@ for checking a pulled image against the commit it claims.
 
 `GET /api/instance` — what a central control panel reads to recognise this
 installation and learn what it may do with it. It answers `403` unless the panel
-was started with `WEB_UI_CONTROLLER=true`; the token, the heartbeat and the
-scopes behind it are in [Central control panel](#central-control-panel).
+was started with `WEB_UI_CONTROLLER=true`; the token, the modes, the heartbeat
+and the scopes behind it are in [Central control panel](#central-control-panel).
+An installation in push mode answers the same `403`, because it publishes
+nothing — what it has to say travels on the beat instead.
 
 ```json
 {
   "instance_id": "0b9d2e5c-6a41-4c0e-9c55-2f0f0c7d5e11",
-  "api_version": 1,
-  "version": "2026.12.08",
-  "commit": "827426b",
+  "api_version": 2,
+  "version": "2026.12.09",
+  "commit": "af4cd49",
   "total_servers": 2,
   "total_clients": 8,
   "active_servers": 2,
@@ -1193,8 +1195,9 @@ scopes behind it are in [Central control panel](#central-control-panel).
   "capabilities": ["servers", "clients", "traffic", "settings", "diagnostics", "backup"],
   "controller": {
     "enabled": true,
+    "mode": "pull",
     "token_auth": true,
-    "heartbeat": true,
+    "heartbeat": false,
     "scopes": ["instance", "servers", "clients", "traffic", "diagnostics"]
   }
 }
@@ -1207,7 +1210,9 @@ it — a restore. It is also in `GET /api/system/status` and on the About page.
 not speak. `timestamp` is when the document was composed, which is how a
 receiver tells a live beat from a stale one. `capabilities` names the areas of
 the REST API this build serves; `controller.scopes` names the ones the token
-actually reaches, and the two are not the same list on purpose.
+actually reaches, and the two are not the same list on purpose. `controller.mode`
+is `pull`, `push` or `both` — a receiver reads it before it tries to call back,
+and `token_auth` says whether that call would be accepted.
 
 #### Health check (no credentials)
 
@@ -1217,48 +1222,94 @@ actually reaches, and the two are not the same list on purpose.
 
 The panel is meant to be one of several: a small fleet whose operator wants one
 place to see which installations are alive and to add a server without opening
-each one. Four environment variables are the whole of it, and all four are
-deployment settings — a session cannot turn any of them on.
+each one. There are two ways to be managed, and which one an installation uses
+is read off the same four variables rather than set by a fifth one — a session
+cannot turn any of them on, because they are deployment settings.
+
+| Mode | Variables | Who connects | A published port |
+|------|-----------|--------------|------------------|
+| Pull | `WEB_UI_CONTROLLER=true`, `WEB_UI_CONTROLLER_TOKEN` | the panel calls in | one per installation |
+| Push | `WEB_UI_CONTROLLER_TOKEN`, `WEB_UI_CONTROLLER_URL` | the installation calls out | none |
+| Both | all three | the panel calls in, and the beats also arrive | one per installation |
+
+Pull is the mode with full control: the token opens the tunnel routes, so the
+panel can start a server, add a client or reset a counter over the same API a
+browser uses. It needs the address of every installation, which for a batch
+behind NAT means forwarding a port on each box.
+
+Push is the mode for a batch. The installation only calls out, so nothing is
+published anywhere: `/api/instance` answers `403`, the token it sends is not
+accepted on any route, and the only address that has to be reachable is the
+controller's. It is also read-only from the panel's side — there is no inbound
+surface to write to, and a beat is a report, not a command channel. A fleet
+that wants both the beats and the ability to change things runs both modes: the
+same three lines as push, plus the switch.
 
 | Variable | Meaning |
 |----------|---------|
-| `WEB_UI_CONTROLLER` | The switch. Publishes `GET /api/instance` and makes the token a credential. Off by default; an installation nobody set it on is invisible to fleet tooling. |
-| `WEB_UI_CONTROLLER_TOKEN` | The credential a central panel sends instead of the admin password. At least 32 characters. |
-| `WEB_UI_CONTROLLER_URL` | Where heartbeats are posted: the receiver's own complete endpoint, `http://` or `https://`. |
+| `WEB_UI_CONTROLLER` | The switch, and the pull mode's whole configuration. Publishes `GET /api/instance` and makes the token a credential for the routes in [the scope table](#the-token). Off by default; with no switch this installation publishes nothing and accepts nothing. |
+| `WEB_UI_CONTROLLER_TOKEN` | The credential the panel issued for this installation. At least 32 characters. Pull mode accepts it on the scoped routes; push mode sends it with every beat. |
+| `WEB_UI_CONTROLLER_URL` | Where beats are posted: the receiver's own complete endpoint, `http://` or `https://`. Setting it is what starts push mode. |
 | `WEB_UI_CONTROLLER_HEARTBEAT_SECONDS` | How often a beat goes out. A minute by default, `0` turns the beat off, ten seconds at the least and a day at most. |
 
-A token or a URL without the switch stops the container at startup rather than
-being quietly ignored, and so does a token shorter than 32 characters.
+A configuration that cannot work stops the container at startup instead of being
+quietly ignored: a token with neither a switch nor a receiver to go out to, a
+receiver with no token or with the beat switched off and nothing else to do, a
+token shorter than 32 characters, a receiver that is not an `http(s)` URL.
 
-In `docker-compose.yml` (or `.env`) that is four lines next to the image:
+Push, on each installation of a batch — three lines, no port published:
+
+```yaml
+    environment:
+      WEB_UI_CONTROLLER_TOKEN: "the-token-the-panel-issued"
+      WEB_UI_CONTROLLER_URL: "https://panel.example.com/instances/heartbeat"
+      WEB_UI_CONTROLLER_HEARTBEAT_SECONDS: "60"
+```
+
+Pull, on one installation the panel is allowed to call:
 
 ```yaml
     environment:
       WEB_UI_CONTROLLER: "true"
       WEB_UI_CONTROLLER_TOKEN: "paste-32-random-characters-here"
-      WEB_UI_CONTROLLER_URL: "https://panel.example.com/instances/heartbeat"
-      WEB_UI_CONTROLLER_HEARTBEAT_SECONDS: "60"
 ```
 
-Two calls say whether it works. The token is a credential of its own, so the
+To check pull mode, two calls — the token is a credential of its own, so the
 admin password is not needed:
 
 ```bash
-curl -fsS -H "Authorization: Bearer $TOKEN" http://panel.example.com:54845/api/instance
-curl -fsS -H "Authorization: Bearer $TOKEN" http://panel.example.com:54845/api/servers
+curl -fsS -H "Authorization: Bearer $TOKEN" http://vpn1.example.com:54845/api/instance
+curl -fsS -H "Authorization: Bearer $TOKEN" http://vpn1.example.com:54845/api/servers
 ```
 
 The first answers the document, the second the server list. Asking for
 `/api/settings` with the same token is a `403` — that is the scope working, not
 a broken token.
 
+To check push mode, read the container's own log — the startup summary names the
+mode and the beat, and a receiver that refuses is quoted there:
+
+```bash
+docker logs vpn1 2>&1 | grep -i 'push mode\|heartbeat'
+```
+
+`Push mode: the instance document and its inventory go to https://… every 1m0s`
+at startup, then one line per failed beat. A `403` or `401` in that line is the
+receiver's answer, and the fault is at that end, not here.
+
 #### The token
 
-`Authorization: Bearer <token>` on any call. It is a second credential, not a
-second account: it reaches the same manager through the same handlers, the audit
-log names it `controller` so a change it made is told apart from the operator's,
-and it reaches exactly the routes in the table in
+`Authorization: Bearer <token>` on any call, in pull mode. It is a second
+credential, not a second account: it reaches the same manager through the same
+handlers, the audit log names it `controller` so a change it made is told apart
+from the operator's, and it reaches exactly the routes in the table in
 `internal/httpapi/instance.go` — nothing else.
+
+In push mode the same string only ever leaves: it is sent with each beat and no
+route accepts it, so a `curl` of this installation with it answers `401` even
+with the panel's address in hand. That is deliberate, and it is what makes "no
+port to publish" a property rather than a hope — a stolen token is a token that
+can post to the panel, not one that can open the tunnels.
 
 | Scope | Calls it opens |
 |-------|----------------|
@@ -1287,47 +1338,84 @@ panels, and it is why the scope list above exists instead of roles.
 
 #### The heartbeat
 
-With a receiver and a non-zero interval, the panel POSTs the instance document
-to `WEB_UI_CONTROLLER_URL` immediately at startup and then once per interval. It
-is the same JSON as `GET /api/instance`, `Content-Type: application/json`, and
-the same token in `Authorization: Bearer …` — one shared secret, sent both ways,
-because a team that can count its panels can hold one string.
+With a receiver and a non-zero interval — and no switch needed — the panel POSTs
+to `WEB_UI_CONTROLLER_URL` immediately at startup and then once per interval.
+`Content-Type: application/json`, `Authorization: Bearer <token>`, and the body
+is the instance document plus one field the answer never carries:
+
+```json
+{
+  "instance_id": "0b9d2e5c-6a41-4c0e-9c55-2f0f0c7d5e11",
+  "api_version": 2,
+  "version": "2026.12.09",
+  "total_servers": 1,
+  "total_clients": 2,
+  "active_servers": 1,
+  "timestamp": 1770000000,
+  "controller": {"enabled": false, "mode": "push", "token_auth": false, "heartbeat": true, "scopes": [ … ]},
+  "inventory": {
+    "servers": [
+      {
+        "id": "s1", "name": "vpn1", "protocol": "amneziawg", "status": "running",
+        "public_ip": "203.0.113.7", "endpoint": "203.0.113.7:54844", "port": 54844,
+        "subnet": "10.9.0.0/24", "clients_count": 2,
+        "clients": [
+          {"id": "c1", "name": "alice", "status": "active", "client_ip": "10.9.0.2",
+           "allowed_ips": "0.0.0.0/0", "created_at": 1769990000,
+           "traffic_used": 1048576, "traffic_limit": 0}
+        ]
+      }
+    ]
+  }
+}
+```
+
+The inventory is what makes push mode useful: a panel that is only ever called
+by beats cannot ask for the list, so the list travels. It carries no private key,
+no preshared key and no config — `InventoryClient` and `InventoryServer` have
+nowhere to put one — which means a receiver never becomes a second copy of the
+credentials. It also grows with the fleet: a server with hundreds of clients is
+hundreds of lines a minute, and the interval is the only dial — raise it on the
+installations that hold the most.
+
+`api_version` is `2` since the modes and the inventory were added. Revision 1's
+fields are unchanged, so a receiver that reads revision 1's fields can accept a
+2; a controller that refuses numbers it does not know has to learn this one
+first, which is the point of the field.
 
 Any 2xx is a delivered beat. Anything else — a refusal, a timeout, a receiver
 that is not there — is a line in the container log, and the next beat is the
 retry: there is no queue, no backoff and no second attempt inside an interval.
 `timestamp` is what a receiver uses to tell a live beat from a stale one; the
 rule and the rest of the receiving half are in [Connecting a
-controller](#connecting-a-controller). This end promises only the document and
-the schedule, and nothing in the document changes inside `api_version` 1.
+controller](#connecting-a-controller).
 
 #### Connecting a controller
 
 The other half is yours to write: this panel publishes, answers and posts, and
-never asks a controller what to do. Two shapes, and the first needs no outbound
-connection at all.
+never asks a controller what to do. Which side of the connection you build
+follows from the mode:
 
-**Pull only.** Leave `WEB_UI_CONTROLLER_URL` out. The controller holds the token
-and polls `GET /api/instance` on its own schedule, and nothing leaves the host —
-the right shape where egress is not allowed.
+- **Push only** — the three lines above on every installation, and the panel is
+  a receiver. It sees the inventory in each beat, so it needs no polling at all.
+  This is the shape for a batch: one reachable address, no forwarded ports.
+- **Pull only** — a switch and a token on each installation, and the panel polls
+  `GET /api/instance` and `GET /api/servers` on its own schedule. This is the
+  shape when the panel must change things.
+- **Both** — beats for freshness and the inventory, calls for the writes.
 
-**Pull and push.** With the URL set, the controller receives a beat per
-interval, so it knows which installations are alive and how many servers and
-clients each holds without polling for that. The beat carries counts, not
-inventory: the lists are still `GET /api/servers` and `GET /api/clients` on the
-instance, and `/api/traffic` is where the counters are.
-
-What a receiver does, in order:
+A receiver, in order:
 
 1. Accept a `POST` with `Content-Type: application/json` and answer `2xx`
    quickly — the panel waits ten seconds and then gives up on that beat.
 2. Compare `Authorization` with `Bearer <token>` for that installation and
    answer `401` when it does not match. A receiver that skips this trusts its
    network, which is the operator's choice to make.
-3. Upsert by `instance_id`. Store `timestamp` with the row, and treat a beat
-   older than two or three intervals — or no beat for that long — as an
-   installation that is down.
-4. Ignore JSON fields it does not know, and record an `api_version` it does not
+3. Upsert by `instance_id`: the counts and `inventory` replace what was stored,
+   so a beat is the whole truth and not a delta.
+4. Store `timestamp` with the row, and treat a beat older than two or three
+   intervals — or no beat for that long — as an installation that is down.
+5. Ignore JSON fields it does not know, and record an `api_version` it does not
    speak rather than acting on it. Both are what make a panel upgrade safe on
    the controller's side.
 
@@ -1346,17 +1434,22 @@ class Beat(http.server.BaseHTTPRequestHandler):
         if not hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + TOKEN):
             self.send_error(401); return
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        print(body["instance_id"], body["version"], body["total_servers"], body["total_clients"], flush=True)
+        servers = body.get("inventory", {}).get("servers", [])
+        print(body["instance_id"], body["api_version"], body["total_servers"],
+              body["total_clients"], [s["name"] for s in servers], flush=True)
         self.send_response(204); self.end_headers()
 
 http.server.HTTPServer(("0.0.0.0", 8099), Beat).serve_forever()
 ```
 
-The loop around the existing API, and where that API stops being a batch API:
+The loop around the existing API, for the modes that can call in, and where that
+API stops being a batch API:
 
-- Read first: `GET /api/instance` for `api_version`, `controller.scopes` and the
-  counts, then `/api/servers`, `/api/clients` and `/api/traffic` as needed. An
-  `api_version` the controller does not know is a reason to stop, not to guess.
+- Read first: `GET /api/instance` for `api_version`, `controller.mode`,
+  `controller.scopes` and the counts, then `/api/servers`, `/api/clients` and
+  `/api/traffic` as needed. An `api_version` the controller does not know is a
+  reason to stop, not to guess. A `mode` of `push` is a reason not to call at
+  all: the lists are already in the beat, and there is nothing to write to.
 - Calls that set a state are safe to retry: `start`, `stop`, `suspend`,
   `activate`, `reset-traffic`, `PUT …/clients/{id}`. Repeating one leaves the
   same state behind.
@@ -1364,10 +1457,10 @@ The loop around the existing API, and where that API stops being a batch API:
   `ETag`, so a retried `POST /api/servers` or `POST …/clients` makes a second
   one. List, compare, then act — and drop a call that timed out instead of
   repeating it blind.
-- `401` means the token is wrong: stop, do not retry, fix the configuration.
-  `403` means the route is outside the token's scope: fix the call. Both land in
-  the instance's audit log as the user `controller`, so the operator can see
-  what was attempted.
+- `401` means the token is wrong, or that the installation is in push mode and
+  accepts no token at all: stop, do not retry, look at the mode. `403` means the
+  route is outside the token's scope: fix the call. Both land in the instance's
+  audit log as the user `controller`, so the operator can see what was attempted.
 - One controller per installation. There is no transaction across calls and no
   optimistic locking; two controllers editing one instance means last write
   wins, so keep one request in flight per installation.
@@ -1376,9 +1469,11 @@ The loop around the existing API, and where that API stops being a batch API:
   resolve by hand, not as the same machine.
 
 None of this is a command channel: the panel never asks the controller what to
-do, and the controller cannot reach in through the beat. Every write is an
-ordinary API call to the instance, which is why the scope table above is the
-whole of the controller contract.
+do, and the controller cannot reach in through the beat. In push mode there is
+no way in at all — that is the trade for needing no port, and it is why the mode
+is described as a report rather than an agent. Every write is an ordinary API
+call to an installation that publishes one, which is why the scope table above
+is the whole of the controller contract.
 
 ### Panel settings and diagnostics
 
@@ -1599,10 +1694,10 @@ the two failures that happen before anything is logged by the panel itself.
 | `WEB_UI_TOTP_SECRET` | *unset* | Optional second factor: the base32 secret an authenticator app is given (grouping spaces and dashes are accepted). When set, the login form draws an authentication-code field, and a Basic credential has to carry the six digits in `X-TOTP-Code`. A code is accepted in its own 30-second step and one step either side, and **only once**: the panel remembers the last accepted step and refuses anything at or before it, so a script that sends one code twice gets `401` the second time — log in for a session cookie instead. The counter is in memory and a restart forgets it. Adding or replacing the secret ends every existing session, because the session key is derived from it as well as from the password. A secret that is not valid base32, or shorter than 80 bits, stops the container at startup |
 | `WEB_UI_TRUST_PROXY` | `false` | Take the client address from `X-Forwarded-For` instead of the connection: the left-most entry, and only when it parses as an IP. It feeds the limiter and the audit log. Only turn it on when every request arrives through a proxy that appends the address it saw — a client that can reach the panel directly sets that header itself, and a limiter counting a value the attacker picks is no limiter |
 | `WEB_UI_PPROF` | `false` | Enables the profiler at `/debug/pprof` (behind the same login). Parsed as a boolean (`1`, `true`, `t`); anything else is "off" |
-| `WEB_UI_CONTROLLER` | `false` | Turns the central control panel half on: publishes the instance document at `GET /api/instance` (the stable instance ID, the build, the counts and the capability list) and makes `WEB_UI_CONTROLLER_TOKEN` a credential. Off by default — an installation nobody opted in answers `403` naming this variable. Parsed as a boolean (`1`, `true`, `t`); anything else is "off". See [Central control panel](#central-control-panel) |
-| `WEB_UI_CONTROLLER_TOKEN` | *unset* | The bearer credential a central control panel sends instead of the admin password, at least 32 characters. It reaches the instance, server, client, traffic and diagnostics routes and nothing else; the audit log names it `controller`; a wrong token is refused without touching the login limiter. Unset means only the admin credential reaches the API, and setting it without `WEB_UI_CONTROLLER` stops the start |
-| `WEB_UI_CONTROLLER_URL` | *unset* | Where heartbeats go: the receiver's complete endpoint, `http://` or `https://`. The panel POSTs the instance document there at startup and then every interval, with the token in `Authorization: Bearer`. A beat that fails is a line in the container log; the next beat is the retry. Setting it without `WEB_UI_CONTROLLER` stops the start |
-| `WEB_UI_CONTROLLER_HEARTBEAT_SECONDS` | `60` | How often a beat goes out. `0` turns the beat off while leaving the token and the instance document in place; a value below `10` is raised to `10` and one above `86400` (a day) is lowered; anything that is not a number falls back to `60` |
+| `WEB_UI_CONTROLLER` | `false` | Turns the central control panel half on, in the direction where the panel calls in: publishes the instance document at `GET /api/instance` (the stable instance ID, the build, the counts and the capability list) and makes `WEB_UI_CONTROLLER_TOKEN` a credential. Off by default — an installation nobody opted in answers `403` naming this variable, and accepts no token. Parsed as a boolean (`1`, `true`, `t`); anything else is "off". [Central control panel](#central-control-panel) has the other direction, which needs no switch |
+| `WEB_UI_CONTROLLER_TOKEN` | *unset* | The credential the panel issued for this installation, at least 32 characters. With `WEB_UI_CONTROLLER` it is accepted instead of the admin password on the instance, server, client, traffic and diagnostics routes and nothing else; the audit log names it `controller`; a wrong token is refused without touching the login limiter. With `WEB_UI_CONTROLLER_URL` it is sent out with every beat and accepted on no route. Unset means only the admin credential reaches the API |
+| `WEB_UI_CONTROLLER_URL` | *unset* | The receiver's complete endpoint, `http://` or `https://`, and the whole of push mode: the panel POSTs the instance document and its inventory there at startup and then every interval, with the token in `Authorization: Bearer`. It needs `WEB_UI_CONTROLLER_TOKEN`, and it needs no switch. A beat that fails is a line in the container log; the next beat is the retry |
+| `WEB_UI_CONTROLLER_HEARTBEAT_SECONDS` | `60` | How often a beat goes out. `0` turns the beat off while leaving the token and, with the switch, the published document in place; a value below `10` is raised to `10` and one above `86400` (a day) is lowered; anything that is not a number falls back to `60` |
 | `AUTO_START_SERVERS` | `true` | Bring servers up automatically: on container start, and for a server created in the panel — the form's "Auto-start server on creation" switch defaults to it |
 | `DEFAULT_MTU` | `1280` | Default MTU for new servers: what the panel's form defaults to, and what an API request that omits `mtu` gets. With obfuscation enabled an MTU above 1428 has no legal padding left under a 1500-byte path |
 | `DEFAULT_SUBNET` | `10.0.0.0/24` | Default subnet for new servers: the first one the panel's form offers — a second server moves to the next `/24` of the same block — and what an API request that omits `subnet` gets |

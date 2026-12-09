@@ -25,8 +25,11 @@ func testDocument() api.InstanceInfo {
 	}
 }
 
+// testConfig is a push-mode installation: a token and a receiver, and no
+// switch, because the switch is what publishes the inbound side and this mode
+// deliberately has none.
 func testConfig(url string) config.Controller {
-	return config.Controller{Enabled: true, Token: testToken, URL: url, Interval: time.Minute}
+	return config.Controller{Token: testToken, URL: url, Interval: time.Minute}
 }
 
 // One beat is one POST: the instance document as JSON, to the receiver's own
@@ -87,12 +90,13 @@ func TestBeatSurvivesARefusingOrMissingReceiver(t *testing.T) {
 	New(testConfig(address), testDocument).beat()
 }
 
-// New is nil - and Run a no-op - exactly when there is nothing to send.
+// New is nil - and Run a no-op - exactly when there is nothing to send. The
+// switch is not one of the conditions: push mode needs none.
 func TestNewIsNilWhenHeartbeatsAreOff(t *testing.T) {
 	cases := map[string]config.Controller{
-		"switch off":  {URL: "https://panel.example.com/beat", Interval: time.Minute},
-		"no receiver": {Enabled: true, Interval: time.Minute},
-		"no interval": {Enabled: true, URL: "https://panel.example.com/beat"},
+		"no receiver": {Token: testToken, Interval: time.Minute},
+		"no interval": {Token: testToken, URL: "https://panel.example.com/beat"},
+		"nothing":     {},
 	}
 	for name, cfg := range cases {
 		if New(cfg, testDocument) != nil {
@@ -102,4 +106,9 @@ func TestNewIsNilWhenHeartbeatsAreOff(t *testing.T) {
 
 	var stopped *Sender
 	stopped.Run()
+
+	// A beat without the switch is the mode: it goes out.
+	if New(testConfig("https://panel.example.com/beat"), testDocument) == nil {
+		t.Error("New returned nil for a receiver and an interval: push mode needs no switch")
+	}
 }

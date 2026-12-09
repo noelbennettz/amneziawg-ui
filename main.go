@@ -134,7 +134,7 @@ func main() {
 	// interval says there is nothing to send, so this costs a switched-off
 	// deployment one nil test.
 	if sender := heartbeat.New(settings.Controller, func() api.InstanceInfo {
-		return httpapi.InstanceDocument(mgr)
+		return httpapi.InstanceBeat(mgr)
 	}); sender != nil {
 		go sender.Run()
 	}
@@ -183,8 +183,9 @@ func main() {
 		// The token a central control panel uses instead of the admin
 		// password. The guard checks the secret; httpapi.ControllerAllowed
 		// decides which routes it reaches, so the scope lives next to the
-		// routes rather than in the guard.
-		auth.WithControllerToken(settings.Controller.Token, httpapi.ControllerAllowed),
+		// routes rather than in the guard. Registered only in pull mode:
+		// see controllerToken below.
+		controllerToken(settings.Controller),
 		// An address blocked after five wrong passwords is an attack in
 		// progress; the operator hears about it through the same webhook as
 		// everything else rather than finding it in the audit log later.
@@ -233,4 +234,19 @@ func main() {
 		fmt.Println("Cookies will be marked Secure: the panel must be reached over HTTPS")
 	}
 	log.Fatal(app.Listen(addr, httpapi.ListenConfig(settings.TLS)))
+}
+
+// controllerToken is the guard option that accepts the controller token, and a
+// no-op when this installation does not publish.
+//
+// Push mode is the reason for the check: there the token is a credential the
+// panel issued for this installation to send, and accepting it back on any
+// route would give the outbound secret an inbound use the operator never asked
+// for. With no port published there is nothing to reach anyway - this makes the
+// promise hold even when something else on the host forwards one.
+func controllerToken(controller config.Controller) auth.Option {
+	if !controller.Publishes() || controller.Token == "" {
+		return func(*auth.Auth) {}
+	}
+	return auth.WithControllerToken(controller.Token, httpapi.ControllerAllowed)
 }

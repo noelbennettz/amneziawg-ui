@@ -1,12 +1,14 @@
-// Package heartbeat posts this installation's instance document to the central
-// control panel that asked for it, so the panel knows which installations are
-// alive without polling every one of them.
+// Package heartbeat posts this installation's instance document, and the
+// inventory that goes with it, to the central control panel that asked for it,
+// so the panel knows which installations are alive and what each holds without
+// polling every one of them.
 //
 // It sends and never receives: one POST per interval to the receiver the
-// operator configured, carrying the same JSON that GET /api/instance answers,
-// so a panel that logged a beat already knows the shape it would poll for. A
-// failed beat is a line in the container log and nothing more - the next one is
-// the retry, and a receiver that is down must not take the panel down with it.
+// operator configured. The document is the same JSON that GET /api/instance
+// answers, with the server and client list added, because a panel fed by beats
+// has no call-in to ask for that list itself. A failed beat is a line in the
+// container log and nothing more - the next one is the retry, and a receiver
+// that is down must not take the panel down with it.
 package heartbeat
 
 import (
@@ -43,9 +45,10 @@ type Sender struct {
 	client   *http.Client
 }
 
-// New returns a Sender for cfg, or nil when heartbeats are off - the switch is
-// off, no receiver is configured, or the interval is zero. Nil is what main
-// tests before it starts a goroutine.
+// New returns a Sender for cfg, or nil when heartbeats are off: no receiver is
+// configured, or the interval is zero. The switch is not consulted - it belongs
+// to pull mode, and a beat is what push mode has instead. Nil is what main tests
+// before it starts a goroutine.
 func New(cfg config.Controller, document Document) *Sender {
 	if !cfg.HeartbeatEnabled() || document == nil {
 		return nil

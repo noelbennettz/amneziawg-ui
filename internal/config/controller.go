@@ -8,6 +8,22 @@ package config
 // shared token per installation, one receiver, one beat a minute. Everything
 // here is deployment configuration, so a stolen session cannot change any of
 // it - turning the controller on is the operator's act, in the compose file.
+//
+// There are two ways to be managed, and which one an installation uses is read
+// off the same variables rather than set by a fifth switch:
+//
+//   - Pull: WEB_UI_CONTROLLER publishes GET /api/instance and makes the token an
+//     inbound credential, so a panel calls in. The installation has to be
+//     reachable from the panel, which for a fleet behind NAT means a published
+//     port per machine.
+//   - Push: WEB_UI_CONTROLLER_URL and WEB_UI_CONTROLLER_TOKEN with no switch.
+//     Nothing is published and the token is not accepted on any route - the
+//     installation only calls out, and a batch of them needs no port anywhere.
+//     The beat carries the server and client inventory, because a panel that
+//     cannot call in has no other way to see it.
+//
+// Both at once is a panel that is fed by beats and may also call in for the
+// writes a beat cannot carry.
 
 import (
 	"errors"
@@ -22,19 +38,25 @@ import (
 // Controller is how this installation talks to a central control panel.
 type Controller struct {
 	// Enabled is WEB_UI_CONTROLLER: it publishes GET /api/instance and makes
-	// the token below a credential. Off by default - an installation nobody
-	// opted in stays invisible to fleet tooling.
+	// the token below a credential, so a panel can call in. Off by default -
+	// an installation nobody opted in stays invisible to fleet tooling.
+	//
+	// It is the pull mode's switch and only that: with a receiver configured
+	// and no switch, this installation still posts heartbeats, and the token
+	// is only ever sent, never accepted.
 	Enabled bool
 
 	// Token is WEB_UI_CONTROLLER_TOKEN: the bearer credential a central
-	// control panel sends instead of the admin password. It is accepted only
-	// on the routes in httpapi.ControllerAllowed, and it reaches the audit
-	// log as the user "controller". Empty means only the admin credentials
-	// reach the API.
+	// control panel issued for this installation. In pull mode a panel sends
+	// it instead of the admin password, and it reaches the routes in
+	// httpapi.ControllerAllowed; in push mode this installation sends it with
+	// every beat and no route accepts it. It reaches the audit log as the
+	// user "controller".
 	Token string
 
 	// URL is WEB_UI_CONTROLLER_URL: the receiver to post heartbeats to, as a
-	// complete endpoint. Empty means the panel never calls out.
+	// complete endpoint. Empty means the panel never calls out, which leaves
+	// pull mode as the only way to be managed.
 	URL string
 
 	// Interval is how often a heartbeat is posted, WEB_UI_CONTROLLER_
@@ -71,27 +93,49 @@ func controllerFromEnv() Controller {
 	}
 }
 
-// HeartbeatEnabled reports whether this installation posts heartbeats: the
-// switch, somewhere to post to, and an interval that is not zero.
+// Publishes reports whether this installation answers a panel that calls in:
+// the switch is on, so GET /api/instance is served and the token, if there is
+// one, is accepted as a credential.
+func (c Controller) Publishes() bool {
+	return c.Enabled
+}
+
+// Pushes reports whether this installation posts heartbeats: somewhere to post
+// to and an interval that is not zero. It needs no switch, because calling out
+// exposes nothing - that is the whole point of the mode.
+func (c Controller) Pushes() bool {
+	return c.URL != "" && c.Interval > 0
+}
+
+// HeartbeatEnabled is Pushes, under the name the sender was built with.
 func (c Controller) HeartbeatEnabled() bool {
-	return c.Enabled && c.URL != "" && c.Interval > 0
+	return c.Pushes()
+}
+
+// Mode names what this configuration amounts to, for the log line, the instance
+// document and the startup summary: empty when nothing is configured, "pull"
+// when a panel calls in, "push" when this installation only calls out, and
+// "both" when it does the two.
+func (c Controller) Mode() string {
+	switch {
+	case c.Publishes() && c.Pushes():
+		return "both"
+	case c.Publishes():
+		return "pull"
+	case c.Pushes():
+		return "push"
+	}
+	return ""
 }
 
 // Validate refuses a controller configuration that cannot work, before the
 // process starts listening. Each rule answers a mistake somebody will actually
-// make: a token or a URL without the switch, a token short enough to guess, a
-// receiver that is not a URL.
+// make: a token with nothing to do, a receiver with no token or no interval, a
+// token short enough to guess, a receiver that is not a URL.
+//
+// A token without the switch used to be refused; with push mode it is the
+// ordinary configuration, so the rule is now "a token needs somewhere to go".
 func (c Controller) Validate() error {
-	if !c.Enabled {
-		switch {
-		case c.Token != "":
-			return errors.New("WEB_UI_CONTROLLER_TOKEN is set but WEB_UI_CONTROLLER is not: turn the controller on, or drop the token")
-		case c.URL != "":
-			return errors.New("WEB_UI_CONTROLLER_URL is set but WEB_UI_CONTROLLER is not: turn the controller on, or drop the URL")
-		}
-		return nil
-	}
-
 	if c.Token != "" && len(c.Token) < MinTokenLength {
 		return fmt.Errorf("WEB_UI_CONTROLLER_TOKEN is %d characters, shorter than the %d a token needs", len(c.Token), MinTokenLength)
 	}
@@ -100,6 +144,18 @@ func (c Controller) Validate() error {
 		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 			return fmt.Errorf("WEB_UI_CONTROLLER_URL must be an http:// or https:// URL, not %q", c.URL)
 		}
+		// A beat without a token is an unauthenticated POST to someone
+		// else's service that tells a stranger what this fleet holds. The
+		// panel issues the token, so the operator has one to paste.
+		if c.Token == "" {
+			return errors.New("WEB_UI_CONTROLLER_URL needs WEB_UI_CONTROLLER_TOKEN: a panel issues one, and a beat without one is a stranger reading this installation")
+		}
+		if c.Interval <= 0 && !c.Enabled {
+			return errors.New("WEB_UI_CONTROLLER_URL is set with WEB_UI_CONTROLLER_HEARTBEAT_SECONDS=0 and WEB_UI_CONTROLLER is off: nothing is left to do with either")
+		}
+	}
+	if c.Token != "" && !c.Publishes() && c.URL == "" {
+		return errors.New("WEB_UI_CONTROLLER_TOKEN is set but neither WEB_UI_CONTROLLER (publish, so a panel can call in) nor WEB_UI_CONTROLLER_URL (post beats out) is: the token has nothing to do")
 	}
 	return nil
 }
@@ -107,19 +163,19 @@ func (c Controller) Validate() error {
 // Describe is the line the panel prints at startup, one per thing that is on,
 // and nothing at all when the controller is off.
 func (c Controller) Describe() []string {
-	if !c.Enabled {
-		return nil
+	var lines []string
+	if c.Publishes() {
+		lines = append(lines, "Pull mode: GET /api/instance is published (WEB_UI_CONTROLLER)")
+		if c.Token != "" {
+			lines = append(lines, "Controller token accepted on the instance, server and client routes")
+		}
 	}
-
-	lines := []string{"Controller mode: GET /api/instance is published (WEB_UI_CONTROLLER)"}
-	if c.Token != "" {
-		lines = append(lines, "Controller token accepted on the instance, server and client routes")
-	}
-	switch {
-	case c.HeartbeatEnabled():
-		lines = append(lines, fmt.Sprintf("Heartbeat to %s every %s", c.URL, c.Interval))
-	case c.URL != "":
-		lines = append(lines, fmt.Sprintf("Heartbeat to %s is off (WEB_UI_CONTROLLER_HEARTBEAT_SECONDS=0)", c.URL))
+	if c.URL != "" {
+		if c.Pushes() {
+			lines = append(lines, fmt.Sprintf("Push mode: the instance document and its inventory go to %s every %s", c.URL, c.Interval))
+		} else {
+			lines = append(lines, fmt.Sprintf("Heartbeat to %s is off (WEB_UI_CONTROLLER_HEARTBEAT_SECONDS=0)", c.URL))
+		}
 	}
 	return lines
 }

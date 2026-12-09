@@ -706,4 +706,69 @@ func TestInstanceDocumentReportsTokenAndHeartbeat(t *testing.T) {
 	if !info.Controller.TokenAuth || !info.Controller.Heartbeat {
 		t.Errorf("controller = %+v, want token_auth and heartbeat true", info.Controller)
 	}
+	if info.Controller.Mode != "both" {
+		t.Errorf("mode = %q, want both: the switch publishes and a receiver is configured", info.Controller.Mode)
+	}
+}
+
+// Push mode is the other half of the design: a batch of installations behind
+// NAT with no port published. Inbound is closed - /api/instance answers 403 even
+// for the admin, because the switch is what publishes it - and everything a
+// panel needs travels on the beat instead, inventory included.
+func TestPushModeClosesInboundAndCarriesInventory(t *testing.T) {
+	app, m, _ := newTestAPIWith(t, func(s *config.Settings) {
+		s.Controller = config.Controller{
+			Token:    strings.Repeat("t", config.MinTokenLength),
+			URL:      "https://panel.example.com/beat",
+			Interval: time.Minute,
+		}
+	})
+
+	if status, body := call(t, app, http.MethodGet, "/api/instance", ""); status != http.StatusForbidden {
+		t.Fatalf("/api/instance in push mode = %d, want 403: %s", status, body)
+	}
+
+	// A client, so the inventory has something to carry and the projection has
+	// a private key it must drop.
+	if status, body := call(t, app, http.MethodPost, "/api/servers/s1/clients", `{"name":"bob"}`); status != http.StatusOK {
+		t.Fatalf("create client: status = %d (%s)", status, body)
+	}
+
+	beat := InstanceBeat(m)
+	if beat.Controller.Mode != "push" || beat.Controller.Enabled || beat.Controller.TokenAuth || !beat.Controller.Heartbeat {
+		t.Errorf("controller = %+v, want push mode: published no, token accepted no, heartbeat yes", beat.Controller)
+	}
+	if beat.Inventory == nil || len(beat.Inventory.Servers) != 1 {
+		t.Fatalf("inventory = %+v, want the one server", beat.Inventory)
+	}
+	server := beat.Inventory.Servers[0]
+	if server.ID != "s1" || server.ClientsCount != 1 || len(server.Clients) != 1 {
+		t.Errorf("server in the inventory = %+v, want s1 with one client", server)
+	}
+	if server.Clients[0].Name != "bob" {
+		t.Errorf("client in the inventory = %+v, want bob", server.Clients[0])
+	}
+
+	// The keys the manager holds must not appear anywhere in the beat: not the
+	// client's private key, not the server's, not the preshared key.
+	stored := m.Servers()[0]
+	raw, err := json.Marshal(beat)
+	if err != nil {
+		t.Fatalf("marshal the beat: %v", err)
+	}
+	for name, secret := range map[string]string{
+		"server private key": stored.ServerPrivateKey,
+		"client private key": stored.Clients[0].ClientPrivateKey,
+		"preshared key":      stored.Clients[0].PresharedKey,
+	} {
+		if secret != "" && strings.Contains(string(raw), secret) {
+			t.Errorf("the beat carries the %s", name)
+		}
+	}
+
+	// The answer, when a pull-mode installation serves one, never carries a
+	// list: a caller that may call can ask for the list itself.
+	if document := InstanceDocument(m); document.Inventory != nil {
+		t.Error("the instance document carries an inventory; that belongs on the beat only")
+	}
 }

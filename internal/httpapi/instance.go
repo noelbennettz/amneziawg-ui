@@ -109,16 +109,30 @@ func routePatternMatches(pattern, path string) bool {
 	return true
 }
 
-// InstanceDocument is what GET /api/instance answers, and what a heartbeat
-// carries: this installation's identity, the build, the counts, and what a
-// controller may do with it. It is composed in one place so that the answer and
-// the beat cannot drift apart.
+// InstanceDocument is what GET /api/instance answers: this installation's
+// identity, the build, the counts, and what a controller may do with it. It is
+// composed in one place so that the answer and the beat cannot drift apart.
 func InstanceDocument(m *manager.Manager) api.InstanceInfo {
+	return instanceDocument(m, false)
+}
+
+// InstanceBeat is what a heartbeat carries: the same document, plus the
+// inventory. The inventory rides only on the beat because it is only needed by
+// a panel that cannot call in - pull mode reads /api/servers instead, and the
+// answer to a call should not carry a list the caller can ask for.
+func InstanceBeat(m *manager.Manager) api.InstanceInfo {
+	return instanceDocument(m, true)
+}
+
+// instanceDocument composes both: one composer, so a field added to the
+// document is in the answer and in the beat, and the two can never disagree
+// about what this installation is.
+func instanceDocument(m *manager.Manager, withInventory bool) api.InstanceInfo {
 	status := m.SystemStatus()
 	build := version.Current()
 	controller := m.Controller()
 
-	return api.InstanceInfo{
+	document := api.InstanceInfo{
 		InstanceID:    status.InstanceID,
 		APIVersion:    api.ControllerAPIVersion,
 		Version:       build.Version,
@@ -130,12 +144,60 @@ func InstanceDocument(m *manager.Manager) api.InstanceInfo {
 		Timestamp:     float64(time.Now().Unix()),
 		Capabilities:  append([]string(nil), controllerCapabilities...),
 		Controller: api.InstanceController{
-			Enabled:   controller.Enabled,
-			TokenAuth: controller.Token != "",
-			Heartbeat: controller.HeartbeatEnabled(),
+			Enabled: controller.Publishes(),
+			Mode:    controller.Mode(),
+			// The token is an inbound credential only where the routes
+			// are open; in push mode it is sent and nothing accepts it.
+			TokenAuth: controller.Publishes() && controller.Token != "",
+			Heartbeat: controller.Pushes(),
 			Scopes:    ControllerScopes(),
 		},
 	}
+	if withInventory {
+		document.Inventory = instanceInventory(m)
+	}
+	return document
+}
+
+// instanceInventory is the server and client list projected into the beat's
+// shape. It goes through api.Inventory* rather than marshalling api.Server, so
+// there is nowhere to put a private key: the omission is the type, not a
+// cleanup step somebody has to remember.
+func instanceInventory(m *manager.Manager) *api.InstanceInventory {
+	servers := m.Servers()
+	inventory := &api.InstanceInventory{Servers: make([]api.InventoryServer, 0, len(servers))}
+
+	for _, server := range servers {
+		entry := api.InventoryServer{
+			ID:           server.ID,
+			Name:         server.Name,
+			Protocol:     server.Protocol,
+			Status:       server.Status,
+			PublicIP:     server.PublicIP,
+			Endpoint:     server.Endpoint,
+			Port:         server.Port,
+			Subnet:       server.Subnet,
+			ClientsCount: len(server.Clients),
+			Clients:      make([]api.InventoryClient, 0, len(server.Clients)),
+		}
+		for _, client := range server.Clients {
+			entry.Clients = append(entry.Clients, api.InventoryClient{
+				ID:            client.ID,
+				Name:          client.Name,
+				Status:        client.Status,
+				ClientIP:      client.ClientIP,
+				AllowedIPs:    client.AllowedIPs,
+				CreatedAt:     client.CreatedAt,
+				TrafficUsed:   client.TrafficUsed,
+				TrafficLimit:  client.TrafficLimit,
+				SuspendAt:     client.SuspendAt,
+				SuspendReason: client.SuspendReason,
+				Imported:      client.Imported,
+			})
+		}
+		inventory.Servers = append(inventory.Servers, entry)
+	}
+	return inventory
 }
 
 // controllerCapabilities is what the instance document advertises: one entry
@@ -155,13 +217,14 @@ var controllerCapabilities = []string{
 // getInstance answers the instance document: the stable ID, the build, the
 // counts, and what a central control panel may plan against.
 //
-// WEB_UI_CONTROLLER is the operator's opt-in: without it the route answers 403
-// rather than pretending the installation is not there, because a controller
-// that enrolled an instance by mistake should be told why.
+// WEB_UI_CONTROLLER is the operator's opt-in, and it is the pull mode's switch:
+// without it the route answers 403 rather than pretending the installation is
+// not there, because a controller that enrolled an instance by mistake should
+// be told why - and told which of the two ways in it forgot.
 func (h *Handlers) getInstance(c fiber.Ctx) error {
-	if !h.mgr.Controller().Enabled {
+	if !h.mgr.Controller().Publishes() {
 		return respond(c, fiber.StatusForbidden, api.ErrorResponse{
-			Error: "controller mode is off: start the panel with WEB_UI_CONTROLLER=true to publish this instance",
+			Error: "controller mode is off: start the panel with WEB_UI_CONTROLLER=true to publish this instance, or set WEB_UI_CONTROLLER_URL so it posts its own beats instead",
 		})
 	}
 	return c.JSON(InstanceDocument(h.mgr))
