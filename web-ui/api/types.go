@@ -629,12 +629,13 @@ type BuildInfo struct {
 //
 // Revision 2 added the two modes, InstanceController.Mode, and the optional
 // inventory a heartbeat carries. Revision 3 added the reply: a push-mode
-// installation now executes scoped requests the panel hands back with the
-// beat, so `rpc` in the document says whether that half exists. Nothing of
-// revision 1 or 2 changed shape, so a receiver that reads their fields can
-// accept a 3; a controller that refuses numbers it does not know has to learn
-// this one first.
-const ControllerAPIVersion = 3
+// installation executes scoped requests the panel hands back with the beat.
+// Revision 4 added enrolment: the reply may carry a credential the installation
+// stores and uses from then on, so the value it started with can be a join key
+// that stops working once it has been used. A revision 3 installation ignores
+// that field and keeps sending the join key, which is why the number had to
+// move rather than the field merely appearing.
+const ControllerAPIVersion = 4
 
 // InstanceInfo is what GET /api/instance answers, and the whole of the
 // controller surface in this release: this installation's identity, what it

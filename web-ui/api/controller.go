@@ -41,9 +41,16 @@ type ControllerResult struct {
 	Error     string `json:"error,omitempty"`
 }
 
-// ControllerWork is what the panel answers a beat with: nothing, or commands
-// and a hint about when to come back.
+// ControllerWork is what the panel answers a beat with: nothing, or a
+// credential for this installation, and commands.
 type ControllerWork struct {
+	// Token is a credential the panel issued: the join key that was sent has
+	// done its job, and this is what the installation must send from now on.
+	// It is stored on the config volume and outranks the value in the
+	// environment, which is how one join key enrols a whole batch without
+	// every box keeping a working secret for the rest of its life.
+	Token string `json:"token,omitempty"`
+	// Commands is the work to run, in order.
 	Commands []ControllerCommand `json:"commands,omitempty"`
 	// RetryAfterSeconds overrides the installation's interval for the next
 	// beat, so a panel with a queue can ask for a faster loop and one with

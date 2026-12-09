@@ -1,6 +1,8 @@
 package controllerlink
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"log"
 	"os"
@@ -22,13 +24,26 @@ const (
 )
 
 // state is what has to survive a restart: the results the panel has not taken
-// yet, and the ids of the commands already executed, so a re-delivery does not
-// run a second time.
+// yet, the ids of the commands already executed - so a re-delivery does not run
+// a second time - and the credential the panel issued when this installation
+// enrolled.
 type state struct {
 	path     string
 	executed map[string]executedCommand
 	results  []api.ControllerResult
 	now      func() time.Time
+
+	// token is the credential the panel issued at enrolment. It outranks the
+	// one in the environment, which is a join key that stops working the
+	// moment it has been used.
+	token string
+	// enrolledAt is when that credential arrived, epoch seconds.
+	enrolledAt float64
+	// envFingerprint is the hash of the environment credential that was in
+	// force when it did. A different value means the operator changed it, and
+	// changing it is how an installation enrols again: the environment is the
+	// written intent, the state file is what this installation ended up with.
+	envFingerprint string
 }
 
 // executedCommand remembers one answer, and when it was given.
@@ -38,10 +53,14 @@ type executedCommand struct {
 }
 
 // snapshot is the file shape. It is flat on purpose: an operator reading it
-// should see what is queued and what has been done without a schema.
+// should see what is queued, what has been done and which credential this
+// installation is using, without a schema.
 type snapshot struct {
-	Executed map[string]executedCommand `json:"executed"`
-	Results  []api.ControllerResult     `json:"results"`
+	Token          string                     `json:"token,omitempty"`
+	EnrolledAt     float64                    `json:"enrolled_at,omitempty"`
+	EnvFingerprint string                     `json:"env_fingerprint,omitempty"`
+	Executed       map[string]executedCommand `json:"executed"`
+	Results        []api.ControllerResult     `json:"results"`
 }
 
 // openState loads the file, and starts empty when there is none or it cannot be
@@ -65,7 +84,47 @@ func openState(path string) *state {
 		s.executed = snap.Executed
 	}
 	s.results = snap.Results
+	s.token = snap.Token
+	s.enrolledAt = snap.EnrolledAt
+	s.envFingerprint = snap.EnvFingerprint
 	return s
+}
+
+// credential is the token to put on the next beat: the one the panel issued if
+// the environment has not changed since, and otherwise the environment's.
+//
+// That rule is the whole of re-enrolment, and it needs no switch of its own. A
+// join key that has been used is dead, so leaving it in the compose file is
+// harmless; changing it is the operator saying "use this one now", and the next
+// beat carries it. If the panel issues a credential again, it replaces the
+// stored one.
+func (s *state) credential(env string) string {
+	if s.token != "" && s.envFingerprint == fingerprint(env) {
+		return s.token
+	}
+	return env
+}
+
+// enrol records the credential the panel issued, together with the environment
+// value that got it, so the stored one stays in force until that value changes.
+func (s *state) enrol(token, env string) {
+	s.token = token
+	s.enrolledAt = float64(s.now().Unix())
+	s.envFingerprint = fingerprint(env)
+	s.save()
+}
+
+// enrolled reports whether a credential issued by a panel is in force for this
+// environment value.
+func (s *state) enrolled(env string) bool {
+	return s.token != "" && s.envFingerprint == fingerprint(env)
+}
+
+// fingerprint is the hash of the environment credential, so the file names the
+// value that enrolled this installation without keeping a second copy of it.
+func fingerprint(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:])
 }
 
 // record remembers an answer, and forgets the oldest ones once the window is
@@ -144,7 +203,13 @@ func (s *state) save() {
 	if s.path == "" {
 		return
 	}
-	data, err := json.MarshalIndent(snapshot{Executed: s.executed, Results: s.results}, "", "  ")
+	data, err := json.MarshalIndent(snapshot{
+		Token:          s.token,
+		EnrolledAt:     s.enrolledAt,
+		EnvFingerprint: s.envFingerprint,
+		Executed:       s.executed,
+		Results:        s.results,
+	}, "", "  ")
 	if err != nil {
 		log.Printf("controller link: could not encode the state: %v", err)
 		return

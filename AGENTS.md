@@ -233,17 +233,28 @@ and "reports go out" separate settings.
 - The beat is a long poll: the body carries the document, `inventory`
   (`api.InventoryServer` / `api.InventoryClient`, a projection with no field for
   a private key, a preshared key or a config), `wait_seconds` and the `results`
-  of the last round; the reply carries `commands` (`api.ControllerCommand`: an
-  id, a method, a path, a base64 body and an expiry) and an optional
-  `retry_after_seconds`. `api_version` is 3 since the reply.
+  of the last round; the reply carries a `token` (enrolment only), `commands`
+  (`api.ControllerCommand`: an id, a method, a path, a base64 body and an
+  expiry) and an optional `retry_after_seconds`. `api_version` is 4 since
+  enrolment.
+- Enrolment: `WEB_UI_CONTROLLER_TOKEN` is a join key, and the reply to the
+  first beat carries the credential that replaces it. That credential lives in
+  `controller_state.json` (`state.token`, `enrolled_at`, `env_fingerprint`) and
+  outranks the environment while the environment value is unchanged - so a spent
+  join key can stay in the compose file, and *changing* it is how an installation
+  enrols again. There is no fallback to the join key after a `401`: silent
+  re-enrolment would undo a revocation, so recovery is an operator action. The
+  log says so once per failure kind per `failureRepeat` (five minutes), because
+  a refused installation fails every beat.
 - Commands run through `httpapi.ExecuteCommand`, which hands the request to the
   node's own fiber app with `auth.LinkHeader` and a per-process secret
   (`controllerlink.NewSecret`, generated at startup, written nowhere). The
   guard's `linkGranted` checks `httpapi.ControllerAllowed` - the same table the
   token uses - and the hidden routes stay hidden, which is why there is no
   second command vocabulary to keep in step with the API.
-- An id runs once: `internal/controllerlink/state.go` keeps the recent ids and
-  the undelivered results in `controller_state.json` on the config volume, so a
+- An id runs once: `internal/controllerlink/state.go` keeps the recent ids, the
+  undelivered results and the credential in `controller_state.json` on the
+  config volume, so a
   re-delivery answers from the first run and a restart neither loses a
   confirmation nor repeats a command. The loop re-polls at once when it handed
   work over, held the request, or has results to deliver, and otherwise keeps to

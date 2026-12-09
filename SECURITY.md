@@ -159,9 +159,9 @@ Written down rather than left to be discovered:
   wrong token is refused like any failed credential but never feeds the login
   limiter, so a typo in a panel cannot lock the operator out.
 * **Push mode publishes nothing, and still executes work.**
-  `WEB_UI_CONTROLLER_PUSH=true` with the panel's URL and the token it issued
-  makes this installation register itself with that panel, report every
-  interval, and run the requests the reply carries. No route takes the token and
+  `WEB_UI_CONTROLLER_PUSH=true` with the panel's URL and the join key it issued
+  makes this installation enrol with that panel, report every interval, and run
+  the requests the reply carries. No route takes the credential and
   `/api/instance` answers `403`: the commands are not accepted over the network
   either. They arrive on a request this installation made, are executed by an
   in-process executor that presents a per-process secret, and are checked
@@ -170,8 +170,21 @@ Written down rather than left to be discovered:
   audit log as a controller call. The risk is worth naming: a panel that holds a
   token can now change a box behind NAT without that box publishing anything, so
   the panel's own credentials are as sensitive as the admin passwords were. The
-  mitigations are the ones already listed: one token per installation, revoke by
-  deleting it, commands expire, and every command and result is logged. That is the mode for a batch behind NAT — no port
+  mitigations are the ones already listed: one credential per installation,
+  revoke by deleting it, commands expire, and every command and result is
+  logged.
+* **Enrolment puts a credential on the config volume, and a join key in the
+  environment.** The value in `WEB_UI_CONTROLLER_TOKEN` is a join key: the
+  panel exchanges it for a credential on the first beat, and that credential is
+  written to `controller_state.json` next to `admin.hash` and the servers'
+  private keys. That volume was already the trust boundary, so this adds no new
+  one - but the file is a credential, it is `0600`, and it is worth knowing that
+  copying the volume copies the installation's identity at the panel. The join
+  key stays in the compose file after it has been used; it is dead there, since
+  a key with no uses left opens nothing. What an installation will not do is go
+  back to the join key by itself after a `401`: silent re-enrolment would undo a
+  revocation within a minute, so recovery is an operator changing the value in
+  the environment. That is the mode for a batch behind NAT — no port
   forwarded, so no new inbound surface to defend. The beat carries an inventory
   of the servers and their clients, deliberately without a private key, a
   preshared key or a config, so a panel never becomes a second copy of the

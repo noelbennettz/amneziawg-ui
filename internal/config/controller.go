@@ -19,9 +19,11 @@ package config
 //     from the panel, which for a fleet behind NAT means a published port per
 //     machine.
 //   - Push (WEB_UI_CONTROLLER_PUSH): this installation calls the panel it was
-//     given, registers with it, and then reports. Nothing is published and the
-//     token is not accepted on any route, so a batch of them needs no port
-//     anywhere.
+//     given, enrols with the join key in WEB_UI_CONTROLLER_TOKEN, and then
+//     reports. Nothing is published and the token is not accepted on any
+//     route, so a batch of them needs no port anywhere. The panel's reply may
+//     carry a credential, which is stored and used from then on, and commands,
+//     which run against this installation's own API in the token's scope.
 //
 // The reports are configured apart from both switches: WEB_UI_CONTROLLER_
 // HEARTBEAT_SECONDS says how often, and 0 turns them off while leaving the
@@ -52,11 +54,14 @@ type Controller struct {
 	// needs no reachable address of its own.
 	Push bool
 
-	// Token is WEB_UI_CONTROLLER_TOKEN: the credential the panel issued for
-	// this installation. In pull mode a panel sends it instead of the admin
-	// password, and it reaches the routes in httpapi.ControllerAllowed; in
-	// push mode this installation sends it with every beat and no route
-	// accepts it. The audit log names it "controller".
+	// Token is WEB_UI_CONTROLLER_TOKEN: the credential this installation
+	// starts life with. In pull mode a panel sends it instead of the admin
+	// password, and it reaches the routes in httpapi.ControllerAllowed. In
+	// push mode it is the join key: the panel exchanges it for a credential
+	// on the first beat, that credential is stored on the config volume, and
+	// it outranks this value from then on - so a used join key stays in the
+	// compose file, dead, and changing it is how an installation enrols
+	// again. The audit log names either "controller".
 	Token string
 
 	// URL is WEB_UI_CONTROLLER_URL: the panel's registration endpoint, as a
@@ -161,7 +166,7 @@ func (c Controller) Validate() error {
 			return errors.New("WEB_UI_CONTROLLER_PUSH is on but WEB_UI_CONTROLLER_URL is not set: push mode needs the panel's registration URL")
 		}
 		if c.Token == "" {
-			return errors.New("WEB_UI_CONTROLLER_PUSH is on but WEB_UI_CONTROLLER_TOKEN is not set: the panel issues one, and a beat without one is a stranger reading this installation")
+			return errors.New("WEB_UI_CONTROLLER_PUSH is on but WEB_UI_CONTROLLER_TOKEN is not set: it is the join key the panel exchanges for a credential, and a beat without one is a stranger reading this installation")
 		}
 		return nil
 	}
@@ -197,6 +202,7 @@ func (c Controller) Describe() []string {
 			lines = append(lines, fmt.Sprintf("Push mode: this installation registers with %s, then stays quiet (WEB_UI_CONTROLLER_HEARTBEAT_SECONDS=0)", c.URL))
 		}
 		lines = append(lines, "The reply may carry commands: they run against this installation's own API, in the token's scope")
+		lines = append(lines, "It may also carry a credential: this installation stores it and stops sending WEB_UI_CONTROLLER_TOKEN, which is the join key")
 	}
 	return lines
 }

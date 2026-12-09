@@ -1184,7 +1184,7 @@ nothing — what it has to say travels on the beat instead.
 ```json
 {
   "instance_id": "0b9d2e5c-6a41-4c0e-9c55-2f0f0c7d5e11",
-  "api_version": 3,
+  "api_version": 4,
   "version": "2026.12.09",
   "commit": "250b011",
   "total_servers": 2,
@@ -1273,7 +1273,7 @@ it. The startup log says which of the two it is.
 |----------|---------|
 | `WEB_UI_CONTROLLER` | The pull switch. Publishes `GET /api/instance` and makes the token a credential for the routes in [the scope table](#the-token), so a panel can read and change this installation. Off by default: with it off this installation publishes nothing and accepts no token. |
 | `WEB_UI_CONTROLLER_PUSH` | The push switch. Sends this installation to `WEB_UI_CONTROLLER_URL` to register, report, and run the scoped requests the reply carries; publishes nothing, so it needs no reachable address of its own. Off by default. |
-| `WEB_UI_CONTROLLER_TOKEN` | The credential the panel issued for this installation. At least 32 characters. Pull mode accepts it on the scoped routes instead of the admin password; push mode sends it with every beat. |
+| `WEB_UI_CONTROLLER_TOKEN` | What this installation starts life with, at least 32 characters. Pull mode accepts it on the scoped routes instead of the admin password. Push mode treats it as a **join key**: the panel exchanges it for a credential on the first beat, that credential is stored on the config volume, and it is what every later beat carries. |
 | `WEB_UI_CONTROLLER_URL` | The panel's registration endpoint, `http://` or `https://`, as a complete URL. Required by push mode. |
 | `WEB_UI_CONTROLLER_HEARTBEAT_SECONDS` | How often a beat goes out after the one that registers. A minute by default, `0` stops the repetition while leaving the registration in place, ten seconds at the least and a day at most. Independent of both switches. |
 
@@ -1334,11 +1334,13 @@ handlers, the audit log names it `controller` so a change it made is told apart
 from the operator's, and it reaches exactly the routes in the table in
 `internal/httpapi/instance.go` — nothing else.
 
-In push mode the same string only ever leaves: it is sent with each beat and no
-route accepts it, so a `curl` of this installation with it answers `401` even
-with the panel's address in hand. That is deliberate, and it is what makes "no
-port to publish" a property rather than a hope — a stolen token is a token that
-can post to the panel, not one that can open the tunnels.
+In push mode nothing sent is ever accepted back: the credential goes out with
+each beat and no route takes it, so a `curl` of this installation with it
+answers `401` even with the panel's address in hand. That is deliberate, and it
+is what makes "no port to publish" a property rather than a hope — a stolen
+credential is one that can impersonate this installation to the panel, not one
+that can open its tunnels. What push mode does accept is work, and only on a
+request it made itself — see [The reply](#the-reply-commands).
 
 | Scope | Calls it opens |
 |-------|----------------|
@@ -1360,10 +1362,50 @@ wrong token answers `401` like any failed credential, and it does **not** feed
 the login limiter — a typo in a controller's configuration must not be able to
 lock an operator out of the address it shares with the panel.
 
-The token is one shared string, with no expiry and no per-controller identity:
-rotating it is changing the variable and restarting, and that is the whole of
-the revocation story. That is the right size for a team that can count its
-panels, and it is why the scope list above exists instead of roles.
+The credential is one string per installation, with no expiry and no
+per-controller identity, and that is the right size for a team that can count
+its panels — it is also why the scope list above exists instead of roles. In
+pull mode rotating it is changing the variable and restarting. In push mode
+there are two strings and two verbs: the join key is spent after one enrolment,
+and the credential the panel issued is revoked by deleting the installation,
+which the installation cannot undo on its own.
+
+#### Enrolment
+
+A batch cannot be enrolled by hand, and a join key that never dies is a password
+shared by the whole fleet. So the value in `WEB_UI_CONTROLLER_TOKEN` is a join
+key: the panel exchanges it for a credential, once, and that credential is what
+this installation sends from then on.
+
+1. The first beat carries the join key.
+2. A panel that accepts it answers `200` with `{"token": "awgn_…"}`. That value
+   goes into `controller_state.json` on the config volume, together with the
+   hash of the join key that earned it — the hash, not the key.
+3. Every later beat carries the credential. A restart reads it from the volume
+   and never sends the join key again.
+
+The rule is deliberately narrow: **the stored credential wins while
+`WEB_UI_CONTROLLER_TOKEN` is unchanged.** Three consequences worth knowing
+before a batch goes out:
+
+- A spent join key can stay in the compose file. It no longer opens anything at
+  the panel, so leaving it there is not a risk and keeps the file readable.
+- **Changing the value is how an installation enrols again.** Put a new join key
+  in the compose file and the next beat carries it; if the panel answers with a
+  credential, that replaces the stored one. There is no separate switch, and no
+  flag that can be left on by accident.
+- **It never falls back to the join key on its own.** A `401` is a credential
+  the panel does not accept, and an installation that quietly went back to the
+  join key would undo a revocation within a minute. So it keeps trying with
+  what it has, and says so once every five minutes: the line names the fix,
+  because an installation that keeps being refused otherwise looks exactly like
+  a panel that is down. That is what makes deleting a row at the panel a
+  revocation.
+
+`controller_state.json` therefore holds a credential, and it sits on the same
+volume as the admin hash and the servers' private keys. It is the same trust
+boundary, and it is why the file is `0600` and why the log never prints the
+value — see SECURITY.md.
 
 #### The heartbeat
 
@@ -1379,7 +1421,7 @@ results of the last round:
 ```json
 {
   "instance_id": "0b9d2e5c-6a41-4c0e-9c55-2f0f0c7d5e11",
-  "api_version": 3,
+  "api_version": 4,
   "version": "2026.12.09",
   "total_servers": 1,
   "total_clients": 2,
@@ -1415,8 +1457,8 @@ credentials. It also grows with the fleet: a server with hundreds of clients is
 hundreds of lines a minute, and the interval is the only dial — raise it on the
 installations that hold the most.
 
-`api_version` is `3` since the reply was added. Revision 1 and 2 fields are
-unchanged, so a receiver that reads their fields can accept a 3; a controller
+`api_version` is `4` since enrolment was added. Revision 1 to 3 fields are
+unchanged, so a receiver that reads their fields can accept a 4; a controller
 that refuses numbers it does not know has to learn this one first, which is the
 point of the field. `controller.rpc` says whether the reply is read: an older
 build answers `false` and is only ever read from.
@@ -1431,16 +1473,22 @@ controller](#connecting-a-controller).
 
 #### The reply: commands
 
-A panel that holds the beat can answer with work instead of a `204`:
+A panel that holds the beat can answer with work, or with a credential, instead
+of a `204`:
 
 ```json
 {
+  "token": "awgn_9d2c7e4f1a8b5c3d6e0f2a4b7c9d1e3f5a7b9c1d",
   "commands": [
     {"id": "c-1", "method": "POST", "path": "/api/servers/s1/stop", "expires": 1770000300}
   ],
   "retry_after_seconds": 10
 }
 ```
+
+`token` is for enrolment only: it is the credential this installation keeps, and
+answering an established installation with a new one on every beat would rotate
+it silently. Send it on the beat that presented a join key, and not again.
 
 Each command is one request for the installation to make against itself: the
 method, the path, a base64 body when the call takes one, and when it stops being
@@ -1493,28 +1541,38 @@ follows from the switch you set:
 
 A panel receiving beats, in order:
 
-1. Compare `Authorization` with `Bearer <token>` for that installation and
-   answer `401` when it does not match. A receiver that skips this trusts its
-   network, which is the operator's choice to make.
-2. Read the beat: the document, the inventory, and the `results` of the last
+1. Compare `Authorization` with `Bearer <value>`: hash it and look it up. A
+   value that matches no credential and no join key is `401`, and the answer
+   says nothing about which of the two it nearly matched. A receiver that skips
+   this trusts its network, which is the operator's choice to make.
+2. If it is a join key — open, unexpired, with a use left — this beat is an
+   enrolment: mint a credential, answer `{"token": …}`, record it against the
+   `instance_id` in the beat, and count the use. Count uses per distinct
+   `instance_id`, not per request, or a box that reboots burns its own key.
+3. If it is a credential you issued, it is a beat from an installation you have
+   already enrolled — never answer those with another token.
+4. Read the beat: the document, the inventory, and the `results` of the last
    round — those are the answers to the commands you handed out. Answer `2xx`.
-3. If there is work, put it in the reply as `commands` instead of an empty
+5. If there is work, put it in the reply as `commands` instead of an empty
    `204`. The installation is waiting: the request is held for `wait_seconds`,
    so a command queued while it waits goes out at once.
-4. Upsert by `instance_id`: an unknown one is a new registration, a known one is
+6. Upsert by `instance_id`: an unknown one is a new registration, a known one is
    the same installation reporting again. The counts and `inventory` replace
    what was stored, so a beat is the whole truth and not a delta.
-5. Store the arrival time with the row, and treat a beat older than two or three
+7. Store the arrival time with the row, and treat a beat older than two or three
    intervals — or no beat for that long — as an installation that is down.
-6. Ignore JSON fields it does not know, and record an `api_version` it does not
+8. Ignore JSON fields it does not know, and record an `api_version` it does not
    speak rather than acting on it. Both are what make a panel upgrade safe on
    the controller's side.
-7. A command id is yours to choose and yours to keep: until a result comes back
+9. A command id is yours to choose and yours to keep: until a result comes back
    you may send it again, and the installation will not run it twice. Give it an
    `expires` an installation that was offline cannot ignore.
 
 A receiver that prints what arrives is enough to see the beat and check the
-token, and it is the first thing to run when a new installation is wired up:
+credential, and it is the first thing to run when a new installation is wired
+up. It accepts a credential and does not enrol: a node pointed at it with a join
+key keeps sending that key, which works for looking and not for a batch —
+enrolment is the two lines of step 2.
 
 ```python
 #!/usr/bin/env python3
@@ -1806,7 +1864,7 @@ the two failures that happen before anything is logged by the panel itself.
 | `WEB_UI_PPROF` | `false` | Enables the profiler at `/debug/pprof` (behind the same login). Parsed as a boolean (`1`, `true`, `t`); anything else is "off" |
 | `WEB_UI_CONTROLLER` | `false` | The pull switch: publishes the instance document at `GET /api/instance` (the stable instance ID, the build, the counts and the capability list) and makes `WEB_UI_CONTROLLER_TOKEN` a credential, so a panel with the address and the token can read and change this installation. Off by default — an installation nobody opted in answers `403` naming this variable and accepts no token. Parsed as a boolean (`1`, `true`, `t`); anything else is "off" |
 | `WEB_UI_CONTROLLER_PUSH` | `false` | The push switch: this installation calls `WEB_UI_CONTROLLER_URL`, registers with the panel under its `instance_id` and then reports. Publishes nothing and accepts no token, so a batch deployed this way needs no forwarded port. It needs both the URL and the token, and it does not need this switch for pull mode. Parsed as a boolean |
-| `WEB_UI_CONTROLLER_TOKEN` | *unset* | The credential the panel issued for this installation, at least 32 characters. With `WEB_UI_CONTROLLER` it is accepted instead of the admin password on the instance, server, client, traffic and diagnostics routes and nothing else; the audit log names it `controller`; a wrong token is refused without touching the login limiter. With `WEB_UI_CONTROLLER_PUSH` it is sent with every beat and accepted on no route. Unset means only the admin credential reaches the API |
+| `WEB_UI_CONTROLLER_TOKEN` | *unset* | What this installation starts life with, at least 32 characters. With `WEB_UI_CONTROLLER` it is accepted instead of the admin password on the instance, server, client, traffic and diagnostics routes and nothing else; the audit log names it `controller`; a wrong token is refused without touching the login limiter. With `WEB_UI_CONTROLLER_PUSH` it is a join key: the panel answers the first beat with a credential, which is stored in `controller_state.json` on the config volume and sent instead of this value from then on - see [Enrolment](#enrolment). Unset means only the admin credential reaches the API |
 | `WEB_UI_CONTROLLER_URL` | *unset* | The panel's registration endpoint, a complete `http://` or `https://` URL, required by `WEB_UI_CONTROLLER_PUSH`. The installation POSTs the instance document and its inventory there at startup and then every interval, with the token in `Authorization: Bearer`. A beat that fails is a line in the container log; the next beat is the retry. Setting it without the push switch stops the start |
 | `WEB_UI_CONTROLLER_HEARTBEAT_SECONDS` | `60` | How often a beat goes out after the one that registers, independently of either switch. `0` stops the repetition and keeps the registration; a value below `10` is raised to `10` and one above `86400` (a day) is lowered; anything that is not a number falls back to `60` |
 | `AUTO_START_SERVERS` | `true` | Bring servers up automatically: on container start, and for a server created in the panel — the form's "Auto-start server on creation" switch defaults to it |

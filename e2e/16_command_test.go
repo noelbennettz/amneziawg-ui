@@ -15,6 +15,11 @@ import (
 	"amneziawg-web-ui/web-ui/api"
 )
 
+// mintedToken is what this panel issues at enrolment. It is fixed rather than
+// random so a second run against the same volume still recognises the beat that
+// carries it - the node stores it, and a rerun must be able to say so.
+const mintedToken = "awgn_e2e9d2c7e4f1a8b5c3d6e0f2a4b7c9d1e3f5a7b9c1d"
+
 // TestPushModeRunsCommandsFromThePanel drives the third instance with a panel
 // the test process serves: the node registers, the panel hands back a command,
 // and the command runs against the node's own API - a write and a read, over a
@@ -45,6 +50,23 @@ func TestPushModeRunsCommandsFromThePanel(t *testing.T) {
 	}
 	if !beat.Controller.RPC {
 		t.Errorf("controller.rpc is false on a push-mode installation: %+v", beat.Controller)
+	}
+
+	// Enrolment: the join key from the compose file is exchanged for a
+	// credential, and every beat after that carries the credential instead -
+	// the state file on the container's volume is what makes the swap stick.
+	// A second run against the same volume starts already enrolled, which is
+	// the same property seen from the other side.
+	if !panel.waitFor(mintedToken, 25*time.Second) {
+		t.Fatalf("no beat carried the credential the panel issued: %v", panel.presented())
+	}
+	creds := panel.presented()
+	if panel.didEnrol() {
+		if creds[0] != controllerToken {
+			t.Errorf("the first beat carried %q, want the join key", creds[0])
+		}
+	} else if creds[0] != mintedToken {
+		t.Errorf("no enrolment this run and the first beat carried %q, want the stored credential", creds[0])
 	}
 
 	// A write the panel could not make any other way: the node has no port
@@ -100,6 +122,10 @@ type fakePanel struct {
 	beats []api.ControllerBeat
 	got   map[string]api.ControllerResult
 	seen  chan struct{}
+	// credentials is what each beat presented, in order, and enrolled says
+	// whether the join key was among them.
+	credentials []string
+	enrolled    bool
 }
 
 func newFakePanel(token string) *fakePanel {
@@ -126,7 +152,12 @@ func (p *fakePanel) start(t *testing.T, port string) *httptest.Server {
 }
 
 func (p *fakePanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Authorization") != "Bearer "+p.token {
+	// Two credentials are valid, and which one arrives is the whole point:
+	// the join key from the compose file comes first and is answered with a
+	// credential of the panel's making, which every later beat carries.
+	offered := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	enrolling := offered == p.token
+	if !enrolling && offered != mintedToken {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
@@ -138,6 +169,10 @@ func (p *fakePanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	p.mu.Lock()
 	p.beats = append(p.beats, beat)
+	p.credentials = append(p.credentials, offered)
+	if enrolling {
+		p.enrolled = true
+	}
 	for _, result := range beat.Results {
 		p.got[result.ID] = result
 	}
@@ -147,15 +182,25 @@ func (p *fakePanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 	}
 
+	work := api.ControllerWork{}
+	if enrolling {
+		work.Token = mintedToken
+	}
+
 	// Hold the request for a moment: that is what makes this a long poll, and
 	// it is why a command queued now arrives in seconds.
 	select {
 	case cmd := <-p.work:
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(api.ControllerWork{Commands: []api.ControllerCommand{cmd}})
+		work.Commands = []api.ControllerCommand{cmd}
 	case <-time.After(2 * time.Second):
-		w.WriteHeader(http.StatusNoContent)
 	}
+
+	if work.Token == "" && len(work.Commands) == 0 {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(work)
 }
 
 // await waits for a beat: the last one, and whether one arrived at all.
@@ -214,4 +259,32 @@ func errText(t *testing.T, result api.ControllerResult) string {
 		return result.Error
 	}
 	return string(bodyOf(t, result))
+}
+
+// presented is the credential each beat carried, in arrival order.
+func (p *fakePanel) presented() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.credentials...)
+}
+
+// didEnrol reports whether this run saw the join key.
+func (p *fakePanel) didEnrol() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.enrolled
+}
+
+// waitFor waits for a beat that carried the given credential.
+func (p *fakePanel) waitFor(credential string, within time.Duration) bool {
+	deadline := time.Now().Add(within)
+	for time.Now().Before(deadline) {
+		for _, offered := range p.presented() {
+			if offered == credential {
+				return true
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return false
 }

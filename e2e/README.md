@@ -57,10 +57,11 @@ backend.
   `403`, the token it sends out is `401` coming in, and its container log shows
   the push mode summary and the beats that fail while no panel is listening
 - `16_command_test.go` - the same instance against a panel this test process
-  serves: the registration arrives, a `POST /api/servers` is handed back as a
-  command and executed, a `GET /api/servers` proves it, and `GET /api/settings`
-  is refused by the scope - the whole channel, over a socket with no port on the
-  node's side
+  serves: the join key arrives, the panel answers with a credential and every
+  later beat carries it, a `POST /api/servers` is handed back as a command and
+  executed, a `GET /api/servers` proves it, and `GET /api/settings` is refused
+  by the scope - enrolment and the whole channel, over a socket with no port on
+  the node's side
 
 ## Running
 

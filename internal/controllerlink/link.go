@@ -58,12 +58,20 @@ const (
 	resultLimit = 256 << 10
 	// errorBodyLimit is how much of a refusal is quoted in the log.
 	errorBodyLimit = 200
+	// failureRepeat is how often the same failure is written to the log. A
+	// credential the panel no longer accepts fails every single beat, and one
+	// line per ten seconds for the life of the process is a log nobody reads -
+	// while the retrying is exactly what lets an installation recover without
+	// a restart. A different failure, or the same one after this long, is
+	// written again.
+	failureRepeat = 5 * time.Minute
 )
 
 // Config is what the link needs to run.
 type Config struct {
-	// URL is the panel's endpoint, and Token the credential it issued for
-	// this installation. Both are validated at startup.
+	// URL is the panel's endpoint, and Token the credential from the
+	// environment: the one a panel issued this installation, or a join key it
+	// will exchange for one on the first beat. Both are validated at startup.
 	URL   string
 	Token string
 	// Interval is the normal gap between beats when there is nothing to do.
@@ -87,24 +95,48 @@ type Link struct {
 	state  *state
 	now    func() time.Time
 	logf   func(string, ...any)
+
+	// lastFailure and lastFailureAt are the log's memory: the same failure is
+	// written once, then not again until it changes or failureRepeat passes.
+	lastFailure   string
+	lastFailureAt time.Time
 }
 
-// New returns a Link, or nil when the configuration has nothing to run: no
-// URL, no token, no document builder or no executor.
+// New returns a Link, or nil when there is nothing to run: no URL, no document
+// builder, no executor, or no credential at all - neither stored from an earlier
+// enrolment nor in the environment. It says why in the log for the last case,
+// because a push switch with an empty token is a configuration mistake that
+// would otherwise look like a panel that never answers.
 func New(cfg Config) *Link {
-	if cfg.URL == "" || cfg.Token == "" || cfg.Document == nil || cfg.Execute == nil {
+	if cfg.URL == "" || cfg.Document == nil || cfg.Execute == nil {
 		return nil
 	}
 	if cfg.Interval <= 0 {
 		cfg.Interval = defaultInterval
 	}
-	return &Link{
+	link := &Link{
 		cfg:    cfg,
 		client: &http.Client{Timeout: requestTimeout},
 		state:  openState(cfg.StatePath),
 		now:    time.Now,
 		logf:   log.Printf,
 	}
+	switch {
+	case link.state.enrolled(cfg.Token):
+		link.logf("controller link: sending the credential the panel issued at enrolment to %s", cfg.URL)
+	case cfg.Token != "":
+		link.logf("controller link: sending the credential from WEB_UI_CONTROLLER_TOKEN to %s; a join key is exchanged for one on the first beat", cfg.URL)
+	default:
+		link.logf("controller link: %s is set but there is no credential: put the token a panel issued, or a join key, in WEB_UI_CONTROLLER_TOKEN", cfg.URL)
+		return nil
+	}
+	return link
+}
+
+// credential is what goes on the next beat: the stored one while the
+// environment is unchanged, and the environment's otherwise.
+func (l *Link) credential() string {
+	return l.state.credential(l.cfg.Token)
 }
 
 // NewSecret returns the secret the in-process executor stamps on the requests
