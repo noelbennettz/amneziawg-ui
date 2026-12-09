@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/atomicfile"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // The .conf files written before IPv6 support carry one Address line and one

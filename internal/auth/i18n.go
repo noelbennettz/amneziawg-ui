@@ -1,8 +1,7 @@
 package auth
 
 import (
-	"strconv"
-	"strings"
+	"amneziawg-web-ui/internal/i18n"
 )
 
 // loginText is the wording of the one page this package renders. It is not the
@@ -87,68 +86,10 @@ func loginTextFor(header string) loginText {
 }
 
 // bestTag is that same choice reduced to the tag: the language the panel will
-// answer this request in, or "" when it speaks none of them.
+// answer this request in, or "" when it speaks none of them. The rule itself
+// lives in internal/i18n, which the panel behind this page reads too - one
+// implementation, so the form and the page cannot disagree about which language
+// the browser asked for.
 func bestTag(header string) string {
-	best, bestQ := "", 0.0
-
-	for entry := range strings.SplitSeq(header, ",") {
-		tag, params, _ := strings.Cut(entry, ";")
-		tag, params = strings.TrimSpace(tag), strings.TrimSpace(params)
-
-		q := 1.0
-		if value, ok := strings.CutPrefix(params, "q="); ok {
-			// A malformed q is treated as "wanted least", which keeps it
-			// from outranking an entry the browser actually asked for.
-			parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
-			if err != nil {
-				continue
-			}
-			q = parsed
-		}
-		if q <= 0 || q <= bestQ {
-			continue
-		}
-
-		if tag := languageTag(tag); tag != "" {
-			best, bestQ = tag, q
-		}
-	}
-
-	return best
-}
-
-// languageTag turns a header tag into one of the keys above: the language
-// alone for the languages that have one written form, and zh-Hans or zh-TW for
-// Chinese, whose script a browser states either outright or as a region.
-func languageTag(tag string) string {
-	tag = strings.ToLower(strings.TrimSpace(tag))
-	if tag == "" || tag == "*" {
-		return ""
-	}
-
-	parts := strings.FieldsFunc(tag, func(r rune) bool { return r == '-' || r == '_' })
-	if len(parts) == 0 {
-		// A header entry like "-" has no language part at all. Indexing the
-		// empty result used to panic inside the login page, which turned a
-		// header a scanner can send into a 500 on /login.
-		return ""
-	}
-
-	switch {
-	case parts[0] == "zh":
-		for _, part := range parts[1:] {
-			switch part {
-			case "hant", "tw", "hk", "mo":
-				return "zh-TW"
-			case "hans", "cn", "sg", "my":
-				return "zh-Hans"
-			}
-		}
-		// A bare "zh" is Simplified the way the CLDR defaults it.
-		return "zh-Hans"
-	case parts[0] == "en", parts[0] == "ru", parts[0] == "fr", parts[0] == "es":
-		return parts[0]
-	}
-
-	return ""
+	return i18n.BestTag(header)
 }

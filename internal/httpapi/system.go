@@ -7,9 +7,9 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/version"
 	"amneziawg-web-ui/internal/wgconf"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // containerUptime is the open health check. PID 1's /proc entry was created

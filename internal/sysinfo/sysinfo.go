@@ -13,7 +13,7 @@ import (
 	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/shirou/gopsutil/v4/mem"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 // Host names what to report on: Data is a path on the filesystem whose usage

@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 // Run beats until the process ends. It never returns: main starts it as the

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 // run executes the commands of one reply, in order. An id that has been run

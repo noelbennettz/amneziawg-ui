@@ -10,8 +10,8 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/auth"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // commandTimeout bounds one command's trip through the handlers. It is the

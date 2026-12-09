@@ -4,7 +4,7 @@ import (
 	"maps"
 	"slices"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 // Lookups into the live config, and the copies that leave it. The find*

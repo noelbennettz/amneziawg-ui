@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 func fixture(p *api.ObfuscationParams) (*api.Server, *api.Client) {

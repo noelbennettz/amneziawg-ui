@@ -7,9 +7,9 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/manager"
 	"amneziawg-web-ui/internal/version"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // controllerRoute is one thing a controller token may call: the method, the

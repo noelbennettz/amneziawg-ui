@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/events"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // The webhook settings are stored with the servers, validated before anything

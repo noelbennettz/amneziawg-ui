@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/awg"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // importBody is a JSON request carrying a server .conf of the shape another

@@ -12,9 +12,9 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"golang.org/x/crypto/acme/autocert"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/config"
 	"amneziawg-web-ui/internal/manager"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // Handlers holds dependencies for HTTP request handlers.

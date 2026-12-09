@@ -10,8 +10,8 @@ import (
 	"os"
 	"sync"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/atomicfile"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // AppConfig is the top-level config stored on disk.

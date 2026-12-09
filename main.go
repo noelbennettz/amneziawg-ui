@@ -15,25 +15,21 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/recover"
 
 	"amneziawg-web-ui/internal/adminpw"
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/audit"
 	"amneziawg-web-ui/internal/auth"
 	"amneziawg-web-ui/internal/awg"
 	"amneziawg-web-ui/internal/config"
 	"amneziawg-web-ui/internal/controllerlink"
-	"amneziawg-web-ui/internal/frontend"
 	"amneziawg-web-ui/internal/httpapi"
+	"amneziawg-web-ui/internal/i18n"
 	"amneziawg-web-ui/internal/manager"
+	"amneziawg-web-ui/internal/panel"
 	"amneziawg-web-ui/internal/security"
 	"amneziawg-web-ui/internal/store"
 	"amneziawg-web-ui/internal/totp"
 	"amneziawg-web-ui/internal/version"
-	"amneziawg-web-ui/web-ui/api"
 )
-
-// staticDir is where "make web-ui" leaves the packaged frontend, relative to
-// the working directory the server is started from: the repository root in
-// development and /app in the container (see the WORKDIR in the Dockerfile).
-const staticDir = "./web-ui/wasm"
 
 func main() {
 	// Two subcommands handle the admin password and exit; everything else
@@ -131,17 +127,25 @@ func main() {
 	}
 	mgr.Start()
 
-	// The frontend is opened before the app so the nonce its loader page is
-	// rewritten around can go into the policy the app answers with.
+	// The nonce the page's two inline blocks carry, and the same value the
+	// policy the app answers with names.
 	nonce := security.NewNonce()
-	assets := frontend.Open(os.DirFS(staticDir), nonce)
+
+	// The dictionaries are compiled into the binary. A catalog that cannot be
+	// read is a broken build rather than a deployment problem, and an empty one
+	// still draws the page in the sentences it was written in - so it is a log
+	// line, not a failed start.
+	catalog, err := i18n.Shipped()
+	if err != nil {
+		log.Printf("translations: %v (the panel will answer in English)", err)
+	}
+	page := panel.New(catalog, nonce)
 
 	app := fiber.New(httpapi.FiberConfig())
 
 	app.Use(recover.New())
 	app.Use(logger.New())
-	app.Use(security.Headers(assets.Nonce()))
-	app.Use(assets.Compression())
+	app.Use(security.Headers(nonce))
 
 	// Off unless WEB_UI_AUDIT_LOG is set: the log names the addresses that
 	// reached the panel, and keeping that record is the operator's call.
@@ -210,9 +214,11 @@ func main() {
 		fmt.Println("pprof enabled at /debug/pprof/")
 	}
 
-	// REST routes first, so the asset catch-all cannot shadow them.
+	// REST routes first, so the asset catch-all cannot shadow them; the panel's
+	// page and its assets next, and the old canvas bundle last while the two
+	// front ends live side by side.
 	httpapi.New(mgr).RegisterRoutes(app)
-	assets.Mount(app)
+	page.Register(app)
 
 	// The push-mode channel: a long-poll beat that carries what this
 	// installation is, and the commands the panel hands back - which are run
@@ -232,7 +238,6 @@ func main() {
 		go link.Run()
 	}
 
-	fmt.Printf("Serving the frontend from %s\n", staticDir)
 	addr := ":" + strconv.Itoa(settings.WebUIPort)
 	if settings.WebUIBind != "" {
 		addr = net.JoinHostPort(settings.WebUIBind, strconv.Itoa(settings.WebUIPort))

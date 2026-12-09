@@ -1,6 +1,6 @@
 package wgconf
 
-import "amneziawg-web-ui/web-ui/api"
+import "amneziawg-web-ui/internal/api"
 
 // The I1-I5 signature packets a new client starts from. I1 is a captured
 // handshake that makes the tunnel's first packet look like something else on

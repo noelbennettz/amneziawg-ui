@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 func TestParsePeerMarker(t *testing.T) {

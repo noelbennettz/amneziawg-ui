@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"strings"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/netutil"
 	"amneziawg-web-ui/internal/wgconf"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // protocolVersion is the "protocol_version" value the AmneziaVPN app uses

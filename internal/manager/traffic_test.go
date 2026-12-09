@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/awg/awgtest"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 func TestTrafficSnapshotJoinsPeersWithClients(t *testing.T) {

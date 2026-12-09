@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/wgconf"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // The shape of a generated parameter set is the shared generator's business

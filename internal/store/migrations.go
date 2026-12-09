@@ -3,9 +3,9 @@ package store
 import (
 	"github.com/google/uuid"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/netutil"
 	"amneziawg-web-ui/internal/publicip"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // This file holds the one-shot migrations that bring a config written by an

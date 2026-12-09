@@ -3,8 +3,8 @@ package manager
 import (
 	"time"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/awg"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // trafficCacheTTL is how long one snapshot answers for. The panel polls every

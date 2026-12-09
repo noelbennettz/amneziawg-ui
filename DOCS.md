@@ -376,7 +376,7 @@ exchange — and `Options.MaxConcurrent` (Go API) moves the line.
 
 *   `main.go` — assembly only: reads the environment, brings up the manager, the
     Fiber app, the login guard (`internal/auth`), the REST routes and the
-    frontend served from `./web-ui/wasm`, listens on `WEB_UI_PORT`
+    panel (`internal/panel`), listens on `WEB_UI_PORT`
 *   `internal/httpapi` — REST API route handlers: request decoding and turning
     the manager's typed errors into status codes. It starts no process; the
     files it reads are the audit log, `/proc` for the uptime and the TLS
@@ -427,14 +427,19 @@ exchange — and `Options.MaxConcurrent` (Go API) moves the line.
     logouts, rejected writes, a controller call outside its token's scope and
     API changes as JSON lines, kept to a window of time
     (`WEB_UI_AUDIT_RETENTION_HOURS`)
-*   `internal/frontend` — serving the frontend off disk: the gzip bundle and the
-    CJK faces beside it, the loading page (written by this package, in the
-    panel's palette and its six languages), content hashes that serve as both
-    ETag validators and URL versions: the page names every asset as
-    `?v=<hash>`, those answers are immutable for a year, and a refresh reads
-    them from the browser's cache instead of revalidating 12 MB of wasm and
-    15 MB of faces — the bare names stay `no-cache` so an upgrade is never
-    missed, response compression
+*   `internal/panel` — the panel as a browser sees it: one HTML document per
+    request, rendered in the language the request asks for, the stylesheet and
+    the ES modules beside it (all compiled into the binary with `go:embed`),
+    and `GET /panel/qr.png?data=…` drawing a client config as a QR code. Every
+    view path answers with the same document, so a URL can be shared and the
+    back button works. Content hashes of the embedded files are both ETag
+    validators and URL versions: the page names every asset as `?v=<hash>`,
+    those answers are immutable for a year, and the bare names stay `no-cache`
+    so an upgrade is never missed
+*   `internal/i18n` — the six dictionaries, embedded, and the language
+    negotiation (`Accept-Language` → the best tag the panel speaks), plus the
+    `{{.Field}}` interpolation and plural forms the login page and the panel
+    both use
 *   `internal/publicip`, `internal/netutil`, `internal/atomicfile` — small
     helper packages: public address detection, subnet arithmetic, atomic file
     writes
@@ -443,42 +448,38 @@ exchange — and `Options.MaxConcurrent` (Go API) moves the line.
     [`tini`](https://github.com/krallin/tini) runs as PID 1 only to reap
     orphaned child processes
 
-**Fyne frontend** (`web-ui/`, its own Go module)
+**Panel** (`internal/panel`)
 
-*   A [Fyne](https://fyne.io) application compiled to WebAssembly — no
-    JavaScript frameworks and no npm; `make web-ui` packages it into
-    `web-ui/wasm`, from where the server serves the files straight off disk —
-    nothing is embedded into the binary, so the bundle can be replaced without
-    rebuilding the server
-*   A single dark theme, forced inside the application itself. In front of it,
-    `internal/frontend/loader.go` serves the loading page: the panel's own
-    `#131314`, a Material 3 indeterminate progress indicator in place of the
-    GIF `fyne package` draws, and its status line in whichever of the six
-    languages the browser asks for
-*   The CJK faces are not in the bundle. Noto Sans SC (regular and bold, OFL)
-    weighs 17 MB and only a browser reading Chinese, Japanese or Korean needs
-    it, so `make web-ui` copies the two files to `web-ui/wasm/font/` and the
-    bundle fetches them when `navigator.languages` says it needs them — before
-    the first widget, so no string is ever drawn as boxes. Every other browser
-    downloads the bundle and stops: about 12 MB gzipped instead of 26
+*   An ordinary document: a real DOM with selectable text, form controls a
+    browser already knows, a URL per view, and the browser's own find,
+    translate and clipboard. It is hand-written ES modules with no build step,
+    no framework and no npm: the template, the stylesheet, the modules and the
+    six dictionaries are embedded into the binary, so there is no bundle to
+    build and nothing to copy into the image
+*   One shell, drawn once: a fixed sidebar (Overview, Servers, Clients and the
+    settings group), a sticky top bar carrying the view's name, the
+    deployment's counts and a theme switch, and a phone layout that folds the
+    sidebar behind a hamburger and a scrim. Dark and light are one stylesheet
+    and one attribute on `<html>`; the choice is written before the first paint,
+    so a stored light theme never flashes dark
+*   Data as tables: `tables.js` is one component — a filter, sortable headings,
+    a clickable row, a per-row menu, and a body that redraws on its own so the
+    filter keeps the cursor. The Clients page holds every peer in the
+    installation with its server as a column; a server has its own page with
+    its facts, its actions and its clients
 *   Status and traffic refresh by REST polling: the counters every 5 seconds
     with one `GET /api/traffic` request, the server list every 30 seconds (and
-    right after every action from that tab). A hidden tab skips its rounds and
-    refreshes as soon as it is visible again; while it is hidden it holds no
-    timers at all, so a background tab costs no CPU. The backend answers a
-    traffic request from a three-second cache so several tabs do not run `awg`
-    once each. No sockets: a wasm build has no TCP stack, and the browser hands
-    you `fetch` for free, the session cookie included
-*   All request and response structs live in `web-ui/api`. The backend imports
-    the same package through a `replace` directive, so the two sides cannot
-    drift apart
-*   The AmneziaWG rules live in `web-ui/api` next to the types they describe:
-    the limits, `Validate` for an obfuscation parameter set, `ValidateCPS` for
-    `I1`-`I5`, `GenerateObfuscation`. The form and the backend call the same
-    copy, so "the form let it through, the server refused" cannot happen; the
-    backend keeps thin wrappers that reduce the list of problems to one error.
-    The field captions carry the recommended values, the placeholders the
-    accepted range
+    right after every action). A hidden tab skips its rounds and refreshes as
+    soon as it is visible again, so a background tab costs no CPU. The backend
+    answers a traffic request from a three-second cache so several tabs do not
+    run `awg` once each
+*   All request and response structs live in `internal/api`, the module the
+    backend and its tests both import: one copy, so the two sides cannot drift
+    apart. The AmneziaWG rules live there too — the limits, `Validate` for an
+    obfuscation parameter set, `ValidateCPS` for `I1`-`I5`, `GenerateObfuscation`
+    — and the form and the backend call the same copy, so "the form let it
+    through, the server refused" cannot happen. The field captions carry the
+    recommended values, the placeholders the accepted range
 
 ### Directory layout
 
@@ -501,18 +502,14 @@ exchange — and `Options.MaxConcurrent` (Go API) moves the line.
 │   ├── events/              # the ring of recent events and the one bus that publishes it
 │   ├── notify/              # the webhook: queue, cooldown, delivery log
 │   ├── dnsproxy/            # the per-server DNS listener on the tunnel addresses
-│   ├── frontend/            # the bundle, the CJK faces, the loading page
+│   ├── panel/              # the page, its stylesheet, its modules and the QR route
+│   ├── i18n/               # the six dictionaries and the language negotiation
+│   ├── api/                # wire types and the AmneziaWG rules both sides share
 │   ├── publicip/            # public address detection
 │   ├── sysinfo/             # CPU, memory and disk readings
 │   ├── netutil/             # subnet arithmetic
 │   ├── atomicfile/          # atomic writes
 │   └── version/             # what /api/version answers
-├── web-ui/                  # Fyne front end, its own Go module
-│   ├── main.go              # entry: translations, theme, window, lifecycle
-│   ├── api/                 # wire types and the AmneziaWG rules both sides share
-│   ├── internal/ui/         # the application itself
-│   ├── translation/         # one JSON file per language
-│   └── wasm/                # `fyne package` output (generated)
 ├── e2e/                     # browser tests on playwright-go, its own Go module (e2e/README.md)
 ├── scripts/                 # start.sh, the two iptables scripts, the licence and run-pruning helpers
 ├── docs/versions/           # what a version means here
@@ -529,17 +526,16 @@ exchange — and `Options.MaxConcurrent` (Go API) moves the line.
 
 ## Building and running locally
 
-The tree builds with the Go version `go.mod` names. The frontend bundle is built by `make web-ui` (or
-`make build`, which calls it first) — the `fyne` packaging tool is declared as a
-`tool` dependency of the `web-ui` module, so it does not have to be installed
-separately.
+The tree builds with the Go version `go.mod` names, and that is the whole build:
+the page, its stylesheet, its modules and the six dictionaries are embedded in
+the binary, so there is nothing to compile separately and nothing to copy into
+the image.
 
 ```bash
 make help          # every target with its description
-make build         # make web-ui + go build -o server.bin . — a build without docker
-make build-server  # the binary only; it serves the bundle already in web-ui/wasm
-make web-ui        # rebuild only the WebAssembly bundle into web-ui/wasm
-make vet           # go vet ./... over every module (web-ui under GOOS=js GOARCH=wasm, plus e2e)
+make build         # go build -o server.bin . — a build without docker
+make build-server  # the old name for build, kept so existing scripts keep working
+make vet           # go vet ./... over both modules (the server and e2e)
 make licences      # the licence gate: strict allowlist + the named Unlicense exception (needs go-licenses)
 make run           # docker compose -f docker-compose.yml -f docker-compose.build.yml up --build
                    # builds the full image from source (the Go binary + amneziawg-go + amneziawg-tools) and runs it
@@ -568,48 +564,37 @@ builds the image, saves it as `proxy.tar`, copies it together with that file and
 
 ### Browser tests
 
-The frontend is a single WebAssembly canvas, so it has no CSS selectors: every
-interactive part of the page registers a name (`window.awgTarget`), and the
-tests in `e2e` click the centre of the one they mean and check the result
-through the REST API, saving a screenshot of every step into `e2e/shots/`. A
-widget that grows a row, moves into an overflow menu or changes its column
-count cannot silently send a click somewhere else. `07_narrow_test.go` runs the
-same page in a 390-point-wide touch context — phone layout, taps instead of
-clicks — and fails if anything reaches past the right edge;
-`09_dialog_test.go` opens the client config dialog in a phone-sized window.
-They are written in Go on
+The panel is an ordinary document, so the tests in `e2e` say what they mean: a
+selector, a click, an expectation. Nothing in the suite carries a coordinate, so
+a row that moves or a menu that grows an entry cannot make a click land
+somewhere else. A screenshot of the walk is saved into `e2e/shots/` at every
+step. `TestPhoneNavigation` opens the panel in a 390-pixel touch context - the
+sidebar folded into its slide-over, the hamburger opening it, a nav entry
+closing it again - and `TestPanelShot` captures the phone layout beside the
+desktop one. They are written in Go on
 [playwright-go](https://github.com/mxschmitt/playwright-go) and live in their
 own `e2e` module so the dependency stays out of the main `go.mod`. The tests
-share one backend and build on each other's state (`02` creates the server that
-`03` adds a client to), so `go test` runs them in file order on a single thread,
-and they expect an instance with no servers configured. Node.js is not needed:
-on the first run `TestMain` downloads the Playwright driver (with its own Node)
-into `~/.cache/ms-playwright-go`, and the browser is the Chrome installed on
-the machine.
+share one backend and build on each other's state, so `go test` runs them in
+file order on a single thread, and they expect an instance with no servers
+configured. Node.js is not needed: on the first run `TestMain` downloads the
+Playwright driver (with its own Node) into `~/.cache/ms-playwright-go`, and the
+browser is the Chrome installed on the machine.
 
 ```bash
 make e2e
 ```
 
-`make e2e` brings the backends into that state itself: `make e2e-reset` removes
-both test containers and their volumes, rebuilds the image, starts them and
-waits for `/status` on both to answer. They are deliberately separate from the
-one `make run` leaves behind — their own containers `awgui-test` and
-`awgui-test-noautostart`, their own volumes `awgui-test-data` and
-`awgui-test-noautostart-data`, ports `51836` and `51837` — because wiping state
-before the tests must not touch the servers you are working on. The second
-instance runs with `AUTO_START_SERVERS=false`, which is the only thing
-`10_defaults_test.go` can see the effect of from outside the canvas, and with
-the controller on and a token of its own (`E2E_CONTROLLER_TOKEN`), which is what
-`14_controller_test.go` drives: the token through the real guard, a route inside
-its scope, one outside it, and the admin credential beside it. Both stay up
-after the run so a failing test can be inspected; `make e2e-down` removes the
-containers together with the volumes.
+`make e2e` brings the instance into that state itself: `make e2e-reset` removes
+the test container and its volume, rebuilds the image, starts it and waits for
+`/status` to answer. It is deliberately separate from the one `make run` leaves
+behind — its own container `awgui-test`, volume `awgui-test-data` and port
+`51836` — because wiping state before the tests must not touch the servers you
+are working on. It stays up after the run so a failing test can be inspected;
+`make e2e-down` removes the container together with the volume.
 
 These are overridden with Makefile variables: `E2E_IMAGE`, `E2E_NAME`,
-`E2E_VOLUME`, `E2E_PORT`, `E2E_URL`, `E2E_PASSWORD`, `E2E_TIMEOUT`,
-`E2E_TEST_TIMEOUT`, `E2E_CONTROLLER_TOKEN`, and the `_NOAUTO` versions of
-`E2E_NAME`, `E2E_VOLUME`, `E2E_PORT` and `E2E_URL` for the second instance.
+`E2E_VOLUME`, `E2E_PORT`, `E2E_URL`, `E2E_PASSWORD`, `E2E_TIMEOUT` and
+`E2E_TEST_TIMEOUT`.
 Running the tests against an instance that is already up, without recreating
 anything, still works directly:
 
@@ -1047,21 +1032,23 @@ page follows the backend on a thirty-second poll, so a client the pass suspended
 a moment ago turns into `suspended` on screen within half a minute, with nothing
 clicked.
 
-A client row shows its allowance as two figures and a bar, and its deadline as
-time left rather than a date: `expires in 3d 4h` is the figure to weigh, while a
-date makes the reader do the subtraction. A client that is off, that expires
-within three days or that has used four fifths of its allowance is pinned above
-the rest under a heading that counts them; a server with five clients or more
-also gets a filter field (name, either address, or status) and an order — by
-name, usage, expiry or status. The bar turns amber at four fifths and red at the
-limit. On a phone the filter field spans the card and the order menu sits under
-it: side by side the two are wider than the screen, and the page is a vertical
-scroll that lays its content out at the content's minimum width — one row too
-wide there moves every card on the page past the right edge.
+A client is a row in a table: its name and addresses, its state, its allowance,
+its deadline and its last handshake. The allowance is two figures and a bar that
+turns amber at four fifths and red at the limit; the deadline is time left
+rather than a date, because `in 3d 4h` is the figure to weigh while a date makes
+the reader do the subtraction. A client that is off, that expires within a week
+or that has used four fifths of its allowance is counted on the overview and
+marked in its row.
 
-Enter submits a dialog from any of its single-line fields, and Escape closes the
-top one — including while a field has focus, which is the case a dialog is
-opened for.
+Every table has a filter field, and its headings sort: a click on a heading
+sorts by it, a second click reverses it. On a server's own page the filter
+appears once it has five clients, because two peers are read at a glance. On a
+phone the columns that carry detail - the endpoint, the traffic, the expiry,
+the handshake, the server a peer belongs to - fold away, and the rest stays a
+table rather than turning into a stack of cards.
+
+A form in a dialog submits on Enter, and Escape closes the top dialog —
+including while a field has focus, which is the case a dialog is opened for.
 
 A dialog is as wide as its caller asked and as tall as its content needs, up to
 the window: the scroll bar appears for content taller than the screen, not for a
@@ -1116,7 +1103,7 @@ imported AWG config as the outdated `amnezia-awg` container (shown as
 "AmneziaWG 2.0", without header protection) instead of the current
 `amnezia-awg2`. This native link carries the `container` and
 `protocol_version` fields the app uses to recognise the server as AmneziaWG
-3.x. In the UI it is the third tab of the client QR-code dialog.
+3.x. In the UI it is the *AmneziaVPN link* button in the client config dialog.
 
 #### Default I-settings (the I1-I5 values applied under `apply_i_settings`)
 
@@ -2013,7 +2000,7 @@ That list is the image's Alpine packages (name, version and the licence
 expression each declares), the server binary's Go modules by path and version,
 `amneziawg-go`, and the image itself — the machine-readable counterpart of
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), which also says what the
-document does *not* cover (the wasm bundle's modules, `amneziawg-tools`) and
+document does *not* cover (`amneziawg-tools`, and the programs the panel runs) and
 what covers those. The image is a multi-platform
 index; syft follows it to the runner's platform (`linux/amd64`), and the package
 set and its licences are the same on `linux/arm64` apart from the architecture
@@ -2326,8 +2313,12 @@ request the page does not make.
 The rest of the page is the servers as the panel reads them — interface, state,
 what clients dial, what was detected, the last handshake — the host's CPU, RAM
 and disk, the recent events, and the recent webhook deliveries. **Copy report**
-puts all of it on the clipboard in the English the backend wrote it in, which is
-what a bug report wants.
+puts all of it on the clipboard, which is what a bug report wants. Two more
+actions sit beside it: **Refresh IP** asks the backend to detect the public
+address again (the detection is an outbound request, so it is a button and not a
+page load), and **Audit log** downloads the security log when
+`WEB_UI_AUDIT_LOG` is on. Each server's row has a **Test firewall** action that
+runs that server's iptables check on its own.
 
 ## Backup and restore
 
@@ -2519,8 +2510,8 @@ the login built into the Fiber application itself
 answer without credentials: `/status` (the container health check), `/login`,
 `/logout`, and `/setup` — which exists only while the first run is unfinished,
 needs the token printed at startup, and is the only place a password can be set
-([The admin password and login name](#the-admin-password-and-login-name)). Everything else, the wasm bundle and
-`/debug/pprof` included, needs a session cookie or an `Authorization: Basic`
+([The admin password and login name](#the-admin-password-and-login-name)). Everything else, the panel's own page
+and its assets included, needs a session cookie or an `Authorization: Basic`
 header.
 
 ## The login page
@@ -2533,20 +2524,19 @@ for a new password twice instead of a login (see
 document embedded in the
 binary from `internal/auth/login.html`: no JavaScript and no external assets, so
 it renders on a host with no route to the internet. It is drawn in the panel's
-Material 3 dark palette (background `#131314`, surface `#1e1f20`, filled inputs
-`#333537`, text `#e3e3e3`, the 28px card radius), which is what makes the form
-and the panel after it look like one thing; the panel itself still forces the
-dark variant whatever `prefers-color-scheme` says.
+palette (background `#09090b`, card `#131316`, filled inputs `#1a1a1e`, text
+`#ededf0`, the 12px card radius), which is what makes the form and the panel
+after it look like one thing. The form is dark whatever the panel's theme is:
+the theme is a choice made inside the panel, and there is nothing to choose on
+this page yet.
 
-The one accent on the page is the *Sign in* pill, and it carries the panel's
-primary **container** pair (`#0842a0` with `#d3e3fd` on it), not the pastel
-`#a8c7fa` the panel's small buttons and focus ring use: the panel's one large
-accent is the traffic card, which is that same container tone, so the two pages
-lead with the same blue. The page also paints `html` as well as `body` with
-`#131314`, declares `color-scheme: dark` (the scrollbar, the overscroll area and
+The one accent on the page is the *Sign in* button, and it carries the panel's
+`#4f7cff` with white on it - the same blue the panel's filled buttons and its
+chart use, so the two pages lead with the same colour. The page also paints `html` as well as `body` with
+`#09090b`, declares `color-scheme: dark` (the scrollbar, the overscroll area and
 the controls the browser draws itself are otherwise light) and sizes itself with
-`100dvh` where it is known — the same three things the panel does for itself in
-`web-ui/internal/ui/browser/viewport_wasm.go`.
+`100dvh` where it is known — the same three things the panel's document does for
+itself in `internal/panel/page.html`.
 
 The form posts the login name and the password. The pair is checked in constant
 time against the name in force and the argon2id hash the panel holds — the name
@@ -2633,8 +2623,8 @@ by replacing `WEB_UI_TOTP_SECRET` — ends every session at once.
 
 The session cookie is an ambient credential — the browser attaches it to
 anything that asks — so every `POST`, `PUT` and `DELETE` also has to carry a
-token that matches the one in a second cookie, `awg_csrf`. The panel's wasm
-client reads that cookie and echoes it in `X-CSRF-Token`; the login form carries
+token that matches the one in a second cookie, `awg_csrf`. The panel reads that
+cookie and echoes it in `X-CSRF-Token`; the login form carries
 it in a hidden field and the server rotates it when the session starts. One kind
 of request is exempt: one that authenticates with an `Authorization` header (no
 browser attaches one by itself, which is what keeps
@@ -2642,11 +2632,8 @@ browser attaches one by itself, which is what keeps
 without the token is `403`.
 
 `/logout` — GET or POST — deletes the cookie and redirects to `/login`. The
-panel's app bar ends with a log-out glyph at the right of the status light that
-simply follows `/logout`; there is no confirmation step, because there is nothing
-to lose that is not already on disk. It is a glyph in both layouts: the compact
-bar would drop the label anyway, and one labelled action in the scarcest strip of
-the page was one word too many.
+sidebar ends with a *Sign out* entry that simply follows `/logout`; there is no
+confirmation step, because there is nothing to lose that is not already on disk.
 
 ## Security headers
 
@@ -2657,18 +2644,15 @@ response that arrived over TLS — the panel's own listener, or a proxy that sen
 `Strict-Transport-Security: max-age=31536000`; over plain HTTP it is not sent,
 because a browser ignores it there and a proxy is the right place for it.
 
-The policy allows the panel's own origin and nothing else, plus what the wasm
-bundle needs: `'wasm-unsafe-eval'` for `WebAssembly.instantiate`, and one inline
-script by nonce — the loading page's bootstrap, which this repository writes
-(`internal/frontend/loader.go`) and which carries a random value generated when
-the process starts. The bundle injects two more inline scripts of its own (the
-phone input handling and the wheel handler); they read the same nonce from a
-`<meta name="csp-nonce">` in the page. A server started without a nonce (a
-development run) leaves the attribute off and the policy falls back to
-`'unsafe-inline'`, so the page still runs.
+The policy allows the panel's own origin and nothing else. Scripts are the
+page's own modules plus the one inline block each document carries under
+`nonce` — the theme choice before first paint, and the dictionary block the
+renderer reads. A server started without a nonce (a development run) leaves the
+attribute off and the policy falls back to `'unsafe-inline'`, so the page still
+runs.
 
-`style-src` keeps `'unsafe-inline'`: fyne's driver injects a `<style>` element
-for the viewport fix. `frame-ancestors 'none'` and `X-Frame-Options: DENY` keep
+`style-src` keeps `'unsafe-inline'` because the renderer sets style attributes —
+a quota's bar width, a column's alignment — and those cannot be nonce'd. `frame-ancestors 'none'` and `X-Frame-Options: DENY` keep
 the panel out of someone else's frame, `form-action 'self'` keeps a form from
 posting elsewhere, and `base-uri 'none'` / `object-src 'none'` close the two
 classic leftovers. `SECURITY.md` in the repository says what the panel assumes
@@ -2861,9 +2845,9 @@ the two password formats a startup refuses to run with.
 The panel could not detect the host's public address: every external service it
 asks was unreachable, so a server with no `endpoint` of its own has nothing to
 put on the `Endpoint` line. Set the endpoint explicitly with **Edit server**
-(the menu on the server card) or `PUT /api/servers/{id}`; the name or address
+(the overflow menu on the server's row) or `PUT /api/servers/{id}`; the name or address
 you give is used from then on. Otherwise fix the container's outbound access
-and press **Refresh IP** on the Diagnostics page (Settings → Diagnostics) — a
+and press **Refresh** on the Diagnostics page — a
 failed refresh keeps the address already in force and answers `503` instead of
 replacing it with the placeholder.
 

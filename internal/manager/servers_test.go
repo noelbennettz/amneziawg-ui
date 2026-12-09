@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/publicip"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // TestCreateServerRejectsAPortAnotherServerAlreadyUses covers the check that

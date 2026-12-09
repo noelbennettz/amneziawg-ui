@@ -8,10 +8,10 @@ import (
 	"github.com/google/uuid"
 
 	"amneziawg-web-ui/internal/amnezialink"
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/awg"
 	"amneziawg-web-ui/internal/netutil"
 	"amneziawg-web-ui/internal/wgconf"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // Clients returns detached copies of every client, optionally narrowed to

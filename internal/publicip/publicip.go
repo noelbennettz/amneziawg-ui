@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/netutil"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // Unknown is what every generated config shows when nothing could tell us

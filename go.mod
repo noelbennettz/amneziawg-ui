@@ -6,13 +6,13 @@ require (
 	github.com/gofiber/fiber/v3 v3.7.0
 	github.com/google/uuid v1.6.0
 	github.com/shirou/gopsutil/v4 v4.26.10
+	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	golang.org/x/crypto v0.58.0
 )
 
 require github.com/molecule-man/go-brrr v1.3.1 // indirect
 
 require (
-	amneziawg-web-ui/web-ui v0.0.0
 	github.com/ebitengine/purego v0.11.2 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/gofiber/schema v1.9.3 // indirect
@@ -34,4 +34,3 @@ require (
 	golang.org/x/text v0.43.0 // indirect
 )
 
-replace amneziawg-web-ui/web-ui => ./web-ui

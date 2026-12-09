@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 // The suspender suspends exactly the active clients whose time has passed.

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/wgconf"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // addClient puts a client in the test manager's one server.

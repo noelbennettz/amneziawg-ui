@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 // DefaultAllowedIPs routes everything through the tunnel, both stacks: the

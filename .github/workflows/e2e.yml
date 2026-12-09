@@ -2,8 +2,8 @@ name: Browser tests
 
 # The unit job lives in docker.yml and has no pull-request trigger because that
 # workflow publishes the image. The browser suite is separate so every pull
-# request runs it: make e2e builds the image, starts two containers with
-# NET_ADMIN and /dev/net/tun, and drives the real WebAssembly UI in Chrome.
+# request runs it: make e2e builds the image, starts a container with NET_ADMIN
+# and /dev/net/tun, and drives the real panel in Chrome.
 on:
   push:
     branches: [main]

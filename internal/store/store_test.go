@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 func TestLoadOfAMissingFileIsAnEmptyConfig(t *testing.T) {
