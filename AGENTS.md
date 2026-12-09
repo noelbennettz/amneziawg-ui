@@ -225,15 +225,16 @@ and "reports go out" separate settings.
   scope is `403` naming the call, recorded in the audit log as the user
   `controller`.
 - `WEB_UI_CONTROLLER_PUSH` with `WEB_UI_CONTROLLER_URL` and the token: push
-  mode, and `internal/heartbeat` POSTs the document to that endpoint at startup
-  and then once per interval, with the token in `Authorization`. The first POST
-  is the registration; the panel keys on `instance_id`. The beat is the document
-  plus `inventory` (`api.InventoryServer` / `api.InventoryClient`) - a projection
-  that has no field for a private key, a preshared key or a config, so the
-  omission is the type rather than a cleanup step. `api_version` is 2 since the
-  modes and the inventory; revision 1's fields are unchanged. Failures are logged
-  and swallowed - the next beat is the retry - because a panel that is down must
-  not take an installation down.
+  mode, and `internal/heartbeat` registers at startup and then reports. The
+  switch is the registration: the sender is built whenever push mode is on and a
+  URL is set, so the first POST goes out even with the interval at 0, and the
+  interval only decides whether more follow. The panel keys on `instance_id`.
+  The beat is the document plus `inventory` (`api.InventoryServer` /
+  `api.InventoryClient`) - a projection that has no field for a private key, a
+  preshared key or a config, so the omission is the type rather than a cleanup
+  step. `api_version` is 2 since the modes and the inventory; revision 1's fields
+  are unchanged. Failures are logged and swallowed - the next beat is the retry -
+  because a panel that is down must not take an installation down.
 
 The settings are five environment variables, read once (`config.Controller`,
 `internal/config/controller.go`) and validated in `main` before the listener

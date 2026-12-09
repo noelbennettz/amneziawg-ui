@@ -171,8 +171,10 @@ Written down rather than left to be discovered:
   the panel the operator named, and a failed beat is only a log line. The token
   sits in the container's environment, visible to `docker inspect` exactly as
   `WEB_UI_PASSWORD` is; both switches are off by default, so nothing of this
-  exists on a panel nobody opted in. The reporting interval is its own setting,
-  so an installation can be registered and silent.
+  exists on a panel nobody opted in. The reporting interval is its own setting:
+  the switch posts one beat at startup to register, and the interval decides how
+  often more follow - `0` leaves the panel knowing the installation exists and
+  hearing nothing after that.
 
 ## The tunnel
 

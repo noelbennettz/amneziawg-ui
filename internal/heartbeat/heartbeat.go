@@ -45,12 +45,13 @@ type Sender struct {
 	client   *http.Client
 }
 
-// New returns a Sender for cfg, or nil when there is nothing to send: push mode
-// off, no panel URL, or the interval at zero. That is the "reports" setting on
-// its own, separate from the switch that turned push mode on. Nil is what main
-// tests before it starts a goroutine.
+// New returns a Sender for cfg, or nil when there is no panel to register with:
+// push mode off, or no URL. The interval is not part of this decision - the
+// switch means "register", and the interval only says how often to report
+// afterwards, so 0 is a registration and then silence rather than a sender that
+// never runs. Nil is what main tests before it starts a goroutine.
 func New(cfg config.Controller, document Document) *Sender {
-	if !cfg.HeartbeatEnabled() || document == nil {
+	if !cfg.Pushes() || cfg.URL == "" || document == nil {
 		return nil
 	}
 	return &Sender{
@@ -62,14 +63,19 @@ func New(cfg config.Controller, document Document) *Sender {
 	}
 }
 
-// Run posts a beat immediately and then once per interval. It never returns:
-// main starts it as the last thing it does, and the process ending is what
-// stops it.
+// Run posts the beat that registers this installation and then, when the
+// interval is not zero, one more per interval. With the reports switched off it
+// returns after that first beat: the panel knows the installation exists and
+// hears nothing more from it. main starts it as the last thing it does, and the
+// process ending is what stops the loop.
 func (s *Sender) Run() {
 	if s == nil {
 		return
 	}
 	s.beat()
+	if s.interval <= 0 {
+		return
+	}
 
 	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()

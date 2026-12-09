@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -89,13 +90,12 @@ func TestBeatSurvivesARefusingOrMissingReceiver(t *testing.T) {
 	New(testConfig(address), testDocument).beat()
 }
 
-// New is nil - and Run a no-op - exactly when there is nothing to send: a
-// switch that is off, no panel URL, or the reports paused at zero.
+// New is nil - and Run a no-op - exactly when there is no panel to register
+// with: the push switch off, or no URL. The interval is a separate setting.
 func TestNewIsNilWhenHeartbeatsAreOff(t *testing.T) {
 	cases := map[string]config.Controller{
 		"push off":       {Token: testToken, URL: "https://panel.example.com/beat", Interval: time.Minute},
 		"no URL":         {Push: true, Token: testToken, Interval: time.Minute},
-		"reports paused": {Push: true, Token: testToken, URL: "https://panel.example.com/beat"},
 		"nothing at all": {},
 	}
 	for name, cfg := range cases {
@@ -107,8 +107,45 @@ func TestNewIsNilWhenHeartbeatsAreOff(t *testing.T) {
 	var stopped *Sender
 	stopped.Run()
 
-	// The switch and the interval together are what sends.
-	if New(testConfig("https://panel.example.com/beat"), testDocument) == nil {
-		t.Error("New returned nil for push mode with a URL and an interval")
+	// The switch is the registration, so a sender exists even with the
+	// recurring reports paused.
+	paused := testConfig("https://panel.example.com/beat")
+	paused.Interval = 0
+	if New(paused, testDocument) == nil {
+		t.Error("New returned nil for push mode with the interval at 0: registration still happens")
+	}
+}
+
+// With the interval at 0 the sender registers once and stops: the switch and
+// the cadence are separate settings, and 0 silences the repeat, not the
+// introduction.
+func TestRunRegistersOnceWithTheReportsPaused(t *testing.T) {
+	var beats int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&beats, 1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	cfg := testConfig(server.URL)
+	cfg.Interval = 0
+	sender := New(cfg, testDocument)
+	if sender == nil {
+		t.Fatal("New returned nil for push mode with the interval at 0")
+	}
+
+	done := make(chan struct{})
+	go func() {
+		sender.Run()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run kept running with the interval at 0")
+	}
+
+	if got := atomic.LoadInt32(&beats); got != 1 {
+		t.Errorf("beats = %d, want exactly the one that registers", got)
 	}
 }

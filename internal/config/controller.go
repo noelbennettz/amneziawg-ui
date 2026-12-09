@@ -113,11 +113,11 @@ func (c Controller) Pushes() bool {
 	return c.Push
 }
 
-// HeartbeatEnabled reports whether beats actually go out: push mode is on,
-// there is somewhere to post, and the interval is not zero. This is what the
-// sender is built for, and why a switch turned on with the interval at 0 is a
-// registration target with the reporting paused rather than a broken
-// configuration.
+// HeartbeatEnabled reports whether the reports recur: push mode is on, there is
+// somewhere to post, and the interval is not zero. It is not the same question
+// as "is push mode on" - a push-mode installation posts one beat to register
+// whatever the interval says, and with the interval at 0 that registration is
+// all the panel ever hears from it.
 func (c Controller) HeartbeatEnabled() bool {
 	return c.Push && c.URL != "" && c.Interval > 0
 }
@@ -190,12 +190,11 @@ func (c Controller) Describe() []string {
 		}
 	}
 	if c.Pushes() {
-		lines = append(lines, fmt.Sprintf("Push mode: this installation registers with %s (WEB_UI_CONTROLLER_PUSH)", c.URL))
 		switch {
 		case c.HeartbeatEnabled():
-			lines = append(lines, fmt.Sprintf("Heartbeat to %s every %s, carrying the instance document and its inventory", c.URL, c.Interval))
+			lines = append(lines, fmt.Sprintf("Push mode: this installation registers with %s and reports every %s (WEB_UI_CONTROLLER_PUSH)", c.URL, c.Interval))
 		default:
-			lines = append(lines, "Reports are off (WEB_UI_CONTROLLER_HEARTBEAT_SECONDS=0): the panel hears nothing from this installation")
+			lines = append(lines, fmt.Sprintf("Push mode: this installation registers with %s, then stays quiet (WEB_UI_CONTROLLER_HEARTBEAT_SECONDS=0)", c.URL))
 		}
 	}
 	return lines

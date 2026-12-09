@@ -105,7 +105,9 @@ AWG_URL=http://localhost:54845 go test -count=1 -v .
 (`make e2e` sets exactly that). It is deliberately not `changeme`: the panel
 refuses the old default password at startup. `10_defaults_test.go` and
 `14_controller_test.go` read `AWG_URL_NOAUTOSTART` instead, and skip when it is
-not set.
+not set. `15_push_mode_test.go` reads `AWG_URL_PUSH` for the instance started in
+push mode, and `AWG_NAME_PUSH` for its container name - the beat's failure is
+only visible in that container's log - skipping when either is unset.
 
 No Node.js is needed: on the first run `TestMain` downloads the Playwright
 driver (with its own Node) into `~/.cache/ms-playwright-go`. Browsers are not

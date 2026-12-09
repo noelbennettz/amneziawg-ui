@@ -98,7 +98,7 @@ services:
       # WEB_UI_CONTROLLER_PUSH: "true"
       # WEB_UI_CONTROLLER_TOKEN: "..."
       # WEB_UI_CONTROLLER_URL: "https://panel.example.com/instances/register"
-      # WEB_UI_CONTROLLER_HEARTBEAT_SECONDS: "60"   # 0 pauses the reports
+      # WEB_UI_CONTROLLER_HEARTBEAT_SECONDS: "60"   # 0 registers once, then quiet
       # Defaults for servers created in the panel. Each server can override them.
       # AUTO_START_SERVERS: "true"
       # DEFAULT_MTU: "1280"

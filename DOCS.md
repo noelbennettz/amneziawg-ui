@@ -1250,9 +1250,10 @@ pull mode (or both).
 
 The reports are a third setting, separate from both switches:
 `WEB_UI_CONTROLLER_HEARTBEAT_SECONDS` says how often a beat goes out, and `0`
-turns reporting off while leaving the switch, the address and the token in
-place — a push-mode installation that is registered but silent. The startup log
-says which of the two it is.
+stops the repetition. It does not stop the introduction: a push-mode
+installation posts one beat at startup whatever the interval says, so the panel
+learns it exists, and with `0` that is the only thing the panel ever hears from
+it. The startup log says which of the two it is.
 
 | Variable | Meaning |
 |----------|---------|
@@ -1260,7 +1261,7 @@ says which of the two it is.
 | `WEB_UI_CONTROLLER_PUSH` | The push switch. Sends this installation to `WEB_UI_CONTROLLER_URL` to register and report; publishes nothing, so it needs no reachable address of its own. Off by default. |
 | `WEB_UI_CONTROLLER_TOKEN` | The credential the panel issued for this installation. At least 32 characters. Pull mode accepts it on the scoped routes instead of the admin password; push mode sends it with every beat. |
 | `WEB_UI_CONTROLLER_URL` | The panel's registration endpoint, `http://` or `https://`, as a complete URL. Required by push mode. |
-| `WEB_UI_CONTROLLER_HEARTBEAT_SECONDS` | How often a beat goes out. A minute by default, `0` turns reporting off, ten seconds at the least and a day at most. Independent of both switches. |
+| `WEB_UI_CONTROLLER_HEARTBEAT_SECONDS` | How often a beat goes out after the one that registers. A minute by default, `0` stops the repetition while leaving the registration in place, ten seconds at the least and a day at most. Independent of both switches. |
 
 A configuration that cannot work stops the container at startup instead of being
 quietly ignored: push on with no URL or no token, a URL with no push switch, a
@@ -1305,11 +1306,11 @@ mode, the address and the interval, and a receiver that refuses is quoted there:
 docker logs vpn1 2>&1 | grep -i 'push mode\|heartbeat'
 ```
 
-`Push mode: this installation registers with https://… (WEB_UI_CONTROLLER_PUSH)`
-and `Heartbeat to … every 1m0s` at startup, then one line per failed beat. A
-`403` or `401` in that line is the panel's answer, and the fault is at that end,
-not here. A log with the first two lines and no beats at all means the interval
-is `0`.
+`Push mode: this installation registers with https://… and reports every 1m0s
+(WEB_UI_CONTROLLER_PUSH)` at startup, then one line per failed beat. A `403` or
+`401` in that line is the panel's answer, and the fault is at that end, not here.
+With the interval at `0` the same line ends `then stays quiet`, and the single
+beat at startup is the only one.
 
 #### The token
 
@@ -1352,13 +1353,13 @@ panels, and it is why the scope list above exists instead of roles.
 
 #### The heartbeat
 
-With the push switch on, a panel address and a non-zero interval, the panel POSTs
-to `WEB_UI_CONTROLLER_URL` immediately at startup and then once per interval.
-That first POST is the registration: nothing else is exchanged, and a panel that
-keeps installations under their `instance_id` has enrolled the installation from
-the moment it answers `2xx`. `Content-Type: application/json`,
-`Authorization: Bearer <token>`, and the body is the instance document plus one
-field the answer never carries:
+With the push switch on and a panel address, a beat goes out immediately at
+startup — that one is the registration: nothing else is exchanged, and a panel
+that keys installations by `instance_id` has enrolled the installation from the
+moment it answers `2xx`. With a non-zero interval a beat follows every interval;
+with `0` there are no further beats and that registration is all the panel hears.
+`Content-Type: application/json`, `Authorization: Bearer <token>`, and the body
+is the instance document plus one field the answer never carries:
 
 ```json
 {
@@ -1717,7 +1718,7 @@ the two failures that happen before anything is logged by the panel itself.
 | `WEB_UI_CONTROLLER_PUSH` | `false` | The push switch: this installation calls `WEB_UI_CONTROLLER_URL`, registers with the panel under its `instance_id` and then reports. Publishes nothing and accepts no token, so a batch deployed this way needs no forwarded port. It needs both the URL and the token, and it does not need this switch for pull mode. Parsed as a boolean |
 | `WEB_UI_CONTROLLER_TOKEN` | *unset* | The credential the panel issued for this installation, at least 32 characters. With `WEB_UI_CONTROLLER` it is accepted instead of the admin password on the instance, server, client, traffic and diagnostics routes and nothing else; the audit log names it `controller`; a wrong token is refused without touching the login limiter. With `WEB_UI_CONTROLLER_PUSH` it is sent with every beat and accepted on no route. Unset means only the admin credential reaches the API |
 | `WEB_UI_CONTROLLER_URL` | *unset* | The panel's registration endpoint, a complete `http://` or `https://` URL, required by `WEB_UI_CONTROLLER_PUSH`. The installation POSTs the instance document and its inventory there at startup and then every interval, with the token in `Authorization: Bearer`. A beat that fails is a line in the container log; the next beat is the retry. Setting it without the push switch stops the start |
-| `WEB_UI_CONTROLLER_HEARTBEAT_SECONDS` | `60` | How often a beat goes out, independently of either switch. `0` turns the reports off while leaving the switch, the address and the token in place; a value below `10` is raised to `10` and one above `86400` (a day) is lowered; anything that is not a number falls back to `60` |
+| `WEB_UI_CONTROLLER_HEARTBEAT_SECONDS` | `60` | How often a beat goes out after the one that registers, independently of either switch. `0` stops the repetition and keeps the registration; a value below `10` is raised to `10` and one above `86400` (a day) is lowered; anything that is not a number falls back to `60` |
 | `AUTO_START_SERVERS` | `true` | Bring servers up automatically: on container start, and for a server created in the panel — the form's "Auto-start server on creation" switch defaults to it |
 | `DEFAULT_MTU` | `1280` | Default MTU for new servers: what the panel's form defaults to, and what an API request that omits `mtu` gets. With obfuscation enabled an MTU above 1428 has no legal padding left under a 1500-byte path |
 | `DEFAULT_SUBNET` | `10.0.0.0/24` | Default subnet for new servers: the first one the panel's form offers — a second server moves to the next `/24` of the same block — and what an API request that omits `subnet` gets |
