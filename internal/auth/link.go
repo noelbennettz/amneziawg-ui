@@ -5,8 +5,8 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/audit"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // The command channel of a push-mode installation has no socket. The panel

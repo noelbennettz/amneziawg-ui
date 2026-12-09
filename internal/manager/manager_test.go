@@ -5,12 +5,12 @@ import (
 	"path/filepath"
 	"testing"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/awg"
 	"amneziawg-web-ui/internal/awg/awgtest"
 	"amneziawg-web-ui/internal/config"
 	"amneziawg-web-ui/internal/store"
 	"amneziawg-web-ui/internal/sysinfo"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // newTestManager builds a manager whose single server has a real .conf on

@@ -8,8 +8,8 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/manager"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // Backup and restore over HTTP.

@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 // ImportedPeer is one [Peer] block of such a config.

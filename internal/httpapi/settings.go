@@ -5,7 +5,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 // The panel's own settings. The read path masks the webhook: its URL is the

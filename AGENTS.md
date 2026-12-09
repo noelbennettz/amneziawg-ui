@@ -50,151 +50,102 @@ amnezialink, publicip, config, sysinfo}`:
   panel's own settings) and schema migrations; `config` — env → `Settings`;
   `frontend` — static assets
 
-## Frontend
-- Fyne compiled to WebAssembly (GOOS=js GOARCH=wasm); the version is the one
-  in `web-ui/go.mod`
-- Own Go module in `web-ui`, built with `go tool fyne package -os wasm`
+## The DOM panel
 
-Placement of frontend files in the `web-ui` directory: `main.go` is the entry
-point, the UI lives in `web-ui/internal/ui`, and the page, from top to bottom,
-is `dashboard` (the traffic chart), `newserver` (create form), `serverlist`
-(cards). The app bar's gear opens `settings`: the pages that are about the
-installation rather than about a tunnel — the webhook, the download bundle,
-backup and restore, diagnostics, and About.
+The canvas page above is being replaced by an ordinary document: a real DOM with
+selectable text, form controls a browser already knows, a URL per view, and the
+browser's own find, translate and clipboard. It talks to the same REST API, so
+nothing about the backend changed with it. The layout is the one an operator
+already knows from Headplane and the rest of their tooling: a fixed sidebar, a
+sticky top bar, a page head, cards and data tables, in a dark theme and a light
+one.
 
-`web-ui/api` is what the two sides share, pulled into the root module via a
-`replace` directive: the wire structs, and the AmneziaWG rules that go with
-them — the subnet bounds, `Validate`, `ValidateCPS`, `ValidateAllowedIPs`,
-`GenerateObfuscation`. Anything both
-the create form and the backend need goes there, never twice; a rule stated in
-two places is a rule that drifts, and the user sees it as "the form let me,
-the server did not". The backend's `validateObfuscationParams` and
-`validateISettings` are thin wrappers that turn the shared problem lists into
-one error.
+- `internal/panel` is the page. `panel.go` renders it (`page.html`), serves the
+  renderer beside it and draws a client config as a QR code at
+  `GET /panel/qr.png?data=…`. Everything under `GET /panel` - including the view
+  paths - answers with the same document, which is what makes a view a link.
+- The page is rendered per request in the language its `Accept-Language` asks
+  for: the whole dictionary goes into an `<script type="application/json">`
+  block, and the renderer reads sentences out of it. `internal/i18n` does the
+  language negotiation (`BestTag`, moved out of `auth` so there is one
+  implementation), reads `internal/i18n/translation/*.json` embedded in the
+  binary, and fills in `{{.Field}}` placeholders. The renderer's `t()` mirrors
+  it, plurals included. The chart, the theme and the sidebar labels are
+  translated too; the long help sentences were added later and are still English
+  in the non-English dictionaries.
+- The renderer is hand-written ES modules with no build step and no framework.
+  The shell is `router.js` (the route table, the sidebar, the theme switch, the
+  phone's slide-over) over `app.js` (the data, the two polls, the notice); the
+  views are `view-overview.js`, `view-servers.js`, `view-server.js`,
+  `view-clients.js` and `view-settings.js` (notifications, downloads, backup,
+  diagnostics, about, and the not-found page). Data shared between views lives
+  in `columns.js`; `tables.js` is the one table component (filter, sortable
+  headings, row menu); `traffic.js` is the chart; `newserver.js` is the create
+  and import dialog; `actions.js` is every call behind a control and every
+  dialog; `page.js` is the page head, empty state and section; `fields.js` is
+  the labelled field, the switch and the clipboard; `dom.js` is the element
+  builder, icons, dialog, menu and snackbar; `api.js` is REST with the CSRF
+  header; `zip.js` is the download bundle (store-only). A syntax check is
+  `node --check` on each file; there is nothing to bundle.
+- The traffic poll is five seconds and the server list thirty, and neither runs
+  while the tab is hidden. A poll patches the figures in place; the views that
+  print a handshake redraw their rows instead.
+- It is the panel: `GET /` answers with it, and `/panel`, `/panel/servers/<id>`
+  and the rest answer with the same document. The browser tests walk it by
+  selector; `e2e/90_panel_shot_test.go` additionally writes `shots/90-…` to
+  `97-…`.
 
-`web-ui/internal/ui/browser` is the frontend's whole view of the page, and it
-holds two kinds of thing. The DOM helpers the UI calls by name (the origin,
-opening a link, handing over a file) and the page-level setup: `main.go` calls
-`browser.Install()` before the window starts, which adds the viewport meta,
-the on-screen keyboard, drag scrolling, a wheel event per frame, non-ASCII key
-delivery, a clipboard that survives plain http, and the wake and repaint a
-hidden tab needs. Each of those is its own file and opens with the upstream
-behaviour it answers and when it can be dropped, because they are the panel's
-half of the browser contract — not patches kept away from the UI code.
+What is not done yet: the client editor leaves the I1-I5 grammar to the backend
+rather than checking it in the page.
 
-Build the bundle with `make web-ui`; it lands in `web-ui/wasm`, which the
-server serves straight off disk under the relative path `./web-ui/wasm`.
+## Translations
 
-## Frontend translations
+The panel is in English, Russian, French, Spanish and Chinese (Simplified and
+Traditional). The dictionaries are `internal/i18n/translation/*.json`, embedded
+into the binary, and `internal/i18n` does the rest: it negotiates a language out
+of `Accept-Language`, merges the chosen file over English, and fills the
+`{{.Field}}` placeholders. The renderer's `t()` mirrors that, plurals included.
 
-The UI is in English, Russian, French, Spanish and Chinese (Simplified and
-Traditional), through Fyne's `lang` package
-(https://docs.fyne.io/explore/translations/). `web-ui/translation/*.json` are
-embedded by `main.go` and loaded with `lang.AddTranslationsFS`; the language
-comes from the browser's `navigator.languages`, `en` is the fallback.
+- **A key is the exact English sentence the code passes to `t()`.** A key the
+  dictionary does not carry comes back as itself, so a sentence that was reworded
+  without the file stays English everywhere and says nothing about it. When a
+  string moves, grep for it:
 
-Two things about that are not obvious:
+  ```sh
+  python3 - <<'PY'
+  import json, re, glob
+  keys = set(json.load(open('internal/i18n/translation/en.json')))
+  for path in glob.glob('internal/panel/assets/*.js'):
+      for m in re.finditer(r"\bt\(\s*"((?:[^"\\]|\\.)*)"", open(path).read()):
+          if m.group(1) not in keys:
+              print(path, m.group(1))
+  PY
+  ```
 
-- **The Traditional Chinese file is called `zh-TW.json`, not `zh-Hant.json`.**
-  fyne picks a language in `lang.closestSupportedLocale` and hands the result to
-  go-i18n through `lang.localeFromTag`, which returns `base[-region[-script]]`
-  and drops the script whenever there is no region. A `zh-Hant.json` therefore
-  comes back as plain `zh`, which go-i18n resolves to Simplified; a region
-  survives the trip, so `TW` is what makes the file reachable. A `zh-TW`,
-  `zh-HK`, `zh-MO`, `zh-Hant` or `zh-Hant-TW` browser all land on it, and
-  `zh_CN`/`zh_SG`/`zh` on `zh-Hans.json`. `web-ui/main_test.go` pins this — see
-  `TestTranslationsPickTheMatchingLanguage`; if a future fyne fixes
-  `localeFromTag`, both files can go back to script subtags.
+- **All six files carry the same keys.** `TestTranslationsShareTheirKeys` in
+  `internal/i18n` compares them, so a key added to English fails the build until
+  the other five have it too. English text in a non-English file is where a
+  translation has not been written yet - it is allowed, and it is what the
+  merge would have produced anyway.
 - **A plural entry lists the forms its own language has.** Chinese has one
-  (`other`), Russian four, so `{{.Count}} clients` is an object in some files
-  and a string in others. A form the language needs and the file lacks falls
-  back to the English key with its template unexpanded.
-- **A key is the exact string the code passes to `lang.L`/`lang.N`.** Fyne
-  answers an unknown key with the key itself, so a key that drifts from the
-  source — a hint that was reworded, a status chip asking for `active` while the
-  files carry `ACTIVE` — leaves that string in English in every language without
-  any error. `TestTranslationsHaveTheSameKeys` only compares the files with each
-  other; when a string moves, check it against the source too.
-
-### The text face
-
-Noto Sans SC (regular and bold, OFL) is the only reason a Chinese string is not
-a row of empty boxes: fyne's own faces are Latin/Greek/Cyrillic plus an emoji and
-a symbol font, and the wasm build has no system fonts behind them.
-
-The two files are not in the bundle. They weigh ~17 MB, and only a browser that
-reads Chinese, Japanese or Korean needs them, so `make web-ui` copies them to
-`web-ui/wasm/font/` and `web-ui/font_wasm.go` fetches them from there when
-`navigator.languages` says so, before the first widget is built. That is the one
-place the frontend's bytes depend on the browser; everybody else keeps fyne's
-faces and downloads a 12 MB bundle instead of 26. Consequences worth knowing:
-
-- `style.NeedsCJK` decides, from the whole `navigator.languages` list - Fyne
-  matches that list too and can land on Chinese from a probe that starts with
-  German, and a first-entry-only rule would then draw boxes
-- a failed fetch is logged and the panel runs with fyne's faces; it must never
-  become a blank page
-- `internal/frontend` gzips both files next to the bundle in the image and walks
-  into `font/` for the packing and the ETags; `Open` also registers `.otf` as
-  `font/otf`, because Go's mime table calls it an OpenDocument formula template
-- both faces are fetched by the version the loading page publishes in its
-  `<meta name="asset-version">` (`/font/NotoSansSC-Regular.otf?v=<hash>`), so
-  the server can promise a year of immutable caching. The same version names
-  the bundle and the runtime in the page itself. Without it every refresh
-  revalidated 15 MB of faces and 12 MB of wasm; the bare names are still
-  `no-cache` + ETag, so a page that asks for one cannot end up on stale bytes
-- italic requests get the regular face - Noto Sans SC has no italic cut, and a
-  slanted English hint next to an unreadable Chinese one is worse than no slant
-  at all. Nothing in the panel asks for one any more: the M3 type scale has no
-  italic, so hints and notes are told apart by colour and size
-- monospace stays on fyne's DejaVu face for the config view's column
-  alignment, so Chinese in a `.conf` comment is boxes; keep that view ASCII
-
-### The loading page
-
-`internal/frontend/loader.go` holds the page a browser sees while the bundle
-downloads, and the server serves it instead of the `index.html` "fyne package"
-writes. That output is not used at all: it draws its progress with two animated
-GIFs and speaks English, and rewriting it meant string surgery that had to fall
-back to `'unsafe-inline'` whenever fyne moved a marker.
-
-Owning the page leaves a contract with the wasm side that fyne upgrades can
-break, so it is written down here:
-
-- `wasm_exec.js` defines `Go`; `bundle.wasm` is the module; both come from the
-  same directory the page is served from
-- the canvas is appended to `document.body` when the app starts, and the page
-  hides itself on seeing it — there is no callback from the module
-- `#dummyEntry` is the input fyne's driver focuses for a soft keyboard; the
-  touch handling in `web-ui/internal/ui/browser` looks it up by that id
-- the `<meta name="csp-nonce">` is what the bundle reads back for the styles and
-  scripts it injects (see `web-ui/internal/ui/browser`)
-- each `<meta name="asset-version">` names one asset with its content version
-  (`/font/NotoSansSC-Regular.otf?v=<hash>`); the wasm side fetches the faces
-  under exactly that path (`browser.AssetPath`), which is what makes the
-  server's year-long immutable cache on versioned URLs safe. The page itself
-  names `bundle.wasm`, `wasm_exec.js` and `icon.png` the same way
-
-A fyne release that changes any of those shows up as a loader that never goes
-away, which is why the frontend's browser tests wait for the canvas.
-
-The page also picks the loader's language from `navigator.languages` with the
-same rule as the Go side (`internal/auth/i18n.go` and the wasm's translation
-list are the same six languages); the strings live in the page's own script,
-not in the bundle, because the bundle is what it is waiting for.
+  (`other`), Russian four, so a counted sentence is an object in some files and a
+  string in others. A form the language needs and the file lacks falls back to
+  English with its template unexpanded.
+- **`zh-TW` and `zh-Hans` are the two Chinese files, by tag**, because
+  `bestTag` keeps the region and drops the script; `zh-Hant`, `zh-HK` and
+  `zh-TW` all land on `zh-TW`, and bare `zh` on `zh-Hans`.
+- The login page and the setup page carry their own six strings in
+  `internal/auth` (`i18n.go`), and `internal/auth/i18n_test.go` keeps them in
+  step with the dictionaries.
 
 ### The login page
 
-`internal/auth/login.html` is a plain HTML form, not part of the wasm bundle, so
-its four strings are translated in `internal/auth/i18n.go` from the request's
-`Accept-Language` header (highest q wins, English the fallback, `zh-*` split
-into the two scripts). The page also declares `<html lang>`. Keep the two lists
-(`internal/auth/i18n.go` and `web-ui/translation/`) in step: they are the same
-six languages.
-
-`web-ui/main_test.go` checks the files against each other and against the
-locale a browser would report. It lives in `package main`, which imports fyne's
-GL driver, so it needs GL headers (or CI with them) to build.
+`internal/auth/login.html` is a plain server-rendered form with no JavaScript, so
+its own strings are translated in `internal/auth/i18n.go` from the request's
+`Accept-Language` header (highest q wins, English the fallback, `zh-*` split into
+the two scripts). The page also declares `<html lang>`. Keep the two lists
+(`internal/auth/i18n.go` and `internal/i18n/translation/`) in step: they are the
+same six languages, and `internal/auth/i18n_test.go` fails when they drift.
 
 ## Controller mode
 
@@ -302,18 +253,20 @@ From the project root, run:
   make vet
 ```
 
-`make vet` is `go vet` over the three modules. Two things it does not catch, and
-both are worth a run before a change is called finished:
+`make vet` is `go vet` over both Go modules (the server and `e2e`). Three things
+it does not catch, and all are worth a run before a change is called finished:
 
 ```sh
   # unreachable functions in the shipped binary. Anything that only a test
   # calls shows up here, which is the shape dead code takes in this repository:
   # delete it, or delete the accessor and check the behaviour instead.
   go run golang.org/x/tools/cmd/deadcode@latest ./...
-  cd web-ui && GOOS=js GOARCH=wasm go run golang.org/x/tools/cmd/deadcode@latest ./...
 
   # unused fields, constants and functions, plus the usual simplifications
   go run honnef.co/go/tools/cmd/staticcheck@latest ./...
+
+  # the renderer is ES modules with no build step: a parse check is the linter
+  for f in internal/panel/assets/*.js; do node --check "$f"; done
 ```
 
 A function whose only caller is its own test is what that first command finds:
@@ -332,8 +285,9 @@ From the project root, run:
 
 ## Browser tests
 
-The frontend is one WebAssembly canvas, so the browser tests in `e2e` click by
-coordinate and assert against the REST API. They are Go tests on
+The panel is an ordinary document, so the browser tests in `e2e` say what they
+mean - a selector, a click, an expectation - and assert against the REST API
+where a request is the point. They are Go tests on
 [playwright-go](https://github.com/mxschmitt/playwright-go) in their own
 module (`e2e/go.mod`). They expect an instance with no servers configured and
 build on each other's state, so `make e2e` provisions one itself: it recreates
@@ -350,7 +304,7 @@ For manual testing, you can use `playwright-cli`.
 
 ## CI
 
-Five workflows: `docker.yml` (backend and wasm tests, image build and push to
+Five workflows: `docker.yml` (the unit tests, image build and push to
 GHCR, cosign signing, SBOM), `e2e.yml` (the browser suite against a built
 image), `licences.yml`, `lint.yml` (actionlint) and `dco.yml`. Every workflow
 prunes its own history: `prune-runs-before` at the top of `jobs:` and
@@ -402,7 +356,7 @@ Four paths are public: `/status` (the docker health check), `/login` (GET render
 the page, POST checks the form), `/logout` (GET or POST, drops the cookie and
 redirects to `/login`), and `/setup` (the first run: GET renders it with the
 token, POST stores the login name when none is configured and the password; it
-redirects to `/login` once `setup-pending` is gone). Everything else — the wasm bundle and `/debug/pprof`
+redirects to `/login` once `setup-pending` is gone). Everything else — the panel and `/debug/pprof`
 included — needs either the `awg_session` cookie or an `Authorization: Basic`
 header. The cookie is `HttpOnly`, `SameSite=Strict`, `Secure` according to
 `WEB_UI_SECURE_COOKIE` (unset: the request and `X-Forwarded-Proto`), lives 12
@@ -426,8 +380,8 @@ the hidden `csrf` field on the login form, which the server rotates when the
 session starts. A request that authenticates with an `Authorization` header is
 exempt, because no browser attaches one by itself. Two more things the panel
 answers with, both in `internal/security`: a `Content-Security-Policy` that
-allows the panel's own origin, `'wasm-unsafe-eval'` and one inline script by
-nonce, and `X-Frame-Options: DENY`, `nosniff`, `no-referrer`.
+allows the panel's own origin and one inline script by nonce, and
+`X-Frame-Options: DENY`, `nosniff`, `no-referrer`.
 
 `internal/audit` writes what an operator needs after the fact — login, logout,
 a rejected write, a change through the API — to `/etc/amnezia/audit.log` as one
@@ -471,23 +425,14 @@ targets in the `Makefile` needed no change. The e2e suite shows both halves —
 `e2e/main_test.go`), and the raw HTTP helpers in the same file keep
 `req.SetBasicAuth(user, password)`.
 
-The panel's app bar ends with a log-out glyph, next to the gear that opens the
-settings pages. Both are icons in either layout — the bar's one labelled action
-went with the refresh button when the installation's own facts moved to
-Diagnostics. It follows `/logout` in the browser (`browser.Navigate`, which
-replaces the document) rather than calling the API, so the login page is what
-renders next.
+The sidebar ends with a *Sign out* entry that follows `/logout` in the browser
+rather than calling the API, so the login page is what renders next.
 
-Anything that reaches the backend says so while it runs. The pattern is the one
-the create form has always used: disable the control that started it, say what
-is happening, and put it back if the call fails. Text buttons swap their label
-(`Creating…`, `starting…`); a start or stop has no room for a label, so the
-server card's state chip says it instead, and a client row does the same from
-its menu (`suspending…`, `deleting…`). Its success path is a reload, which
-rebuilds the row from the new state, so only failures need to restore anything.
+Anything that reaches the backend says so while it runs: the control that
+started it goes out of reach and the answer arrives as a snackbar (`app.notify`
+and `app.fail`), after which `app.reload()` redraws the view from the new state.
 
-Enter submits a form (`widgets.SubmitOnEnter` walks the dialog's entries) and
-Escape closes the top card even while a field has focus. That second one needs
-`browser.OnEscape`: fyne hands a key to the focused widget and only falls back to
-the canvas handler when nothing is focused, which is never the case while a
-dialog is open for typing.
+A dialog's form submits on Enter because it is a form; Escape closes the top
+dialog even while a field has focus (`dom.js` listens on the document in the
+capture phase). Tab stays inside an open dialog — `trapFocus` — because a modal
+that lets the focus wander to the page behind it is a modal with a hole in it.

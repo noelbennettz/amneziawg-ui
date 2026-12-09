@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 // The interface the fixture names does not exist, so "stopped" is the truth

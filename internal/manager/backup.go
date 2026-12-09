@@ -16,11 +16,11 @@ import (
 	"golang.org/x/crypto/chacha20poly1305"
 	"golang.org/x/crypto/scrypt"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/atomicfile"
 	"amneziawg-web-ui/internal/events"
 	"amneziawg-web-ui/internal/store"
 	"amneziawg-web-ui/internal/version"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // Backup and restore of everything the panel owns.

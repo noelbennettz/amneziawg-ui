@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 // Peer blocks in a server's .conf are introduced by a comment that names the

@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 // Event is the wire type: the ring, the diagnostics page and the webhook all

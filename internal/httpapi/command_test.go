@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 // A command goes through the same handlers a browser does: this is the write a

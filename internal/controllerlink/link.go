@@ -22,7 +22,7 @@ import (
 	"net/http"
 	"time"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 const (

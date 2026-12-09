@@ -29,10 +29,10 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"amneziawg-web-ui/internal/adminpw"
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/audit"
 	"amneziawg-web-ui/internal/config"
 	"amneziawg-web-ui/internal/totp"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 const (

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/events"
 	"amneziawg-web-ui/internal/notify"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // The panel's own settings, and the events they subscribe to.

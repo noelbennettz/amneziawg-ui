@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/publicip"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // The diagnostics page: what is wrong right now, expressed as rows with a

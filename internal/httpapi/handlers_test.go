@@ -14,13 +14,13 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/awg"
 	"amneziawg-web-ui/internal/awg/awgtest"
 	"amneziawg-web-ui/internal/config"
 	"amneziawg-web-ui/internal/manager"
 	"amneziawg-web-ui/internal/store"
 	"amneziawg-web-ui/internal/wgconf"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // newTestAPI wires the real handlers onto a Fiber app backed by a manager

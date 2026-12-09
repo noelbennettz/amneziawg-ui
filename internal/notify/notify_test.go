@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 // receiver is a webhook endpoint that records what it was sent and answers

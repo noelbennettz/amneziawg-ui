@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"time"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/events"
 	"amneziawg-web-ui/internal/wgconf"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // SuspendClient removes the client peer block from the active server config.

@@ -3,8 +3,8 @@ package manager
 import (
 	"fmt"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/publicip"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // PublicIP returns the address every generated config points clients at.

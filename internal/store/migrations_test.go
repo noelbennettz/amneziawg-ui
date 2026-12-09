@@ -5,7 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 // The stamp is the part every migration shares: a config that predates the

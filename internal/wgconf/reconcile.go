@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/atomicfile"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // The .conf and the config store are two files written one after the other, so

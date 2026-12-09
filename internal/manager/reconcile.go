@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"os"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/netutil"
 	"amneziawg-web-ui/internal/wgconf"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // reconcilePeers settles the disagreement a crash can leave between a server's

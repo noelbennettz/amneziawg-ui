@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/dnsproxy"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // The DNS half of a server: what a client config gets, and the forwarder that

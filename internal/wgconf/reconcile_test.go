@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 // writeConf lays out a server .conf with the interface header and whatever

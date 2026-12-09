@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 // A server created without an IPv6 subnet gets a free ULA /64 named after its

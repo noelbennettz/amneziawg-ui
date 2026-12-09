@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 // oldConf is what a release without IPv6 support left on disk: one IPv4

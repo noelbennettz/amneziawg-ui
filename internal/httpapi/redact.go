@@ -8,7 +8,7 @@
 
 package httpapi
 
-import "amneziawg-web-ui/web-ui/api"
+import "amneziawg-web-ui/internal/api"
 
 // redactServer blanks the server private key, and the key inside every client
 // carried along with it.

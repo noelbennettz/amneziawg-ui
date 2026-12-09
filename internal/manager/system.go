@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/awg"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // SystemStatus is the backend's own health: what is installed, how many

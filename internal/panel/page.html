@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="{{.Lang}}" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#09090b">
+<title>AmneziaWG Web UI</title>
+<link rel="icon" type="image/png" href="{{.Icon}}">
+<link rel="stylesheet" href="{{.CSS}}">
+{{/* The theme is settled before the first paint: a stored choice, else the
+     system's. Doing it here rather than in the renderer is what keeps a light
+     theme from flashing dark on every load. */}}
+<script nonce="{{.Nonce}}">
+(function () {
+	try {
+		var stored = localStorage.getItem("theme");
+		var dark = stored ? stored === "dark" : !window.matchMedia("(prefers-color-scheme: light)").matches;
+		document.documentElement.dataset.theme = dark ? "dark" : "light";
+		document.querySelector('meta[name="theme-color"]').content = dark ? "#09090b" : "#fafafa";
+	} catch (e) {}
+})();
+</script>
+{{/* The dictionary the renderer draws from: the whole of this language's
+     wording, already merged over English by the server. It is a data block, not
+     a script, and it carries the nonce because the policy here names one. */}}
+<script type="application/json" id="dict" nonce="{{.Nonce}}">{{.Dict}}</script>
+<script type="module" src="{{.JS}}" nonce="{{.Nonce}}"></script>
+</head>
+<body>
+<a class="skip" href="#main">{{.Skip}}</a>
+
+<div class="shell">
+	<aside class="sidebar" id="sidebar">
+		<div class="brand">
+			<img src="{{.Icon}}" alt="">
+			<b>AmneziaWG</b>
+		</div>
+		<nav class="nav" id="nav" aria-label="{{.Nav}}"></nav>
+		<div class="sidebar-foot">
+			<span class="badge" id="transport" role="status">…</span>
+			<a class="nav-item" href="/logout">
+				<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M17 8l-1.41 1.41L17.17 11H9v2h8.17l-1.58 1.58L17 16l4-4-4-4zM5 5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h7v-2H5V5z"/></svg>
+				<span>{{.SignOut}}</span>
+			</a>
+		</div>
+	</aside>
+
+	<div class="content">
+		<header class="topbar">
+			<button class="btn icon ghost hamburger" id="nav-toggle" type="button"
+				aria-label="{{.Menu}}" aria-controls="sidebar" aria-expanded="false">
+				<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z"/></svg>
+			</button>
+			<h1 id="view-title">AmneziaWG</h1>
+			<div class="right">
+				<span class="badge" id="summary"></span>
+				<button class="btn icon ghost" id="theme" type="button" aria-label="{{.Theme}}" title="{{.Theme}}">
+					<svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12.3 3a9 9 0 1 0 8.7 11.3A7.5 7.5 0 0 1 12.3 3z"/></svg>
+					<svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.4v2.2M12 19.4v2.2M2.4 12h2.2M19.4 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"/></svg>
+				</button>
+			</div>
+		</header>
+		<main id="main" aria-busy="true">
+			<div class="loading" id="loading" role="status">
+				<svg class="spinner" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><circle cx="24" cy="24" r="20"></circle></svg>
+				<span>AmneziaWG Web UI</span>
+			</div>
+		</main>
+	</div>
+</div>
+
+<div class="snackbar" id="snackbar" role="status" aria-live="polite"></div>
+<div id="dialogs"></div>
+<noscript><p class="panel-noscript">The panel is drawn by JavaScript, which this browser has switched off.</p></noscript>
+</body>
+</html>

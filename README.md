@@ -22,14 +22,15 @@ without anyone watching. A server from somewhere else comes in by pasting its
 `.conf` — keys, addresses and obfuscation parameters kept as they are, so the
 devices already connected keep working.
 
-It is a single Go binary with a WebAssembly front end, with no Node.js, nginx or
-supervisor next to it, licensed AGPL-3.0. It speaks AmneziaWG 3.1, the current
-generation of the protocol, with nothing to configure by hand: header
-protection, random trailers and disabled cookies are on for every server, and
-the upstream build behind them is pinned in the `Dockerfile`.
+It is a single Go binary whose panel is an ordinary web page compiled into it —
+no Node.js, no nginx, no CDN, no supervisor next to it, licensed AGPL-3.0. It
+speaks AmneziaWG 3.1, the current generation of the protocol, with nothing to
+configure by hand: header protection, random trailers and disabled cookies are on
+for every server, and the upstream build behind them is pinned in the
+`Dockerfile`.
 
 <p align="center">
-  <img src="screenshot.png" alt="AmneziaWG Web UI: the VPN traffic card, the create-server form with its import button, and a server card whose client list shows a client near its traffic limit and one expiring tomorrow, with the + that adds a client beside start/stop, under a count of the clients that need attention"/>
+  <img src="screenshot.png" alt="AmneziaWG Web UI: a sidebar with the servers and clients counts, an overview of running servers and traffic, and a servers table with a state badge, the endpoint and the number of clients, one server expanded to its clients with a quota meter and an expiry"/>
 </p>
 
 ## Requirements

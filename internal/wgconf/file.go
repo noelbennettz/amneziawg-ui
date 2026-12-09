@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/atomicfile"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // The operations on a server's .conf on disk. Each one is a single edit, so

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/controllerlink"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // The whole channel, in one process: a link beats, the panel answers with work,

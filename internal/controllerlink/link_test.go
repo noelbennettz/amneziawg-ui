@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 const testToken = "0f6a2c1d4e8b7a90c3d5e2f1a4b6c8d0"

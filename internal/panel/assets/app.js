@@ -1,0 +1,243 @@
+// The page: it holds the data the views are drawn from, keeps it current, and
+// hands each view the few things a view may do - reload, notify, go somewhere.
+// The shell around it (sidebar, top bar, theme) is router.js; what a view draws
+// is its own file.
+
+import { ApiError, api } from "./api.js";
+import { el, snack } from "./dom.js";
+import { t } from "./i18n.js";
+import * as router from "./router.js";
+import { renderOverview } from "./view-overview.js";
+import { renderServers } from "./view-servers.js";
+import { renderServer } from "./view-server.js";
+import { renderClients } from "./view-clients.js";
+import {
+	renderAbout,
+	renderBackup,
+	renderDiagnostics,
+	renderDownloads,
+	renderMissing,
+	renderNotifications,
+} from "./view-settings.js";
+
+// The traffic counters are the live part of the page and the server list is the
+// slow one. Five and thirty seconds are what the canvas page used, and nothing in
+// the backend changed with the front end.
+const TRAFFIC_INTERVAL = 5000;
+const SERVERS_INTERVAL = 30_000;
+
+const app = {
+	servers: [],
+	status: null,
+	traffic: null,
+	current: null,
+
+	notify(text, bad = false) {
+		snack(text, { bad });
+	},
+
+	// fail is what a rejected request becomes on screen: the backend's own
+	// sentence, or the sentence the panel uses when a request does not arrive at
+	// all.
+	fail(err) {
+		const text = err instanceof ApiError && err.status === 0
+			? t("backend unreachable")
+			: (err && err.message) || t("Error");
+		snack(text, { bad: true });
+	},
+
+	// go is a route change from inside a view.
+	go(path) {
+		router.navigate(path);
+	},
+
+	// reload fetches everything again and redraws the view that is on screen -
+	// what an action calls once the backend has answered.
+	async reload() {
+		await load();
+		await draw();
+	},
+
+	// refresh is the same thing for the operator's Refresh button, with a word
+	// when it is done.
+	async refresh() {
+		await app.reload();
+		app.notify(t("Refreshed"));
+	},
+};
+
+boot();
+
+// boot settles the shell, then draws the view the URL names and starts the polls.
+async function boot() {
+	router.wireNav();
+	applyUserTheme();
+	router.wireLinks(document.getElementById("main"));
+
+	window.addEventListener("popstate", () => {
+		draw();
+		router.closeNav();
+	});
+
+	await load();
+	await draw();
+
+	setInterval(() => {
+		if (document.visibilityState === "visible") pollTraffic();
+	}, TRAFFIC_INTERVAL);
+	setInterval(() => {
+		if (document.visibilityState === "visible") app.reload();
+	}, SERVERS_INTERVAL);
+	document.addEventListener("visibilitychange", () => {
+		if (document.visibilityState === "visible") app.reload();
+	});
+}
+
+// applyUserTheme is what the document could not do for itself: a stored choice
+// beats the system's, and the switch in the top bar shows which way it goes.
+function applyUserTheme() {
+	try {
+		const stored = localStorage.getItem("theme");
+		if (stored === "light" || stored === "dark") {
+			document.documentElement.dataset.theme = stored;
+		}
+	} catch {
+		// Storage off: the system's preference stands.
+	}
+	router.wireTheme();
+}
+
+// load fetches everything a view may need: the deployment, and the servers with
+// their clients.
+async function load() {
+	await Promise.all([loadStatus(), loadServers(), loadDefaults()]);
+	await pollTraffic();
+}
+
+// loadDefaults is the I1-I5 set a new client starts from: the deployment's own
+// default, so the dialog opens on the values a client would get anyway.
+async function loadDefaults() {
+	try {
+		const payload = await api("/api/default-i-settings");
+		app.defaults = (payload && payload.i_settings) || (payload && payload.default_i_settings) || {};
+	} catch {
+		// A deployment with no defaults simply has none to offer.
+	}
+}
+
+async function loadStatus() {
+	try {
+		app.status = await api("/api/system/status");
+	} catch (err) {
+		transport(false);
+		if (err instanceof ApiError && err.status === 0) app.fail(err);
+		return;
+	}
+	transport(true);
+	summary(app.status);
+}
+
+async function loadServers() {
+	try {
+		const list = await api("/api/servers");
+		app.servers = Array.isArray(list) ? list : [];
+	} catch (err) {
+		app.fail(err);
+	}
+}
+
+async function pollTraffic() {
+	try {
+		app.traffic = await api("/api/traffic");
+	} catch (err) {
+		if (err instanceof ApiError && err.status === 0) transport(false);
+		return;
+	}
+	if (app.current && app.current.applyTraffic) {
+		app.current.applyTraffic(app.traffic);
+	}
+	// The views that print a handshake out of the poll redraw their rows: the
+	// numbers in them are the point of the poll.
+	if (app.current && app.current.live && app.current.update) {
+		app.current.update();
+	}
+}
+
+// draw puts the view the URL names on screen. Every view is a function of the
+// data in hand, so a redraw after a reload and a redraw after a route change are
+// the same thing.
+async function draw() {
+	const route = router.resolve(window.location.pathname);
+	const main = document.getElementById("main");
+	main.setAttribute("aria-busy", "true");
+
+	let view;
+	switch (route.view) {
+		case "overview": view = renderOverview(app); break;
+		case "servers": view = renderServers(app); break;
+		case "server": view = renderServer(app, route.id); break;
+		case "clients": view = renderClients(app); break;
+		case "notifications": view = await renderNotifications(app); break;
+		case "downloads": view = await renderDownloads(app); break;
+		case "backup": view = renderBackup(app); break;
+		case "diagnostics": view = await renderDiagnostics(app); break;
+		case "about": view = await renderAbout(app); break;
+		default: view = renderMissing(app); break;
+	}
+
+	app.current = view;
+	router.setTitle(view.title || "");
+	router.renderNav(document.getElementById("nav"), route.view, {
+		servers: app.servers,
+		clients: clientCount(),
+	});
+
+	const notice = buildNotice();
+	main.replaceChildren(...(notice ? [notice] : []), view.el);
+	main.setAttribute("aria-busy", "false");
+	window.scrollTo({ top: 0 });
+}
+
+function clientCount() {
+	return app.servers.reduce((sum, server) => sum + (server.clients || []).length, 0);
+}
+
+// transport is the light in the sidebar foot: whether the backend is answering at
+// all, which is the one thing the page can say about a request that never arrived.
+function transport(ok) {
+	const pill = document.getElementById("transport");
+	if (!pill) return;
+	pill.textContent = ok ? t("connected") : t("backend unreachable");
+	pill.className = ok ? "badge ok" : "badge bad";
+}
+
+// summary is the counts in the top bar.
+function summary(status) {
+	const pill = document.getElementById("summary");
+	if (!pill) return;
+	pill.textContent = t("{{.Active}}/{{.Total}} up · {{.Clients}} clients", {
+		Active: status.active_servers,
+		Total: status.total_servers,
+		Clients: status.total_clients,
+	});
+}
+
+// buildNotice is what the page can see wrong with the deployment as a whole. The
+// address line needs the server list as well as the status: a missing public
+// address only breaks anything while a server has no endpoint of its own.
+function buildNotice() {
+	const status = app.status;
+	if (!status) return null;
+
+	const lines = [];
+	if (!status.awg_available) {
+		lines.push(t("amneziawg-tools (awg) is missing from the container: servers can be configured, but starting one and applying peers will fail."));
+	}
+	const needsAddress = app.servers.some((server) => !server.endpoint || server.endpoint === "YOUR_SERVER_IP");
+	if ((!status.public_ip || status.public_ip === "YOUR_SERVER_IP") && needsAddress) {
+		lines.push(t("No public IP could be detected, so client configs carry the {{.Placeholder}} placeholder. Set an endpoint on the server, or use Refresh IP once detection works.", { Placeholder: "YOUR_SERVER_IP" }));
+	}
+	if (lines.length === 0) return null;
+	return el("div", { class: "notice", text: lines.join("\n\n") });
+}
+

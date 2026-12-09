@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"amneziawg-web-ui/web-ui/api"
+	"amneziawg-web-ui/internal/api"
 )
 
 // peerDumpLine is one peer line of `awg show <iface> dump` for a client, with

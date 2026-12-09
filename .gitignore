@@ -3,6 +3,5 @@
 *.bin
 *.tar
 Makefile.nerdctl
-/web-ui/wasm/
 /profiles/
 /article/

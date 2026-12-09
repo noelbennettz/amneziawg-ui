@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/awg"
 	"amneziawg-web-ui/internal/config"
 	"amneziawg-web-ui/internal/dnsproxy"
@@ -18,7 +19,6 @@ import (
 	"amneziawg-web-ui/internal/publicip"
 	"amneziawg-web-ui/internal/store"
 	"amneziawg-web-ui/internal/sysinfo"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // Manager orchestrates all AmneziaWG operations.

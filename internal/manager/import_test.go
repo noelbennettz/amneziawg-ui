@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/awg"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // importedConf is what another installation's server .conf looks like: its own

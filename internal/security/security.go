@@ -58,18 +58,17 @@ func Headers(nonce string) fiber.Handler {
 
 // ContentSecurityPolicy is the policy the panel is served with.
 //
-// Every source is the panel's own origin: the bundle, the stylesheets, the
-// spinner, the icons and the API all come from there, and a panel on a host
-// with no route to the internet keeps working. 'wasm-unsafe-eval' is what
-// lets WebAssembly.instantiate run without opening the whole of eval; the
-// canvas driver evaluates nothing else.
+// Every source is the panel's own origin: the renderer, the stylesheet, the
+// icons and the API all come from there, and a panel on a host with no route to
+// the internet keeps working. Scripts are the page's own modules plus the one
+// inline block the document carries under its nonce; nothing evaluates code
+// built at runtime.
 //
-// style-src keeps 'unsafe-inline': fyne's wasm driver injects a <style>
-// element for the viewport fix and sets cssText on the hidden input, and
-// neither can be nonce'd from here. Styles are the one thing an HTML
-// injection cannot turn into code.
+// style-src keeps 'unsafe-inline' because the renderer sets style attributes
+// (a quota's bar width, a column's alignment) and those cannot be nonce'd.
+// Styles are the one thing an HTML injection cannot turn into code.
 func ContentSecurityPolicy(nonce string) string {
-	script := "'self' 'wasm-unsafe-eval'"
+	script := "'self'"
 	if nonce != "" {
 		script += " 'nonce-" + nonce + "'"
 	} else {

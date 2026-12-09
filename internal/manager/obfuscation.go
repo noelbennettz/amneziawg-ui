@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/awg"
-	"amneziawg-web-ui/web-ui/api"
 )
 
 // generateObfuscationParams generates a full set of AmneziaWG 3.1 obfuscation
