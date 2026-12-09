@@ -158,11 +158,20 @@ Written down rather than left to be discovered:
   per-controller identity: rotating it is changing the variable and restarting. A
   wrong token is refused like any failed credential but never feeds the login
   limiter, so a typo in a panel cannot lock the operator out.
-* **Push mode publishes nothing.** `WEB_UI_CONTROLLER_PUSH=true` with the
-  panel's URL and the token it issued makes this installation register itself
-  with that panel and report every interval, and accept nothing: no route takes
-  the token, `/api/instance` answers `403`, and the only reachable end is the
-  operator's own panel. That is the mode for a batch behind NAT — no port
+* **Push mode publishes nothing, and still executes work.**
+  `WEB_UI_CONTROLLER_PUSH=true` with the panel's URL and the token it issued
+  makes this installation register itself with that panel, report every
+  interval, and run the requests the reply carries. No route takes the token and
+  `/api/instance` answers `403`: the commands are not accepted over the network
+  either. They arrive on a request this installation made, are executed by an
+  in-process executor that presents a per-process secret, and are checked
+  against the same route table and scope a controller token is - settings, the
+  audit log and backup stay out of reach, and each executed command is in the
+  audit log as a controller call. The risk is worth naming: a panel that holds a
+  token can now change a box behind NAT without that box publishing anything, so
+  the panel's own credentials are as sensitive as the admin passwords were. The
+  mitigations are the ones already listed: one token per installation, revoke by
+  deleting it, commands expire, and every command and result is logged. That is the mode for a batch behind NAT — no port
   forwarded, so no new inbound surface to defend. The beat carries an inventory
   of the servers and their clients, deliberately without a private key, a
   preshared key or a config, so a panel never becomes a second copy of the

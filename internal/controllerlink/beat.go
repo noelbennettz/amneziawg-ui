@@ -1,0 +1,95 @@
+package controllerlink
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"time"
+
+	"amneziawg-web-ui/web-ui/api"
+)
+
+// Run beats until the process ends. It never returns: main starts it as the
+// last thing it does, and the process ending is what stops the loop.
+func (l *Link) Run() {
+	for {
+		if delay := l.beat(); delay > 0 {
+			time.Sleep(delay)
+		}
+	}
+}
+
+// beat makes one request and returns how long to wait before the next. Zero
+// means "again now": there are results to deliver, or the panel held the
+// request, which is what a long poll looks like from this side.
+func (l *Link) beat() time.Duration {
+	start := l.now()
+
+	beat := api.ControllerBeat{
+		InstanceInfo: l.cfg.Document(),
+		WaitSeconds:  WaitSeconds,
+		Results:      l.state.pendingResults(),
+	}
+	body, err := json.Marshal(beat)
+	if err != nil {
+		// The document is this process's own struct: a marshal failure is a
+		// bug, not a receiver problem, and hammering would not fix it.
+		l.logf("controller link: could not encode the beat: %v", err)
+		return l.cfg.Interval
+	}
+
+	req, err := http.NewRequest(http.MethodPost, l.cfg.URL, bytes.NewReader(body))
+	if err != nil {
+		l.logf("controller link: %v", err)
+		return l.cfg.Interval
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+l.cfg.Token)
+
+	resp, err := l.client.Do(req)
+	if err != nil {
+		l.logf("controller link to %s failed: %v", l.cfg.URL, err)
+		return l.cfg.Interval
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		text, _ := io.ReadAll(io.LimitReader(resp.Body, errorBodyLimit))
+		l.logf("controller link to %s refused: %s: %s", l.cfg.URL, resp.Status, bytes.TrimSpace(text))
+		return l.cfg.Interval
+	}
+
+	// The panel has the results now: they do not go out again.
+	l.state.delivered(len(beat.Results))
+
+	var work api.ControllerWork
+	// A 204 with no body is a receiver that is not a controller. That is not
+	// an error, and it is not a reason to stop beating.
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&work); err != nil && err != io.EOF {
+		l.logf("controller link: could not read the reply: %v", err)
+		return l.cfg.Interval
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+
+	l.run(work.Commands)
+	return l.nextDelay(work.RetryAfterSeconds, l.now().Sub(start), len(work.Commands))
+}
+
+// nextDelay is the loop's whole policy in one place.
+func (l *Link) nextDelay(retryAfter int, elapsed time.Duration, commands int) time.Duration {
+	if commands > 0 || l.state.pending() > 0 {
+		// Results are waiting: deliver them now, so the panel learns the
+		// outcome in a round trip rather than an interval.
+		return 0
+	}
+	if retryAfter > 0 {
+		return clampRetry(time.Duration(retryAfter) * time.Second)
+	}
+	if elapsed >= fastReply {
+		// The panel held the request: it is a long poll with nothing to say
+		// yet, and the next one should go out at once.
+		return 0
+	}
+	return l.cfg.Interval
+}

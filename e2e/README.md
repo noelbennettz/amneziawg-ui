@@ -52,10 +52,15 @@ backend.
   `make e2e` also starts with `WEB_UI_CONTROLLER=true`: a route inside the
   token's scope, one outside it (`403`), and the admin credential beside it;
   skipped when there is no second instance
-- `15_push_mode_test.go` - the *third* instance, started the other way: a token
-  and a receiver and no switch. `/api/instance` is `403`, the token it sends out
-  is `401` coming in, and its container log shows the failed beat and the push
-  mode summary; skipped when there is no third instance
+- `15_push_mode_test.go` - the *third* instance, started the other way: the push
+  switch, a token and a panel address, and no inbound token. `/api/instance` is
+  `403`, the token it sends out is `401` coming in, and its container log shows
+  the push mode summary and the beats that fail while no panel is listening
+- `16_command_test.go` - the same instance against a panel this test process
+  serves: the registration arrives, a `POST /api/servers` is handed back as a
+  command and executed, a `GET /api/servers` proves it, and `GET /api/settings`
+  is refused by the scope - the whole channel, over a socket with no port on the
+  node's side
 
 ## Running
 
@@ -107,7 +112,9 @@ refuses the old default password at startup. `10_defaults_test.go` and
 `14_controller_test.go` read `AWG_URL_NOAUTOSTART` instead, and skip when it is
 not set. `15_push_mode_test.go` reads `AWG_URL_PUSH` for the instance started in
 push mode, and `AWG_NAME_PUSH` for its container name - the beat's failure is
-only visible in that container's log - skipping when either is unset.
+only visible in that container's log; `16_command_test.go` also needs
+`AWG_CONTROLLER_PORT`, the port it serves the panel on and the port the
+container was pointed at. Each skips when its variables are unset.
 
 No Node.js is needed: on the first run `TestMain` downloads the Playwright
 driver (with its own Node) into `~/.cache/ms-playwright-go`. Browsers are not

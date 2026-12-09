@@ -92,8 +92,9 @@ services:
       # WEB_UI_PPROF: "true"
       # A central control panel, two directions with a switch each. Pull: a panel
       # with this address and the token calls in to read and change things.
-      # Push: this installation registers with the panel at the URL and reports
-      # every interval - no port published, which is the mode for a batch.
+      # Push: this installation registers with the panel at the URL, reports
+      # every interval and runs the commands the reply carries - no port
+      # published, which is the mode for a batch.
       # WEB_UI_CONTROLLER: "true"
       # WEB_UI_CONTROLLER_PUSH: "true"
       # WEB_UI_CONTROLLER_TOKEN: "..."

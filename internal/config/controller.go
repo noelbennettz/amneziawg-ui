@@ -196,6 +196,7 @@ func (c Controller) Describe() []string {
 		default:
 			lines = append(lines, fmt.Sprintf("Push mode: this installation registers with %s, then stays quiet (WEB_UI_CONTROLLER_HEARTBEAT_SECONDS=0)", c.URL))
 		}
+		lines = append(lines, "The reply may carry commands: they run against this installation's own API, in the token's scope")
 	}
 	return lines
 }

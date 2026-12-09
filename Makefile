@@ -126,13 +126,17 @@ E2E_PORT_NOAUTO   ?= 51837
 E2E_URL_NOAUTO    ?= http://localhost:$(E2E_PORT_NOAUTO)
 # A third instance, started the other way: the push switch, the panel's address
 # and the token it issued, so it registers out and publishes nothing. The
-# address is a port nothing listens on inside its own container, so every beat
-# fails by design - which is what proves the sender runs in the real binary and
-# that a failed beat costs a log line and no more. Its own port and volume.
+# browser tests serve the panel it registers with, on E2E_CONTROLLER_PORT, and
+# hand it a command - which is how the whole channel (beat, work, execution,
+# result) is exercised against the real binary. Its own port and volume.
 E2E_NAME_PUSH   ?= awgui-test-push
 E2E_VOLUME_PUSH ?= awgui-test-push-data
 E2E_PORT_PUSH   ?= 51838
 E2E_URL_PUSH    ?= http://localhost:$(E2E_PORT_PUSH)
+# The push instance registers with a controller the browser tests start on
+# this port: 16_command_test.go serves it from the test process, and the
+# container reaches the host through host.docker.internal.
+E2E_CONTROLLER_PORT ?= 51839
 # The second instance is also the one started in pull mode, so the scoped
 # token is exercised through the real guard and the real route table rather than
 # a unit test's fake. The third sends the same value out, and nothing on it
@@ -158,7 +162,7 @@ E2E_BUILD_FLAGS ?=
 
 .PHONY: e2e
 e2e: e2e-reset ## Rebuild the test instances from empty volumes and run the browser tests
-	cd e2e && AWG_URL=$(E2E_URL) AWG_URL_NOAUTOSTART=$(E2E_URL_NOAUTO) AWG_URL_PUSH=$(E2E_URL_PUSH) AWG_NAME_PUSH=$(E2E_NAME_PUSH) go test -count=1 -v -timeout $(E2E_TEST_TIMEOUT) .
+	cd e2e && AWG_URL=$(E2E_URL) AWG_URL_NOAUTOSTART=$(E2E_URL_NOAUTO) AWG_URL_PUSH=$(E2E_URL_PUSH) AWG_NAME_PUSH=$(E2E_NAME_PUSH) AWG_CONTROLLER_PORT=$(E2E_CONTROLLER_PORT) go test -count=1 -v -timeout $(E2E_TEST_TIMEOUT) .
 
 .PHONY: e2e-reset
 e2e-reset: ## Recreate the test instances from scratch, discarding every server they hold
@@ -184,7 +188,8 @@ e2e-reset: ## Recreate the test instances from scratch, discarding every server 
 		-e AUTO_START_SERVERS=false \
 		-e WEB_UI_CONTROLLER_PUSH=true \
 		-e 'WEB_UI_CONTROLLER_TOKEN=$(E2E_CONTROLLER_TOKEN)' \
-		-e WEB_UI_CONTROLLER_URL=http://127.0.0.1:9/heartbeat \
+		--add-host=host.docker.internal:host-gateway \
+		-e WEB_UI_CONTROLLER_URL=http://host.docker.internal:$(E2E_CONTROLLER_PORT)/instances/register \
 		-e WEB_UI_CONTROLLER_HEARTBEAT_SECONDS=10 \
 		-v $(E2E_VOLUME_PUSH):/etc/amnezia \
 		--cap-add NET_ADMIN --device /dev/net/tun \

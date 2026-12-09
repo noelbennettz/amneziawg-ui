@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net"
 	"os"
+	"path/filepath"
 	"strconv"
 
 	"github.com/gofiber/fiber/v3"
@@ -17,8 +19,8 @@ import (
 	"amneziawg-web-ui/internal/auth"
 	"amneziawg-web-ui/internal/awg"
 	"amneziawg-web-ui/internal/config"
+	"amneziawg-web-ui/internal/controllerlink"
 	"amneziawg-web-ui/internal/frontend"
-	"amneziawg-web-ui/internal/heartbeat"
 	"amneziawg-web-ui/internal/httpapi"
 	"amneziawg-web-ui/internal/manager"
 	"amneziawg-web-ui/internal/security"
@@ -129,16 +131,6 @@ func main() {
 	}
 	mgr.Start()
 
-	// A central control panel is told what this installation is rather than
-	// polling for it. The sender is nil when the switch, the receiver or the
-	// interval says there is nothing to send, so this costs a switched-off
-	// deployment one nil test.
-	if sender := heartbeat.New(settings.Controller, func() api.InstanceInfo {
-		return httpapi.InstanceBeat(mgr)
-	}); sender != nil {
-		go sender.Run()
-	}
-
 	// The frontend is opened before the app so the nonce its loader page is
 	// rewritten around can go into the policy the app answers with.
 	nonce := security.NewNonce()
@@ -173,6 +165,12 @@ func main() {
 	// once the form is posted with the credentials the container was started
 	// with. An Authorization: Basic header is still accepted, so scripts keep
 	// working with "curl -u".
+	// The secret the in-process executor presents when it runs a command the
+	// panel sent back. Generated per process, written nowhere: the token is
+	// deliberately not an inbound credential in push mode, and this is not a
+	// second one - it never leaves the process.
+	linkSecret := controllerlink.NewSecret()
+
 	guard := auth.New(users, password,
 		auth.WithSecureCookies(settings.SecureCookie),
 		auth.WithAudit(auditLog),
@@ -186,6 +184,10 @@ func main() {
 		// routes rather than in the guard. Registered only in pull mode:
 		// see controllerToken below.
 		controllerToken(settings.Controller),
+		// The command channel: requests this process makes to itself on behalf
+		// of the panel, with the same scope the token has. Off unless the
+		// channel is running.
+		auth.WithControllerLink(linkSecret, httpapi.ControllerAllowed),
 		// An address blocked after five wrong passwords is an attack in
 		// progress; the operator hears about it through the same webhook as
 		// everything else rather than finding it in the audit log later.
@@ -211,6 +213,24 @@ func main() {
 	// REST routes first, so the asset catch-all cannot shadow them.
 	httpapi.New(mgr).RegisterRoutes(app)
 	assets.Mount(app)
+
+	// The push-mode channel: a long-poll beat that carries what this
+	// installation is, and the commands the panel hands back - which are run
+	// against this installation's own API through the same guard, scope table
+	// and audit log a controller token call goes through. Nil when push mode
+	// is off, so a deployment that does not use it pays one nil test.
+	if link := controllerlink.New(controllerlink.Config{
+		URL:       settings.Controller.URL,
+		Token:     settings.Controller.Token,
+		Interval:  settings.Controller.Interval,
+		StatePath: controllerStatePath(settings),
+		Document:  func() api.InstanceInfo { return httpapi.InstanceBeat(mgr) },
+		Execute: func(_ context.Context, method, path string, body []byte) (int, []byte, error) {
+			return httpapi.ExecuteCommand(app, linkSecret, method, path, body)
+		},
+	}); link != nil {
+		go link.Run()
+	}
 
 	fmt.Printf("Serving the frontend from %s\n", staticDir)
 	addr := ":" + strconv.Itoa(settings.WebUIPort)
@@ -249,4 +269,11 @@ func controllerToken(controller config.Controller) auth.Option {
 		return func(*auth.Auth) {}
 	}
 	return auth.WithControllerToken(controller.Token, httpapi.ControllerAllowed)
+}
+
+// controllerStatePath keeps the link's queue next to the configuration: the
+// results the panel has not taken and the commands already run live there, so a
+// restart neither forgets a confirmation nor executes one twice.
+func controllerStatePath(settings config.Settings) string {
+	return filepath.Join(filepath.Dir(settings.ConfigFile), "controller_state.json")
 }

@@ -1184,9 +1184,9 @@ nothing — what it has to say travels on the beat instead.
 ```json
 {
   "instance_id": "0b9d2e5c-6a41-4c0e-9c55-2f0f0c7d5e11",
-  "api_version": 2,
+  "api_version": 3,
   "version": "2026.12.09",
-  "commit": "af4cd49",
+  "commit": "250b011",
   "total_servers": 2,
   "total_clients": 8,
   "active_servers": 2,
@@ -1198,6 +1198,7 @@ nothing — what it has to say travels on the beat instead.
     "mode": "pull",
     "token_auth": true,
     "heartbeat": false,
+    "rpc": false,
     "scopes": ["instance", "servers", "clients", "traffic", "diagnostics"]
   }
 }
@@ -1212,7 +1213,8 @@ receiver tells a live beat from a stale one. `capabilities` names the areas of
 the REST API this build serves; `controller.scopes` names the ones the token
 actually reaches, and the two are not the same list on purpose. `controller.mode`
 is `pull`, `push` or `both` — a receiver reads it before it tries to call back,
-and `token_auth` says whether that call would be accepted.
+`token_auth` says whether that call would be accepted, and `rpc` says whether
+the reply to a beat is executed.
 
 #### Health check (no credentials)
 
@@ -1228,25 +1230,37 @@ compose settings.
 
 | Mode | Switch | Also needs | Who connects | A published port |
 |------|--------|-----------|--------------|------------------|
-| Pull | `WEB_UI_CONTROLLER=true` | the token, or the admin password | the panel calls in | one per installation |
-| Push | `WEB_UI_CONTROLLER_PUSH=true` | `WEB_UI_CONTROLLER_URL` and `WEB_UI_CONTROLLER_TOKEN` | the installation calls out and registers | none |
+| Pull | `WEB_UI_CONTROLLER=true` | the token, or the admin password | the panel calls in | one per installation, reachable by the panel |
+| Push | `WEB_UI_CONTROLLER_PUSH=true` | `WEB_UI_CONTROLLER_URL` and `WEB_UI_CONTROLLER_TOKEN` | the installation calls out and registers | none for the panel |
 
 Both switches on is both: the panel may call in, and the beats also arrive.
 
-Pull is the mode with full control: the token opens the tunnel routes, so a
-panel that has the address and the token can read the installation, start a
-server, add a client or reset a counter over the same API a browser uses. It
-needs to reach each installation, which for a batch behind NAT means forwarding
-a port on every box.
+"The panel needs no port" is a statement about the panel, not about the box: an
+installation still listens on its own `WEB_UI_PORT` for its operator, and
+publishing that is a decision about who may reach the panel's own UI. A batch
+can leave it unpublished entirely and be run from the central panel.
 
-Push is the mode for a batch. The installation calls the panel at the address it
-was given, registers itself with the token the panel issued — the panel keeps it
-under its `instance_id` from the first beat on — and then reports. Nothing is
-published: `/api/instance` answers `403`, the token it sends is accepted on no
-route, and the only address that has to be reachable is the panel's. It is also
-read-only from the panel's side, because there is no inbound surface to write
-to: a beat is a registration and a report, not a command channel. Writes need
-pull mode (or both).
+Pull is one way to be managed: the token opens the tunnel routes, so a panel
+that has the address and the token can read the installation, start a server,
+add a client or reset a counter over the same API a browser uses. It needs to
+reach each installation, which for a batch behind NAT means forwarding a port on
+every box.
+
+Push is the other, and it is no longer read-only. The installation calls the
+panel at the address it was given, registers itself with the token the panel
+issued — the panel keeps it under its `instance_id` from the first beat on — and
+then holds the request open. The reply carries work: scoped requests the
+installation runs against its own API and reports on the next beat. So a panel
+can change a server or add a client on a box behind NAT, with no port published
+on that box at all. What it gives up is immediacy at the edges: a command costs
+a round trip, not a breath, and the long poll is what keeps that down to
+seconds.
+
+The requests are ordinary API calls — `POST /api/servers/s1/stop`,
+`PUT …/clients/{id}` — executed through the same guard, the same scope table and
+the same audit log a token call goes through. The command vocabulary is the REST
+API, so a route the token may not touch is a route a command may not touch
+either.
 
 The reports are a third setting, separate from both switches:
 `WEB_UI_CONTROLLER_HEARTBEAT_SECONDS` says how often a beat goes out, and `0`
@@ -1258,7 +1272,7 @@ it. The startup log says which of the two it is.
 | Variable | Meaning |
 |----------|---------|
 | `WEB_UI_CONTROLLER` | The pull switch. Publishes `GET /api/instance` and makes the token a credential for the routes in [the scope table](#the-token), so a panel can read and change this installation. Off by default: with it off this installation publishes nothing and accepts no token. |
-| `WEB_UI_CONTROLLER_PUSH` | The push switch. Sends this installation to `WEB_UI_CONTROLLER_URL` to register and report; publishes nothing, so it needs no reachable address of its own. Off by default. |
+| `WEB_UI_CONTROLLER_PUSH` | The push switch. Sends this installation to `WEB_UI_CONTROLLER_URL` to register, report, and run the scoped requests the reply carries; publishes nothing, so it needs no reachable address of its own. Off by default. |
 | `WEB_UI_CONTROLLER_TOKEN` | The credential the panel issued for this installation. At least 32 characters. Pull mode accepts it on the scoped routes instead of the admin password; push mode sends it with every beat. |
 | `WEB_UI_CONTROLLER_URL` | The panel's registration endpoint, `http://` or `https://`, as a complete URL. Required by push mode. |
 | `WEB_UI_CONTROLLER_HEARTBEAT_SECONDS` | How often a beat goes out after the one that registers. A minute by default, `0` stops the repetition while leaving the registration in place, ten seconds at the least and a day at most. Independent of both switches. |
@@ -1307,10 +1321,10 @@ docker logs vpn1 2>&1 | grep -i 'push mode\|heartbeat'
 ```
 
 `Push mode: this installation registers with https://… and reports every 1m0s
-(WEB_UI_CONTROLLER_PUSH)` at startup, then one line per failed beat. A `403` or
-`401` in that line is the panel's answer, and the fault is at that end, not here.
-With the interval at `0` the same line ends `then stays quiet`, and the single
-beat at startup is the only one.
+(WEB_UI_CONTROLLER_PUSH)` and `The reply may carry commands: …` at startup, then
+one line per failed beat. A `403` or `401` in that line is the panel's answer,
+and the fault is at that end, not here. With the interval at `0` the first line
+ends `then stays quiet`: the registration goes out and nothing follows.
 
 #### The token
 
@@ -1354,23 +1368,28 @@ panels, and it is why the scope list above exists instead of roles.
 #### The heartbeat
 
 With the push switch on and a panel address, a beat goes out immediately at
-startup — that one is the registration: nothing else is exchanged, and a panel
-that keys installations by `instance_id` has enrolled the installation from the
-moment it answers `2xx`. With a non-zero interval a beat follows every interval;
-with `0` there are no further beats and that registration is all the panel hears.
+startup — that one is the registration: a panel that keys installations by
+`instance_id` has enrolled the installation from the moment it answers `2xx`.
+After that the request is held open for up to `wait_seconds`, so the panel can
+answer as soon as it has work instead of waiting for the next beat.
 `Content-Type: application/json`, `Authorization: Bearer <token>`, and the body
-is the instance document plus one field the answer never carries:
+is the instance document, the inventory the answer never carries, and the
+results of the last round:
 
 ```json
 {
   "instance_id": "0b9d2e5c-6a41-4c0e-9c55-2f0f0c7d5e11",
-  "api_version": 2,
+  "api_version": 3,
   "version": "2026.12.09",
   "total_servers": 1,
   "total_clients": 2,
   "active_servers": 1,
   "timestamp": 1770000000,
-  "controller": {"enabled": false, "mode": "push", "token_auth": false, "heartbeat": true, "scopes": [ … ]},
+  "wait_seconds": 25,
+  "controller": {"enabled": false, "mode": "push", "token_auth": false, "heartbeat": true, "rpc": true, "scopes": [ … ]},
+  "results": [
+    {"id": "c-1", "status": 200, "body": "eyJvayI6dHJ1ZX0="}
+  ],
   "inventory": {
     "servers": [
       {
@@ -1396,17 +1415,64 @@ credentials. It also grows with the fleet: a server with hundreds of clients is
 hundreds of lines a minute, and the interval is the only dial — raise it on the
 installations that hold the most.
 
-`api_version` is `2` since the modes and the inventory were added. Revision 1's
-fields are unchanged, so a receiver that reads revision 1's fields can accept a
-2; a controller that refuses numbers it does not know has to learn this one
-first, which is the point of the field.
+`api_version` is `3` since the reply was added. Revision 1 and 2 fields are
+unchanged, so a receiver that reads their fields can accept a 3; a controller
+that refuses numbers it does not know has to learn this one first, which is the
+point of the field. `controller.rpc` says whether the reply is read: an older
+build answers `false` and is only ever read from.
 
-Any 2xx is a delivered beat. Anything else — a refusal, a timeout, a receiver
-that is not there — is a line in the container log, and the next beat is the
-retry: there is no queue, no backoff and no second attempt inside an interval.
+Any 2xx is a delivered beat, and `204` with no body is a panel with nothing to
+say. Anything else — a refusal, a timeout, a receiver that is not there — is a
+line in the container log, and the next beat is the retry; the results it was
+carrying stay queued, so the panel still learns what happened once it is back.
 `timestamp` is what a receiver uses to tell a live beat from a stale one; the
 rule and the rest of the receiving half are in [Connecting a
 controller](#connecting-a-controller).
+
+#### The reply: commands
+
+A panel that holds the beat can answer with work instead of a `204`:
+
+```json
+{
+  "commands": [
+    {"id": "c-1", "method": "POST", "path": "/api/servers/s1/stop", "expires": 1770000300}
+  ],
+  "retry_after_seconds": 10
+}
+```
+
+Each command is one request for the installation to make against itself: the
+method, the path, a base64 body when the call takes one, and when it stops being
+worth doing. There is no command vocabulary to learn and none to keep in step
+with the API — a route the token may reach is a route a command may reach, and
+settings, the audit log and backup are refused exactly as they are for a token.
+
+The contract, in order:
+
+- An `id` is executed **once**. A repeated delivery is the panel asking whether
+  the first one arrived, so the answer given the first time is queued again
+  rather than the command run again. The ids of recent commands are kept in
+  `controller_state.json` on the config volume, so a restart does not repeat one
+  either.
+- `expires` is epoch seconds. A command past it is not run: an installation that
+  was offline for an hour must not execute yesterday's "stop" when it comes back.
+  The result says `expired` instead of a status.
+- Results go back with the next beat, base64, with the status the handler gave
+  and up to 256 KB of body — a `.conf` and a QR fit, and a `truncated` flag says
+  when something did not. A result that could not be delivered stays queued and
+  goes out with the beat after that.
+- `retry_after_seconds` asks for a faster or slower loop. The installation
+  clamps it (between five seconds and an hour) and otherwise re-polls at once,
+  because the request it just made was held open.
+- Anything but a `2xx` is a failure of the beat itself: nothing runs, and the
+  results the beat carried come back next time.
+
+The cost is latency and nothing else: a command is executed after at most one
+round trip through the panel, and a write reaches a box behind NAT without that
+box publishing a port. What a command cannot do is stream — a large download is
+a body in a JSON document, which is why the panel asks for a `.conf` rather than
+a whole archive.
 
 #### Connecting a controller
 
@@ -1415,61 +1481,84 @@ never asks a controller what to do. Which side of the connection you build
 follows from the switch you set:
 
 - **Push** — `WEB_UI_CONTROLLER_PUSH=true` with the panel's address and the token
-  it issued, on every installation of a batch. The panel is the receiver, and it
-  sees a registration and then the inventory in each beat, so it needs no
-  polling at all. One reachable address in the whole fleet, no forwarded port.
+  it issued, on every installation of a batch. The panel is the receiver: it
+  sees a registration and the inventory in each beat, and it hands work back in
+  the reply, so it needs neither polling nor a reachable installation. One
+  address in the whole fleet, no forwarded port.
 - **Pull** — `WEB_UI_CONTROLLER=true` with a token on each installation, and the
   panel polls `GET /api/instance` and `GET /api/servers` on its own schedule.
-  This is the shape when the panel must change things.
-- **Both** — beats for the inventory and freshness, calls for the writes.
+- **Both** — the beats also arrive, and the panel may call in as well. Nothing
+  needs it; the two are for different deployments, and a panel that speaks push
+  does not need a port anywhere.
 
 A panel receiving beats, in order:
 
-1. Accept a `POST` with `Content-Type: application/json` and answer `2xx`
-   quickly — the installation waits ten seconds and then gives up on that beat.
-2. Compare `Authorization` with `Bearer <token>` for that installation and
+1. Compare `Authorization` with `Bearer <token>` for that installation and
    answer `401` when it does not match. A receiver that skips this trusts its
    network, which is the operator's choice to make.
-3. Upsert by `instance_id`: an unknown one is a new registration, a known one is
+2. Read the beat: the document, the inventory, and the `results` of the last
+   round — those are the answers to the commands you handed out. Answer `2xx`.
+3. If there is work, put it in the reply as `commands` instead of an empty
+   `204`. The installation is waiting: the request is held for `wait_seconds`,
+   so a command queued while it waits goes out at once.
+4. Upsert by `instance_id`: an unknown one is a new registration, a known one is
    the same installation reporting again. The counts and `inventory` replace
    what was stored, so a beat is the whole truth and not a delta.
-4. Store `timestamp` with the row, and treat a beat older than two or three
+5. Store the arrival time with the row, and treat a beat older than two or three
    intervals — or no beat for that long — as an installation that is down.
-5. Ignore JSON fields it does not know, and record an `api_version` it does not
+6. Ignore JSON fields it does not know, and record an `api_version` it does not
    speak rather than acting on it. Both are what make a panel upgrade safe on
    the controller's side.
+7. A command id is yours to choose and yours to keep: until a result comes back
+   you may send it again, and the installation will not run it twice. Give it an
+   `expires` an installation that was offline cannot ignore.
 
 A receiver that prints what arrives is enough to see the beat and check the
 token, and it is the first thing to run when a new installation is wired up:
 
 ```python
 #!/usr/bin/env python3
-# One installation's heartbeat receiver: verify the token, print the beats.
-import hmac, http.server, json, os
+# One installation's controller: verify the token, print the beats, and hand
+# back a command when there is one waiting. Long-polls, so a queued command
+# goes out in seconds rather than at the next interval.
+import hmac, http.server, json, os, queue
 
 TOKEN = os.environ["CONTROLLER_TOKEN"]
+WORK = queue.Queue()
+WORK.put({"id": "c-1", "method": "GET", "path": "/api/servers"})
 
-class Beat(http.server.BaseHTTPRequestHandler):
+class Panel(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         if not hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + TOKEN):
             self.send_error(401); return
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         servers = body.get("inventory", {}).get("servers", [])
-        print(body["instance_id"], body["api_version"], body["total_servers"],
-              body["total_clients"], [s["name"] for s in servers], flush=True)
-        self.send_response(204); self.end_headers()
+        print(body["instance_id"], body["api_version"], [s["name"] for s in servers], flush=True)
+        for result in body.get("results", []):
+            print("  <- ", result["id"], result.get("status"), result.get("error", ""), flush=True)
+        try:
+            commands = [WORK.get(timeout=20)]
+        except queue.Empty:
+            commands = []
+        payload = json.dumps({"commands": commands}).encode() if commands else b""
+        self.send_response(200 if commands else 204)
+        if commands:
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
 
-http.server.HTTPServer(("0.0.0.0", 8099), Beat).serve_forever()
+http.server.HTTPServer(("0.0.0.0", 8099), Panel).serve_forever()
 ```
 
 The loop around the existing API, for the modes that can call in, and where that
 API stops being a batch API:
 
-- Read first: `GET /api/instance` for `api_version`, `controller.mode`,
-  `controller.scopes` and the counts, then `/api/servers`, `/api/clients` and
-  `/api/traffic` as needed. An `api_version` the controller does not know is a
-  reason to stop, not to guess. A `mode` of `push` is a reason not to call at
-  all: the lists are already in the beat, and there is nothing to write to.
+- Read first: the beat's `api_version`, `controller.mode`, `controller.rpc` and
+  `controller.scopes`, then the inventory, or `/api/servers`, `/api/clients` and
+  `/api/traffic` where the installation can be called. An `api_version` the
+  controller does not know is a reason to stop, not to guess. A `mode` of
+  `push` is a reason to send a command rather than make the request.
 - Calls that set a state are safe to retry: `start`, `stop`, `suspend`,
   `activate`, `reset-traffic`, `PUT …/clients/{id}`. Repeating one leaves the
   same state behind.
@@ -1488,12 +1577,13 @@ API stops being a batch API:
   installations can report the same one. Treat the second as a conflict to
   resolve by hand, not as the same machine.
 
-None of this is a command channel: the panel never asks the controller what to
-do, and the controller cannot reach in through the beat. In push mode there is
-no way in at all — that is the trade for needing no port, and it is why the mode
-is described as a report rather than an agent. Every write is an ordinary API
-call to an installation that publishes one, which is why the scope table above
-is the whole of the controller contract.
+Every write is an ordinary API call: made by the panel when it can reach the
+installation, or executed by the installation when it cannot. Both are decided
+by the same scope table, run through the same handlers and recorded in the same
+audit log, which is why that table is the whole of the controller contract —
+and why a route added tomorrow is not something a panel can reach by accident.
+The installation never asks the panel a question and never accepts a command
+over the network: the work arrives on a request it made itself.
 
 ### Panel settings and diagnostics
 

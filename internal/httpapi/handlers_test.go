@@ -666,8 +666,8 @@ func TestInstanceDocumentCarriesIdentityAndCapabilities(t *testing.T) {
 	if !info.Controller.Enabled {
 		t.Error("controller.enabled is false in a document that was served")
 	}
-	if info.Controller.TokenAuth || info.Controller.Heartbeat {
-		t.Errorf("controller = %+v, want neither a token nor a heartbeat configured", info.Controller)
+	if info.Controller.TokenAuth || info.Controller.Heartbeat || info.Controller.RPC {
+		t.Errorf("controller = %+v, want neither a token, a heartbeat nor a command channel", info.Controller)
 	}
 	if info.Timestamp <= 0 {
 		t.Errorf("timestamp = %v, want epoch seconds", info.Timestamp)
@@ -704,8 +704,8 @@ func TestInstanceDocumentReportsTokenAndHeartbeat(t *testing.T) {
 	if err := json.Unmarshal(body, &info); err != nil {
 		t.Fatalf("payload = %s (%v)", body, err)
 	}
-	if !info.Controller.TokenAuth || !info.Controller.Heartbeat {
-		t.Errorf("controller = %+v, want token_auth and heartbeat true", info.Controller)
+	if !info.Controller.TokenAuth || !info.Controller.Heartbeat || !info.Controller.RPC {
+		t.Errorf("controller = %+v, want token_auth, heartbeat and rpc true", info.Controller)
 	}
 	if info.Controller.Mode != "both" {
 		t.Errorf("mode = %q, want both: the switch publishes and a receiver is configured", info.Controller.Mode)
@@ -737,7 +737,7 @@ func TestPushModeClosesInboundAndCarriesInventory(t *testing.T) {
 	}
 
 	beat := InstanceBeat(m)
-	if beat.Controller.Mode != "push" || beat.Controller.Enabled || beat.Controller.TokenAuth || !beat.Controller.Heartbeat {
+	if beat.Controller.Mode != "push" || beat.Controller.Enabled || beat.Controller.TokenAuth || !beat.Controller.Heartbeat || !beat.Controller.RPC {
 		t.Errorf("controller = %+v, want push mode: published no, token accepted no, heartbeat yes", beat.Controller)
 	}
 	if beat.Inventory == nil || len(beat.Inventory.Servers) != 1 {

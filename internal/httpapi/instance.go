@@ -150,7 +150,12 @@ func instanceDocument(m *manager.Manager, withInventory bool) api.InstanceInfo {
 			// are open; in push mode it is sent and nothing accepts it.
 			TokenAuth: controller.Publishes() && controller.Token != "",
 			Heartbeat: controller.Pushes(),
-			Scopes:    ControllerScopes(),
+			// A push-mode installation takes work back with the beat and
+			// runs it against its own API, so a panel that cannot call in
+			// can still change things - which is the whole reason the
+			// channel exists.
+			RPC:    controller.Pushes(),
+			Scopes: ControllerScopes(),
 		},
 	}
 	if withInventory {

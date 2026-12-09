@@ -225,16 +225,31 @@ and "reports go out" separate settings.
   scope is `403` naming the call, recorded in the audit log as the user
   `controller`.
 - `WEB_UI_CONTROLLER_PUSH` with `WEB_UI_CONTROLLER_URL` and the token: push
-  mode, and `internal/heartbeat` registers at startup and then reports. The
-  switch is the registration: the sender is built whenever push mode is on and a
-  URL is set, so the first POST goes out even with the interval at 0, and the
-  interval only decides whether more follow. The panel keys on `instance_id`.
-  The beat is the document plus `inventory` (`api.InventoryServer` /
-  `api.InventoryClient`) - a projection that has no field for a private key, a
-  preshared key or a config, so the omission is the type rather than a cleanup
-  step. `api_version` is 2 since the modes and the inventory; revision 1's fields
-  are unchanged. Failures are logged and swallowed - the next beat is the retry -
-  because a panel that is down must not take an installation down.
+  mode, and `internal/controllerlink` registers at startup, reports, and runs
+  what comes back. The switch is the registration: the link is built whenever
+  push mode is on and a URL is set, so the first POST goes out even with the
+  interval at 0, and the interval only decides whether more follow. The panel
+  keys on `instance_id`.
+- The beat is a long poll: the body carries the document, `inventory`
+  (`api.InventoryServer` / `api.InventoryClient`, a projection with no field for
+  a private key, a preshared key or a config), `wait_seconds` and the `results`
+  of the last round; the reply carries `commands` (`api.ControllerCommand`: an
+  id, a method, a path, a base64 body and an expiry) and an optional
+  `retry_after_seconds`. `api_version` is 3 since the reply.
+- Commands run through `httpapi.ExecuteCommand`, which hands the request to the
+  node's own fiber app with `auth.LinkHeader` and a per-process secret
+  (`controllerlink.NewSecret`, generated at startup, written nowhere). The
+  guard's `linkGranted` checks `httpapi.ControllerAllowed` - the same table the
+  token uses - and the hidden routes stay hidden, which is why there is no
+  second command vocabulary to keep in step with the API.
+- An id runs once: `internal/controllerlink/state.go` keeps the recent ids and
+  the undelivered results in `controller_state.json` on the config volume, so a
+  re-delivery answers from the first run and a restart neither loses a
+  confirmation nor repeats a command. The loop re-polls at once when it handed
+  work over, held the request, or has results to deliver, and otherwise keeps to
+  the interval so a receiver that is not a long poll is not hammered. Failures
+  are logged and swallowed - a panel that is down must not take an installation
+  down.
 
 The settings are five environment variables, read once (`config.Controller`,
 `internal/config/controller.go`) and validated in `main` before the listener
@@ -248,9 +263,10 @@ rename, a new address and, through a backup, a restore. `GET /api/system/status`
 carries it too and the About page shows it, because that is where an operator
 copies it from.
 
-How the receiving half and the controller's loop use all this - the three
-shapes, what a receiver must check, and which existing calls are safe to retry -
-is in DOCS.md, "Central control panel" -> "Connecting a controller".
+How the receiving half uses all this - the three shapes, what a panel must check
+and hand back, and which calls are safe to retry - is in DOCS.md, "Central
+control panel" -> "Connecting a controller". The command contract itself is
+under "The reply: commands".
 
 ## Running the project, and checking the Docker build
 

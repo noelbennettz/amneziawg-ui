@@ -628,11 +628,13 @@ type BuildInfo struct {
 // not speak, which is what lets the document grow without a second endpoint.
 //
 // Revision 2 added the two modes, InstanceController.Mode, and the optional
-// inventory a heartbeat carries. Nothing of revision 1 changed shape, so a
-// receiver that only reads revision 1's fields can accept a 2 as well; a
-// controller that refuses what it does not speak by number simply has to know
-// the number first.
-const ControllerAPIVersion = 2
+// inventory a heartbeat carries. Revision 3 added the reply: a push-mode
+// installation now executes scoped requests the panel hands back with the
+// beat, so `rpc` in the document says whether that half exists. Nothing of
+// revision 1 or 2 changed shape, so a receiver that reads their fields can
+// accept a 3; a controller that refuses numbers it does not know has to learn
+// this one first.
+const ControllerAPIVersion = 3
 
 // InstanceInfo is what GET /api/instance answers, and the whole of the
 // controller surface in this release: this installation's identity, what it
@@ -740,6 +742,11 @@ type InstanceController struct {
 	// Heartbeat says this installation posts its document, and its
 	// inventory, to the receiver it was started with.
 	Heartbeat bool `json:"heartbeat"`
+	// RPC says the reply to a beat may carry work: scoped requests this
+	// installation executes and reports on the next beat. False means the
+	// panel may only read what the beat carries, which is what an older
+	// build of this panel does.
+	RPC bool `json:"rpc"`
 	// Scopes names what the token may use. The write side of those areas is
 	// the existing REST API, and this list is the whole of it: the panel's
 	// settings, its audit log and backup/restore are outside every scope.

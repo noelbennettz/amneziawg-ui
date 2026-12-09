@@ -55,10 +55,10 @@ func TestPushModeDrivesTheThirdInstance(t *testing.T) {
 	if err != nil {
 		t.Skipf("docker logs %s: %v", name, err)
 	}
-	if !strings.Contains(string(out), "heartbeat to http://127.0.0.1:9/heartbeat failed") {
+	if !strings.Contains(string(out), "controller link to http://host.docker.internal:") || !strings.Contains(string(out), "failed") {
 		t.Errorf("the container log has no failed beat; push mode did not start a sender:\n%s", tail(string(out), 20))
 	}
-	if !strings.Contains(string(out), "Push mode: this installation registers with http://127.0.0.1:9/heartbeat") {
+	if !strings.Contains(string(out), "Push mode: this installation registers with http://host.docker.internal:") {
 		t.Errorf("the startup summary does not describe push mode:\n%s", tail(string(out), 20))
 	}
 }

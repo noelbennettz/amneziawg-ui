@@ -110,6 +110,15 @@ type Auth struct {
 	// httpapi.ControllerAllowed in production, which is where the route
 	// table lives; nil when no token is configured.
 	tokenAllow func(method, path string) bool
+	// linkSecret authenticates the requests this process makes to itself on
+	// behalf of a push-mode panel: the command channel has no socket, and
+	// the token is deliberately not an inbound credential, so the executor
+	// carries a secret generated at startup instead. Empty when the channel
+	// is off.
+	linkSecret string
+	// linkAllow answers whether such a request may be made, from the same
+	// route table the token uses.
+	linkAllow func(method, path string) bool
 	// totpMu guards the last step a code was accepted for. A code is single
 	// use: the step it belonged to is remembered, and any code at or before
 	// that step is refused afterwards, so a code somebody watched go past -
@@ -343,6 +352,13 @@ func (a *Auth) Middleware() fiber.Handler {
 				})
 			}
 			return c.Redirect().To(SetupPath)
+		}
+		// The command channel: a request this process made to itself on
+		// behalf of a push-mode panel, authenticated by a secret no client
+		// can know. It goes before the session and the password because it
+		// is neither, and it is granted or refused the way a token call is.
+		if a.linkValid(c) {
+			return a.linkGranted(c)
 		}
 		identity, result := a.authenticate(c)
 		if result == granted {

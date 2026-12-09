@@ -42,6 +42,12 @@ func (a *Auth) CSRF() fiber.Handler {
 		case fiber.MethodGet, fiber.MethodHead, fiber.MethodOptions:
 			return c.Next()
 		}
+		// A command from the push-mode channel is not a browser: it carries
+		// a secret generated in this process and no cookie is involved, so
+		// there is nothing for a forged request on another site to ride.
+		if a.linkValid(c) {
+			return c.Next()
+		}
 		if c.Get(fiber.HeaderAuthorization) != "" {
 			return c.Next()
 		}
