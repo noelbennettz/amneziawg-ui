@@ -20,7 +20,7 @@ starts from the same defaults. `WEB_UI_PORT` is the exception — it is fixed wh
 the panel starts.
 
 <p align="center">
-  <img src="screenshot.png" alt="AmneziaWG Web UI: the VPN traffic card, the create-server form, and a server card whose client list shows a client near its traffic limit and one expiring tomorrow, under a count of the clients that need attention"/>
+  <img src="screenshot.png" alt="AmneziaWG Web UI: the VPN traffic card, the create-server form with its import button, and a server card whose client list shows a client near its traffic limit and one expiring tomorrow, with the + that adds a client beside start/stop, under a count of the clients that need attention"/>
 </p>
 
 ## Contents
@@ -1494,10 +1494,10 @@ docker build --build-arg AWG_GO_VERSION=vX.Y.Z --build-arg AWG_TOOLS_VERSION=vX.
   credentials the container was started with, the server list is empty and the
   empty card states the three steps to a first client, with **Create your first
   server** opening the create form below it.
-- **Create server → Add client** produces a `.conf`, a QR code and a `vpn://`
-  link. A client that imports one shows the server as reachable within a few
-  seconds, and the panel's server row gains a handshake time and traffic in the
-  same interval (the page polls every 5 seconds).
+- **Create server**, then the **+** on its card, produces a `.conf`, a QR code
+  and a `vpn://` link. A client that imports one shows the server as reachable
+  within a few seconds, and the panel's server row gains a handshake time and
+  traffic in the same interval (the page polls every 5 seconds).
 
 If the container restarts instead of staying up, `docker compose logs app` is
 the first place to look: a port already in use and a missing `/dev/net/tun` are

@@ -33,20 +33,6 @@ const (
 	TLSAcme
 )
 
-// String is how the mode is spelled in the log and in error messages.
-func (m TLSMode) String() string {
-	switch m {
-	case TLSCert:
-		return "cert"
-	case TLSAcme:
-		return "acme"
-	case TLSOff:
-		return "off"
-	}
-
-	return "unknown"
-}
-
 // TLS is how the panel terminates TLS itself, when it does.
 type TLS struct {
 	Mode TLSMode
