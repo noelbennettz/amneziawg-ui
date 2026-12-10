@@ -58,7 +58,7 @@ export function renderServer(app, id) {
 			fact(t("Port"), String(server.port), true),
 			fact(t("Endpoint"), endpoint(server), true),
 			fact(t("Server address"), `${server.server_ip}${server.server_ipv6 ? ` · ${server.server_ipv6}` : ""}`, true),
-			fact(t("DNS"), (server.dns || []).join(", ") || (server.dns_via_server ? t("this server") : t("not set"))),
+			fact(t("DNS"), dnsValue(server)),
 			fact(t("Clients"), String(clients.length)),
 			fact(t("Auto-start"), server.auto_start ? t("yes") : t("no")),
 			fact(t("Public key"), server.server_public_key, true, () => copy(server.server_public_key, app)),
@@ -119,7 +119,20 @@ function fact(label, value, mono = false, onCopy = null) {
 	return line;
 }
 
-// overflowButton is the server's menu: start, config, edit, delete.
+// dnsValue is the DNS fact: what a client config carries, which is the question
+// the line answers. A server that answers DNS itself hands out its own tunnel
+// addresses; the stored resolver list is only what the switch falls back to and
+// is not what a client sees, so it is not printed while the switch is on.
+function dnsValue(server) {
+	const own = [server.server_ip, server.server_ipv6].filter(Boolean);
+	if (server.dns_via_server && own.length > 0) {
+		return `${t("this server")} · ${own.join(", ")}`;
+	}
+	return (server.dns || []).join(", ") || t("not set");
+}
+
+// overflowButton is the server's menu: the actions its head does not draw, which
+// are the edit dialog and the delete confirmation.
 function overflowButton(app, server) {
 	const button = el("button", {
 		class: "btn icon",
@@ -128,6 +141,6 @@ function overflowButton(app, server) {
 		"aria-haspopup": "menu",
 	});
 	button.append(icon("more"));
-	button.addEventListener("click", (event) => actions.serverMenu(app, server, event.currentTarget));
+	button.addEventListener("click", (event) => actions.serverMenu(app, server, event.currentTarget, { compact: true }));
 	return button;
 }

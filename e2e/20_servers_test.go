@@ -105,8 +105,9 @@ func TestClientMenuAsksBeforeItActs(t *testing.T) {
 	app.noPageErrors()
 }
 
-// A server's overflow menu holds the actions that belong to the tunnel as a
-// whole, and each of them opens something rather than doing it silently.
+// The server's overflow menu opens the edit dialog: the tunnel-wide actions are
+// buttons in its head, and the menu holds the two the head does not draw. Which
+// entries each one carries is TestTheServerPageOffersEachActionOnce's subject.
 func TestServerMenu(t *testing.T) {
 	serverID := seedServer(t, "e2e-menu")
 
@@ -115,14 +116,7 @@ func TestServerMenu(t *testing.T) {
 	app.open("/panel/servers/" + serverID)
 
 	app.click(".page-head button[aria-haspopup='menu']")
-	labels, err := app.page.Locator(".menu button").AllTextContents()
-	must(t, err)
-	joined := strings.Join(labels, "|")
-	for _, want := range []string{"Start server", "Show config", "Edit server", "Add client", "Delete server"} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("the server menu has no %q: %s", want, joined)
-		}
-	}
+	app.waitFor(".menu", 5*time.Second)
 
 	// Editing asks for the settings that can change without a new key pair.
 	app.clickMenu("Edit server")

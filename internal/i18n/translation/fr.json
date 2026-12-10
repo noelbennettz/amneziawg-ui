@@ -262,7 +262,6 @@
   "comma-separated ranges routed through the VPN; default 0.0.0.0/0, ::/0": "plages routées via le VPN, séparées par des virgules ; par défaut 0.0.0.0/0, ::/0",
   "comma-separated resolver addresses written into new client configs": "Adresses de résolveurs séparées par des virgules, écrites dans les nouveaux configs clients",
   "config is too large for a QR code: {{.Length}} characters (max {{.Max}}). Use \"Download .conf\" instead": "la configuration est trop volumineuse pour un QR code : {{.Length}} caractères (max {{.Max}}). Utilisez plutôt « Télécharger le .conf »",
-  "connected": "connecté",
   "connecting…": "connexion…",
   "counted from the moment the limit is set; empty or 0 means no limit": "compté à partir du moment où la limite est définie ; vide ou 0 signifie aucune limite",
   "datepicker.now": "Maintenant",

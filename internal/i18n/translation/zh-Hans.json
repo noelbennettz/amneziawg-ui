@@ -262,7 +262,6 @@
   "comma-separated ranges routed through the VPN; default 0.0.0.0/0, ::/0": "经 VPN 路由的网段，以逗号分隔；默认 0.0.0.0/0, ::/0",
   "comma-separated resolver addresses written into new client configs": "写入新客户端配置的解析服务器地址，用逗号分隔",
   "config is too large for a QR code: {{.Length}} characters (max {{.Max}}). Use \"Download .conf\" instead": "配置太大，无法生成二维码：{{.Length}} 个字符（上限 {{.Max}}）。请改用「下载 .conf」",
-  "connected": "已连接",
   "connecting…": "正在连接…",
   "counted from the moment the limit is set; empty or 0 means no limit": "从设置上限起开始计算；留空或 0 表示不限",
   "datepicker.now": "现在",

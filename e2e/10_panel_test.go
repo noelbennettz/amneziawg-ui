@@ -21,9 +21,6 @@ func TestLoginLandsOnTheOverview(t *testing.T) {
 	if count, err := app.page.Locator("#nav .nav-item").Count(); err != nil || count != 8 {
 		t.Errorf("the sidebar holds %d entries, want 8 (%v)", count, err)
 	}
-	if !app.has("#transport.ok") {
-		t.Error("the transport light does not say the backend is answering")
-	}
 	if app.has(".loading") {
 		t.Error("the loading block is still on the page after the view was drawn")
 	}

@@ -454,14 +454,23 @@ async function deleteClient(app, server, client) {
 
 // serverMenu is a server's overflow list: the things an operator does to a whole
 // tunnel rather than to one peer on it.
-export function serverMenu(app, server, anchor) {
+//
+// compact is for the server's own page, whose head already carries start/stop,
+// the config and Add client as buttons: the list then holds only the two actions
+// the head does not, so no action is offered twice on the same screen. A row in
+// the servers table has no head of its own and gets the whole list.
+export function serverMenu(app, server, anchor, { compact = false } = {}) {
 	const running = server.status === "running";
-	menu(anchor, [
-		{ label: t(running ? "Stop server" : "Start server"), iconName: running ? "stop" : "play", do: () => toggleServer(app, server, anchor) },
-		{ label: t("Show config"), iconName: "key", do: () => showServerConfig(app, server) },
-		{ label: t("Edit server…"), iconName: "edit", do: () => editServer(app, server) },
-		{ label: t("Add client"), iconName: "add", do: () => editClient(app, server, null) },
-		{ separator: true },
-		{ label: t("Delete server…"), iconName: "delete", danger: true, do: () => deleteServer(app, server) },
-	]);
+	const items = [];
+	if (!compact) {
+		items.push({ label: t(running ? "Stop server" : "Start server"), iconName: running ? "stop" : "play", do: () => toggleServer(app, server, anchor) });
+		items.push({ label: t("Show config"), iconName: "key", do: () => showServerConfig(app, server) });
+	}
+	items.push({ label: t("Edit server…"), iconName: "edit", do: () => editServer(app, server) });
+	if (!compact) {
+		items.push({ label: t("Add client"), iconName: "add", do: () => editClient(app, server, null) });
+	}
+	items.push({ separator: true });
+	items.push({ label: t("Delete server…"), iconName: "delete", danger: true, do: () => deleteServer(app, server) });
+	menu(anchor, items);
 }

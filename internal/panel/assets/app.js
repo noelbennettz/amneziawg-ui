@@ -134,8 +134,9 @@ async function loadStatus() {
 	try {
 		app.status = await api("/api/system/status");
 	} catch (err) {
-		transport(false);
-		if (err instanceof ApiError && err.status === 0) app.fail(err);
+		// A refusal is the backend answering: that is not a lost connection, and
+		// the pill in the sidebar is about the connection alone.
+		if (err instanceof ApiError && err.status === 0) transport(false);
 		return;
 	}
 	transport(true);
@@ -146,6 +147,9 @@ async function loadServers() {
 		const list = await api("/api/servers");
 		app.servers = Array.isArray(list) ? list : [];
 	} catch (err) {
+		// An unreachable backend is the pill's sentence, not a snackbar on every
+		// reload; a refused request is the backend's own.
+		if (err instanceof ApiError && err.status === 0) return;
 		app.fail(err);
 	}
 }
@@ -157,6 +161,9 @@ async function pollTraffic() {
 		if (err instanceof ApiError && err.status === 0) transport(false);
 		return;
 	}
+	// The poll is the most frequent request the page makes, so it is also what
+	// takes the pill away again when the backend comes back.
+	transport(true);
 	if (app.current && app.current.applyTraffic) {
 		app.current.applyTraffic(app.traffic);
 	}
@@ -206,13 +213,17 @@ function clientCount() {
 	return app.servers.reduce((sum, server) => sum + (server.clients || []).length, 0);
 }
 
-// transport is the light in the sidebar foot: whether the backend is answering at
-// all, which is the one thing the page can say about a request that never arrived.
+// transport is the one thing the sidebar says about the backend, and it says it
+// only when something is wrong: an indicator that reads "connected" whenever the
+// page is open reports nothing an operator did not already know. While the
+// backend answers there is no badge at all; a failed request raises this one,
+// and the next answer takes it away.
 function transport(ok) {
 	const pill = document.getElementById("transport");
 	if (!pill) return;
-	pill.textContent = ok ? t("connected") : t("backend unreachable");
-	pill.className = ok ? "badge ok" : "badge bad";
+	pill.hidden = ok;
+	pill.textContent = ok ? "" : t("backend unreachable");
+	pill.className = ok ? "badge" : "badge bad";
 }
 
 // buildNotice is what the page can see wrong with the deployment as a whole. The

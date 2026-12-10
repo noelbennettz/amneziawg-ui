@@ -262,7 +262,6 @@
   "comma-separated ranges routed through the VPN; default 0.0.0.0/0, ::/0": "диапазоны через запятую, которые пойдут через VPN; по умолчанию 0.0.0.0/0, ::/0",
   "comma-separated resolver addresses written into new client configs": "Адреса DNS-серверов через запятую, которые попадут в новые конфиги клиентов",
   "config is too large for a QR code: {{.Length}} characters (max {{.Max}}). Use \"Download .conf\" instead": "конфиг слишком велик для QR-кода: {{.Length}} символов (максимум {{.Max}}). Используйте «Скачать .conf»",
-  "connected": "подключено",
   "connecting…": "подключение…",
   "counted from the moment the limit is set; empty or 0 means no limit": "считается с момента установки лимита; пусто или 0 — без ограничения",
   "datepicker.now": "Now",

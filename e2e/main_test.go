@@ -251,6 +251,22 @@ func (a *app) clickMenu(label string) {
 	a.t.Fatalf("no menu entry %q on the page", label)
 }
 
+// menuEntries is the label of every entry in the open menu, in order: what a
+// test compares against when the question is which actions a list offers.
+func (a *app) menuEntries() []string {
+	a.t.Helper()
+	entries := a.page.Locator(".menu button")
+	count, err := entries.Count()
+	must(a.t, err)
+	out := make([]string, 0, count)
+	for i := 0; i < count; i++ {
+		text, err := entries.Nth(i).TextContent()
+		must(a.t, err)
+		out = append(out, strings.TrimSpace(text))
+	}
+	return out
+}
+
 // fill types into the field a selector names.
 func (a *app) fill(selector, value string) {
 	a.t.Helper()

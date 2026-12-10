@@ -331,11 +331,12 @@ The create form's **Use this server as the clients' DNS resolver** switch is on
 by default. Turning it off writes the server's own `DNS` list (what
 `DEFAULT_DNS` seeds) into client configs instead. The list is disabled in both
 dialogs while the switch is on — it is not what clients receive then — and the
-value is kept, so turning the switch back off needs no retyping. The same
-switch is in the server's edit dialog; a server created before this feature
-keeps its custom list until it is turned on. A config already imported by a
-client is not rewritten: download and import it again after changing the
-switch.
+value is kept, so turning the switch back off needs no retyping. The server
+page's **DNS** fact names the server's own tunnel address in that state, not the
+stored list. The same switch is in the server's edit dialog; a server created
+before this feature keeps its custom list until it is turned on. A config already
+imported by a client is not rewritten: download and import it again after
+changing the switch.
 
 A client whose `AllowedIPs` is narrowed so that it does not include the
 server's tunnel address cannot reach the proxy. The default
@@ -461,9 +462,11 @@ exchange — and `Options.MaxConcurrent` (Go API) moves the line.
 *   One shell, drawn once: a fixed sidebar (Overview, Servers, Clients and the
     settings group, with the server and client counts beside them), a sticky top
     bar carrying the view's name and a theme switch, and a phone layout that
-    folds the sidebar behind a hamburger and a scrim. Dark and light are one stylesheet
-    and one attribute on `<html>`; the choice is written before the first paint,
-    so a stored light theme never flashes dark
+    folds the sidebar behind a hamburger and a scrim. The sidebar foot holds
+    *Sign out* and no connection light: a line reading *backend unreachable*
+    appears there only while the panel cannot reach the backend. Dark and light
+    are one stylesheet and one attribute on `<html>`; the choice is written
+    before the first paint, so a stored light theme never flashes dark
 *   Data as tables: `tables.js` is one component — a filter, sortable headings,
     a clickable row, a per-row menu, and a body that redraws on its own so the
     filter keeps the cursor. The Clients page holds every peer in the

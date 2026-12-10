@@ -400,6 +400,9 @@ table.data .sub { font-size: var(--size-sm); color: var(--fg-dim); }
 .badge.accent { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
 .badge.violet { color: var(--violet); background: var(--violet-soft); border-color: transparent; }
 .badge .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+/* A badge the page has nothing to say about is not drawn. The inline-flex above
+   would otherwise beat the browser's own rule for the hidden attribute. */
+.badge[hidden] { display: none; }
 
 .meter {
 	height: 3px;
