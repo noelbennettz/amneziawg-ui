@@ -649,6 +649,9 @@ img.qr {
 }
 .snackbar.show { transform: translate(-50%, 0); }
 .snackbar.bad { border-color: var(--bad); color: var(--bad); }
+/* A snackbar with nothing to say is not drawn: even pushed below the edge, an
+   empty one still peeks over it on a short page. */
+.snackbar:empty { display: none; }
 
 .notice {
 	background: var(--warn-soft);

@@ -54,7 +54,7 @@ starts it. The first start has no admin password: it prints a one-time link to
 `/setup` in the log — the line naming `/setup?token=…` — and nothing else opens
 until a password is set. Open `http://<server-ip>:54845/setup?token=…`, choose
 the login name and a password (12 characters or more) and sign in with them,
-then **Create server**, press the **+** on its card, and take the `.conf`, the
+then **Create server**, open it, press **Add client** and take the `.conf`, the
 QR code or the `vpn://` link. The login-name field is there because this
 compose file sets no `WEB_UI_USER`: set one in `.env` and the page stops
 asking. Update with `docker compose pull && docker compose up -d`.
@@ -75,9 +75,9 @@ Check it came up:
 - `http://<server-ip>:54845/` sends you to `/login`, or on a first start to
   `/setup`, and the setup page asks for the token. After it, the empty server
   list states three steps and **Create your first server** opens the form.
-  **Create server**, then the **+** on its card, gives a `.conf`, a QR code and
-  a `vpn://` link. A client that imports one shows a handshake and traffic in
-  the panel within a few seconds.
+  **Create server**, open it and press **Add client**: the dialog offers a
+  `.conf`, a QR code and a `vpn://` link. A client that imports one shows a
+  handshake and traffic in the panel within a few seconds.
 
 > [!IMPORTANT]
 > The setup link works **once**, for an hour, and a restart of the container
