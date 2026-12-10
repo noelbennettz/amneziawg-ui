@@ -30,7 +30,7 @@ for every server, and the upstream build behind them is pinned in the
 `Dockerfile`.
 
 <p align="center">
-  <img src="screenshot.png" alt="AmneziaWG Web UI: a sidebar with the servers and clients counts, an overview of running servers and traffic, and a servers table with a state badge, the endpoint and the number of clients"/>
+  <img src="screenshot.png" alt="AmneziaWG Web UI: a sidebar with the Servers and Clients pages, and an overview with four figures - servers running, clients, how many need attention and the public address - over a traffic chart"/>
 </p>
 
 ## Requirements

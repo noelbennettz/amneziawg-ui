@@ -1,15 +1,14 @@
 // The Overview page: what the installation is at a glance - how many servers are
 // up, how many clients there are, what needs attention, what it is dialled at -
-// then the traffic, then the servers themselves.
+// then the traffic. The lists themselves are their own pages; this one only
+// answers "is anything wrong" and hands the operator the one number they came
+// for.
 
 import { t } from "./i18n.js";
 import { el, icon, button } from "./dom.js";
 import { pageHead } from "./page.js";
-import { createTable } from "./tables.js";
-import { serverColumns, needsAttention } from "./columns.js";
+import { needsAttention } from "./columns.js";
 import { createTrafficCard } from "./traffic.js";
-import * as actions from "./actions.js";
-import { navigate, href } from "./router.js";
 
 export function renderOverview(app) {
 	const clients = allClients(app);
@@ -26,18 +25,6 @@ export function renderOverview(app) {
 
 	const traffic = createTrafficCard();
 
-	const table = createTable({
-		columns: serverColumns(app),
-		rows: app.servers,
-		searchable: false,
-		title: t("Servers"),
-		empty: "No servers yet.",
-		initialSort: "name",
-		filter: (server) => server.name,
-		onRowClick: (server) => navigate(href("server", server.id)),
-		rowMenu: (server, anchor) => actions.serverMenu(app, server, anchor),
-	});
-
 	// Only the refresh: a server is created from the Servers page, which is
 	// where the rest of its life is run. The overview reads.
 	const head = pageHead(
@@ -52,14 +39,12 @@ export function renderOverview(app) {
 		head,
 		stats,
 		traffic.el,
-		table.el,
 	);
 
 	return {
 		el: view,
 		title: t("Overview"),
 		applyTraffic: (snapshot) => traffic.apply(snapshot),
-		update: () => table.update(app.servers),
 	};
 }
 

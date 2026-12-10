@@ -73,7 +73,7 @@ export function renderServer(app, id) {
 		empty: "No clients on this server yet.",
 		initialSort: "name",
 		filter: (client) => [client.name, client.client_ip, client.client_ipv6, client.status].join(" "),
-		onRowClick: (client) => actions.clientMenu(app, server, client, document.activeElement || document.body),
+		onRowClick: (client, row) => actions.clientMenu(app, server, client, row),
 		rowMenu: (client, anchor) => actions.clientMenu(app, server, client, anchor),
 	});
 

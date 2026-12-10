@@ -116,7 +116,9 @@ export function createTable({
 				tr.className = "clickable";
 				tr.addEventListener("click", (event) => {
 					if (event.target.closest("button, a, input, select")) return;
-					onRowClick(row);
+					// The row goes with the record: a menu opened from a tap has to
+					// anchor on the row it came from, not on the page.
+					onRowClick(row, tr);
 				});
 			}
 			for (const column of columns) {

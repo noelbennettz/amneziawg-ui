@@ -20,7 +20,7 @@ starts from the same defaults. `WEB_UI_PORT` is the exception — it is fixed wh
 the panel starts.
 
 <p align="center">
-  <img src="screenshot.png" alt="AmneziaWG Web UI: a sidebar with the servers and clients counts, an overview of running servers and traffic, and a servers table with a state badge, the endpoint and the number of clients"/>
+  <img src="screenshot.png" alt="AmneziaWG Web UI: a sidebar with the Servers and Clients pages, and an overview with four figures - servers running, clients, how many need attention and the public address - over a traffic chart"/>
 </p>
 
 ## Contents
@@ -459,9 +459,9 @@ exchange — and `Options.MaxConcurrent` (Go API) moves the line.
     six dictionaries are embedded into the binary, so there is no bundle to
     build and nothing to copy into the image
 *   One shell, drawn once: a fixed sidebar (Overview, Servers, Clients and the
-    settings group), a sticky top bar carrying the view's name, the
-    deployment's counts and a theme switch, and a phone layout that folds the
-    sidebar behind a hamburger and a scrim. Dark and light are one stylesheet
+    settings group, with the server and client counts beside them), a sticky top
+    bar carrying the view's name and a theme switch, and a phone layout that
+    folds the sidebar behind a hamburger and a scrim. Dark and light are one stylesheet
     and one attribute on `<html>`; the choice is written before the first paint,
     so a stored light theme never flashes dark
 *   Data as tables: `tables.js` is one component — a filter, sortable headings,

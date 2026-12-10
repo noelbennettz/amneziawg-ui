@@ -139,7 +139,6 @@ async function loadStatus() {
 		return;
 	}
 	transport(true);
-	summary(app.status);
 }
 
 async function loadServers() {
@@ -214,17 +213,6 @@ function transport(ok) {
 	if (!pill) return;
 	pill.textContent = ok ? t("connected") : t("backend unreachable");
 	pill.className = ok ? "badge ok" : "badge bad";
-}
-
-// summary is the counts in the top bar.
-function summary(status) {
-	const pill = document.getElementById("summary");
-	if (!pill) return;
-	pill.textContent = t("{{.Active}}/{{.Total}} up · {{.Clients}} clients", {
-		Active: status.active_servers,
-		Total: status.total_servers,
-		Clients: status.total_clients,
-	});
 }
 
 // buildNotice is what the page can see wrong with the deployment as a whole. The

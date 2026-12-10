@@ -250,10 +250,6 @@ export function menu(anchor, items) {
 		box.append(entry);
 	}
 
-	const rect = anchor.getBoundingClientRect();
-	box.style.top = `${rect.bottom + window.scrollY + 6}px`;
-	box.style.left = `${Math.max(8, Math.min(rect.right + window.scrollX - 220, window.innerWidth - 232))}px`;
-
 	function onPointer(event) {
 		if (!box.contains(event.target) && !anchor.contains(event.target)) close();
 	}
@@ -272,6 +268,7 @@ export function menu(anchor, items) {
 	}
 
 	document.body.append(box);
+	place(box, anchor);
 	anchor.setAttribute("aria-expanded", "true");
 	document.addEventListener("pointerdown", onPointer, true);
 	document.addEventListener("keydown", onKey, true);
@@ -280,4 +277,37 @@ export function menu(anchor, items) {
 	const first = box.querySelector("button");
 	if (first) first.focus();
 	return { close };
+}
+
+// place puts a menu where it was opened: under the anchor and right-aligned to
+// it, inside the viewport. The menu is fixed, so these are the anchor's viewport
+// numbers and no scroll offset enters them - adding one put the list a screen
+// below the row on a phone, where the page is always scrolled. A list that does
+// not fit under the anchor opens above it instead.
+function place(box, anchor) {
+	const margin = 8;
+	const gap = 6;
+	const view = { width: window.innerWidth, height: window.innerHeight };
+	const rect = anchor && anchor !== document.body && anchor.getBoundingClientRect
+		? anchor.getBoundingClientRect()
+		: null;
+
+	// A row tap names the row, not a button: it already has a box. Anything with
+	// no box at all (the body, a detached node) puts the list in the middle,
+	// which is still a list the operator can reach.
+	if (!rect || (rect.width === 0 && rect.height === 0)) {
+		box.style.left = `${Math.max(margin, (view.width - box.offsetWidth) / 2)}px`;
+		box.style.top = `${Math.max(margin, (view.height - box.offsetHeight) / 2)}px`;
+		return;
+	}
+
+	const width = box.offsetWidth;
+	const height = box.offsetHeight;
+	box.style.left = `${Math.max(margin, Math.min(rect.right - width, view.width - width - margin))}px`;
+
+	let top = rect.bottom + gap;
+	if (height && top + height > view.height - margin) {
+		top = Math.max(margin, rect.top - gap - height);
+	}
+	box.style.top = `${top}px`;
 }

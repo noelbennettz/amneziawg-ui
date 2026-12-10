@@ -408,8 +408,6 @@
   "what new configs dial": "what new configs dial",
   "when set, every request carries X-AWG-Signature: sha256=<hmac of the body>": "если задан, каждый запрос несёт X-AWG-Signature: sha256=<hmac тела>",
   "yes": "да",
-  "{{.Active}}/{{.Total}} servers running": "запущено серверов: {{.Active}}/{{.Total}}",
-  "{{.Active}}/{{.Total}} up · {{.Clients}} clients": "{{.Active}}/{{.Total}} работают · {{.Clients}} клиентов",
   "{{.Ago}} ago": "{{.Ago}} назад",
   "{{.Clients}} clients · clients dial {{.Endpoint}} · detected {{.Detected}}": "клиентов: {{.Clients}} · клиенты подключаются к {{.Endpoint}} · определено {{.Detected}}",
   "{{.Count}} characters": {

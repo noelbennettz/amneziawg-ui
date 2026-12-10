@@ -710,7 +710,6 @@ img.qr {
 }
 
 @media (max-width: 640px) {
-	#summary { display: none; }
 	table.data th.col-hide, table.data td.col-hide { display: none; }
 	table.data th, table.data td { padding: var(--space-2) var(--space-3); }
 	.table-wrap { -webkit-overflow-scrolling: touch; }
@@ -719,7 +718,11 @@ img.qr {
 	.stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
 	.stat { padding: var(--space-3); }
 	.stat .value { font-size: 19px; }
-	.dialog { max-height: none; }
+	/* A sheet, not a page: the head and the footer stay put and the body
+	   scrolls. Without the cap the dialog grows past the screen and its
+	   buttons sit below the fold, which is what makes a long form (the client
+	   editor with the signature packets open) unusable on a phone. */
+	.dialog { max-height: calc(100dvh - 2 * var(--space-2)); }
 	.backdrop { padding: var(--space-2); }
 	.traffic .figure { font-size: 22px; }
 	.traffic .legend { flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
