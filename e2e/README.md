@@ -10,6 +10,12 @@ row cannot silently send a click somewhere else, and a table that reorders
 itself cannot make an assertion pass by accident. Screenshots of the walk land in
 `shots/`.
 
+The overview draws the host's public address in its Public address card, and a
+test instance running in `network_mode: host` draws the real one. Before a
+screenshot of this walk is committed - the README's `screenshot.png` is the
+overview - replace that address with one from a documentation range:
+`192.0.2.0/24`, `198.51.100.0/24` or `203.0.113.0/24`.
+
 ## Authentication
 
 The panel sits behind a login page at `/login`, server-rendered plain HTML. The
