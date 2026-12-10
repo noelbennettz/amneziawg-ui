@@ -3,6 +3,8 @@
 // double-submit token and the same status codes. Nothing about the backend
 // moved with the front end.
 
+import { t } from "./i18n.js";
+
 const CSRF_COOKIE = "awg_csrf";
 const CSRF_HEADER = "X-CSRF-Token";
 
@@ -42,7 +44,7 @@ export async function api(path, { method = "GET", body } = {}) {
 			body: body === undefined ? undefined : JSON.stringify(body),
 		});
 	} catch (err) {
-		throw new ApiError(err.message || "the request could not be sent", 0);
+		throw new ApiError(err.message || t("the request could not be sent"), 0);
 	}
 
 	if (response.status === 401) {
@@ -50,7 +52,7 @@ export async function api(path, { method = "GET", body } = {}) {
 		// exactly where the reader was.
 		const next = encodeURIComponent(window.location.pathname + window.location.search);
 		window.location.assign(`/login?next=${next}`);
-		throw new ApiError("authentication required", 401);
+		throw new ApiError(t("authentication required"), 401);
 	}
 
 	const text = await response.text();
@@ -89,7 +91,7 @@ export async function upload(path, formData) {
 	if (response.status === 401) {
 		const next = encodeURIComponent(window.location.pathname + window.location.search);
 		window.location.assign(`/login?next=${next}`);
-		throw new ApiError("authentication required", 401);
+		throw new ApiError(t("authentication required"), 401);
 	}
 	const text = await response.text();
 	const payload = parse(text);
@@ -120,7 +122,7 @@ export async function download(path, { method = "GET", body, filename } = {}) {
 	if (response.status === 401) {
 		const next = encodeURIComponent(window.location.pathname + window.location.search);
 		window.location.assign(`/login?next=${next}`);
-		throw new ApiError("authentication required", 401);
+		throw new ApiError(t("authentication required"), 401);
 	}
 	if (!response.ok) {
 		const text = await response.text();
