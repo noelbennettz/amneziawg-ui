@@ -275,6 +275,7 @@
   "ULA /64, e.g. fd42:ab12::/64; empty picks a free one": "ULA /64, e.g. fd42:ab12::/64; empty picks a free one",
   "ULA /64, e.g. fd42:ab12::/64; empty picks a free one. Clients get an address here and reach IPv6 through NAT6.": "ULA /64，例如 fd42:ab12::/64；留空會自動挑一個閒置的。用戶端在這裡獲得地址並透過 NAT6 存取 IPv6。",
   "Unticking everything is the same as ticking everything: a webhook with no list gets every event.": "全部取消等於全部勾選：沒有清單的 webhook 會收到所有事件。",
+  "Use the server defaults": "使用伺服器預設值",
   "Use this server as the clients' DNS resolver": "讓用戶端使用此伺服器作為 DNS 解析器",
   "Used": "已使用",
   "VPN traffic, last 5 minutes": "VPN 流量（最近 5 分鐘）",

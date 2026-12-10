@@ -31,6 +31,9 @@ const app = {
 	status: null,
 	traffic: null,
 	current: null,
+	// defaults is the I1-I5 set a new client falls back to; it arrives with the
+	// first load and stays empty on a deployment that has none.
+	defaults: {},
 
 	notify(text, bad = false) {
 		snack(text, { bad });
@@ -115,13 +118,15 @@ async function load() {
 }
 
 // loadDefaults is the I1-I5 set a new client starts from: the deployment's own
-// default, so the dialog opens on the values a client would get anyway.
+// default, so the client dialog can show what an empty field falls back to. The
+// route answers the set itself, keyed i1-i5.
 async function loadDefaults() {
 	try {
 		const payload = await api("/api/default-i-settings");
-		app.defaults = (payload && payload.i_settings) || (payload && payload.default_i_settings) || {};
+		app.defaults = (payload && (payload.i_settings || payload.default_i_settings)) || payload || {};
 	} catch {
 		// A deployment with no defaults simply has none to offer.
+		app.defaults = {};
 	}
 }
 

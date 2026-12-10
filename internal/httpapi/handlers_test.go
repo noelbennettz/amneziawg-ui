@@ -774,3 +774,55 @@ func TestPushModeClosesInboundAndCarriesInventory(t *testing.T) {
 		t.Error("the instance document carries an inventory; that belongs on the beat only")
 	}
 }
+
+// The create form's generate button rolls a set the engine would accept, and
+// hands back no header protection key: the one a client config copies has to be
+// the one the interface runs with, which is decided when the server is created.
+func TestGeneratedObfuscationParamsAreLegalAndKeyless(t *testing.T) {
+	app, _, _ := newTestAPI(t)
+
+	paddings := map[int]bool{}
+	for range 20 {
+		status, body := call(t, app, http.MethodGet, "/api/obfuscation-params?mtu=1280", "")
+		if status != http.StatusOK {
+			t.Fatalf("status = %d (%s)", status, body)
+		}
+		var p api.ObfuscationParams
+		if err := json.Unmarshal(body, &p); err != nil {
+			t.Fatal(err)
+		}
+		if problems := p.Validate(1280); len(problems) > 0 {
+			t.Fatalf("a generated set does not validate: %v", problems)
+		}
+		if p.HeaderProtectionKey != "" {
+			t.Errorf("a generated preview carries a header protection key")
+		}
+		if p.MTU != 1280 {
+			t.Errorf("MTU = %d, want the one that was asked for", p.MTU)
+		}
+		paddings[p.S1] = true
+	}
+	if len(paddings) < 2 {
+		t.Errorf("twenty rolls produced one padding: %v", paddings)
+	}
+
+	// An MTU the engine refuses - including none at all, which is what a form
+	// with the field still empty asks for - is answered for the deployment
+	// default instead of failing the click.
+	for _, query := range []string{"", "?mtu=99", "?mtu=abc", "?mtu=9000"} {
+		status, body := call(t, app, http.MethodGet, "/api/obfuscation-params"+query, "")
+		if status != http.StatusOK {
+			t.Fatalf("%q: status = %d (%s)", query, status, body)
+		}
+		var p api.ObfuscationParams
+		if err := json.Unmarshal(body, &p); err != nil {
+			t.Fatal(err)
+		}
+		if p.MTU != 1280 {
+			t.Errorf("%q: MTU = %d, want the deployment default", query, p.MTU)
+		}
+		if problems := p.Validate(1280); len(problems) > 0 {
+			t.Errorf("%q: the set does not validate: %v", query, problems)
+		}
+	}
+}

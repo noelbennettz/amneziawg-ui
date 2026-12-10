@@ -143,6 +143,9 @@ func (h *Handlers) RegisterRoutes(app *fiber.App) {
 	// Misc
 	r.Get("/clients", h.getAllClients)
 	r.Get("/default-i-settings", h.getDefaultISettings)
+	// The create form's generate button: the numbers for a server that does not
+	// exist yet. Nothing is stored, so it is a GET like the defaults above.
+	r.Get("/obfuscation-params", h.obfuscationParams)
 	r.Get("/system/status", h.systemStatus)
 	// The instance document a central control panel reads. Registered always
 	// so the answer can explain the switch; it is 403 while

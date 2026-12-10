@@ -3,6 +3,7 @@ package httpapi
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -29,6 +30,15 @@ func (h *Handlers) containerUptime(c fiber.Ctx) error {
 
 func (h *Handlers) getDefaultISettings(c fiber.Ctx) error {
 	return c.JSON(wgconf.DefaultISettings())
+}
+
+// obfuscationParams rolls one legal parameter set for the create form's
+// generate button, at the MTU that form holds at that moment. It is a read: no
+// server is created and nothing is stored, so a click that is never submitted
+// leaves no trace.
+func (h *Handlers) obfuscationParams(c fiber.Ctx) error {
+	mtu, _ := strconv.Atoi(c.Query("mtu"))
+	return c.JSON(h.mgr.RollObfuscationParams(mtu))
 }
 
 func (h *Handlers) systemStatus(c fiber.Ctx) error {

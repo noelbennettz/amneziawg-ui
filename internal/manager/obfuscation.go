@@ -24,6 +24,24 @@ func generateObfuscationParams(mtu int) api.ObfuscationParams {
 	return *p
 }
 
+// RollObfuscationParams answers the create form's generate button: a fresh set
+// for a server that does not exist yet, rolled at the MTU the form holds. An
+// MTU the engine would refuse falls back to the deployment default, which is
+// the value the form would have sent anyway.
+//
+// The header protection key is not part of the answer. It has to be created
+// with the server, so the key every client config copies stays the one the
+// interface runs with; a preview that carried a key would invite an operator to
+// paste a key no interface holds.
+func (m *Manager) RollObfuscationParams(mtu int) api.ObfuscationParams {
+	if mtu < api.MinMTU || mtu > api.MaxMTU {
+		mtu = m.settings.DefaultMTU
+	}
+	p := api.GenerateObfuscation(mtu, true)
+	p.MTU = mtu
+	return *p
+}
+
 // validateObfuscationParams rejects a parameter set awg(8) or amneziawg-go
 // would refuse later, when the failure would only show up as an interface
 // that will not come up. The rules live in the shared api package, next to

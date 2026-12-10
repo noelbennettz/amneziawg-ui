@@ -275,6 +275,7 @@
   "ULA /64, e.g. fd42:ab12::/64; empty picks a free one": "ULA /64, e.g. fd42:ab12::/64; empty picks a free one",
   "ULA /64, e.g. fd42:ab12::/64; empty picks a free one. Clients get an address here and reach IPv6 through NAT6.": "ULA /64, par ex. fd42:ab12::/64 ; vide en choisit une libre. Les clients y reçoivent une adresse et atteignent l'IPv6 via NAT6.",
   "Unticking everything is the same as ticking everything: a webhook with no list gets every event.": "Tout décocher revient à tout cocher : un webhook sans liste reçoit tous les événements.",
+  "Use the server defaults": "Utiliser les valeurs par défaut du serveur",
   "Use this server as the clients' DNS resolver": "Utiliser ce serveur comme résolveur DNS des clients",
   "Used": "Utilisé",
   "VPN traffic, last 5 minutes": "Trafic VPN, 5 dernières minutes",

@@ -54,6 +54,7 @@ func TestControllerAllowedCoversTheTunnelAndNothingOfTheInstallation(t *testing.
 		{http.MethodPost, "/api/system/refresh-ip"},
 		{http.MethodGet, "/api/version"},
 		{http.MethodGet, "/api/default-i-settings"},
+		{http.MethodGet, "/api/obfuscation-params"},
 		// The same route with a method it does not take is a different call.
 		{http.MethodDelete, "/api/servers/s1/start"},
 		{http.MethodGet, "/api/servers/s1/start"},

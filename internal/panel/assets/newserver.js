@@ -51,14 +51,44 @@ export function openNewServer(app) {
 	const obfuscation = fieldSwitch(t("Enable traffic obfuscation (AmneziaWG 3.1)"), true,
 		t("the subnets, MTU, DNS and obfuscation parameters are generated when they are left empty"));
 
+	// The custom list is only reachable while it is what clients actually
+	// receive. The value stays in the request either way, so switching the
+	// resolver off brings the list back without retyping it.
+	const syncDNS = () => {
+		dns.input.disabled = dnsVia.input.checked;
+	};
+	dnsVia.input.addEventListener("change", syncDNS);
+	syncDNS();
+
 	const fields = new Map();
 	for (const [key, label, hint] of PARAMS) {
 		fields.set(key, fieldInput(t(label), "", hint ? t(hint) : ""));
 	}
 	const key = fieldInput(t("HeaderProtectionKey (base64)"), "",
-		t("AmneziaWG 3.x requires S1-S4 >= 12 and this key to match between the server and every client config"));
+		t("AmneziaWG 3.x requires S1-S4 >= 12 and this key to match between the server and every client config"),
+		{ placeholder: t("auto-generated if left empty") });
 	const randomTrailers = fieldSwitch(t("RandomTrailers - append a random number of bytes to every packet"), true);
 	const disableCookies = fieldSwitch(t("DisableCookies - never answer with cookie replies"), true);
+
+	// roll takes the numbers from the backend's own generator, for the MTU the
+	// form holds, so the button and an empty form produce the same shape. It
+	// rolls what the backend rolls - the junk count and the four paddings -
+	// and leaves the fields an operator tends to set deliberately alone.
+	const roll = button(t("Generate random parameters"), { role: "tonal", iconName: "refresh", onClick: () => rollParams() });
+
+	async function rollParams() {
+		const wanted = Number(mtu.input.value || 0);
+		const query = wanted > 0 ? `?mtu=${encodeURIComponent(wanted)}` : "";
+		try {
+			const rolled = await api(`/api/obfuscation-params${query}`);
+			for (const param of ["Jc", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4"]) {
+				const field = fields.get(param);
+				if (field && rolled[param] != null) field.input.value = String(rolled[param]);
+			}
+		} catch (err) {
+			app.fail(err);
+		}
+	}
 
 	const advanced = el("details", {},
 		el("summary", { class: "caption", style: "cursor:pointer;user-select:none", text: t("Advanced settings") }),
@@ -71,6 +101,7 @@ export function openNewServer(app) {
 			el("div", { class: "field" }, dnsVia.el),
 			el("div", { class: "field" }, autoStart.el),
 			el("div", { class: "field wide" }, obfuscation.el),
+			el("div", { class: "wide", style: "display:flex;justify-content:flex-end" }, roll),
 			...[...fields.values()].map((field) => field.wrap()),
 			key.wrap("wide"),
 			el("div", { class: "field" }, randomTrailers.el),
@@ -94,6 +125,7 @@ export function openNewServer(app) {
 		wide: true,
 		body: el("div", { style: "display:flex;flex-direction:column;gap:var(--space-4)" },
 			el("div", { class: "grid" }, name.wrap(), port.wrap()),
+			el("p", { class: "hint", text: t("Subnet, MTU, DNS, endpoint and the AmneziaWG 3.1 obfuscation parameters are generated automatically. Tick \"Advanced settings\" to fill them in yourself.") }),
 			advanced,
 			el("hr", { class: "sep" }),
 			imported,

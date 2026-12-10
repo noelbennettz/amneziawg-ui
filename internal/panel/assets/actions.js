@@ -65,6 +65,14 @@ function editServer(app, server) {
 		t("Clients get this server's tunnel address as DNS; the server forwards their queries to its own system resolver."));
 	const autoStart = fieldSwitch(t("Start this server with the container"), Boolean(server.auto_start));
 
+	// The list is editable only while it is what clients receive. It stays in
+	// the request either way, so switching the resolver back off restores it.
+	const syncDNS = () => {
+		dns.input.disabled = dnsSwitch.input.checked;
+	};
+	dnsSwitch.input.addEventListener("change", syncDNS);
+	syncDNS();
+
 	const running = server.status === "running";
 	const mtu = fieldInput(t("MTU (recommended 1280)"), String(server.mtu || 1280),
 		running ? t("stop the server before changing this: the interface is re-created with it") : "");
@@ -89,10 +97,16 @@ function editServer(app, server) {
 				onClick: async () => {
 					const body = {
 						endpoint: endpoint.input.value.trim(),
-						dns: dns.input.value.split(",").map((part) => part.trim()).filter(Boolean),
 						dns_via_server: dnsSwitch.input.checked,
 						auto_start: autoStart.input.checked,
 					};
+					// The custom list is only sent while it is what clients
+					// receive: with the switch on the field shows the server's
+					// tunnel address, and writing that back would replace the
+					// operator's list with it.
+					if (!dnsSwitch.input.checked) {
+						body.dns = dns.input.value.split(",").map((part) => part.trim()).filter(Boolean);
+					}
 					if (!running) {
 						body.mtu = Number(mtu.input.value || 0);
 					}
@@ -230,8 +244,9 @@ async function showClientConfig(app, server, client) {
 // rejected value cannot leave half of the edit applied.
 export function editClient(app, server, client) {
 	const isNew = !client;
+	const defaults = app.defaults || {};
 	const iSettings = Object.assign({ i1: "", i2: "", i3: "", i4: "", i5: "" },
-		isNew ? app.defaults : (client.i_settings || {}));
+		isNew ? {} : (client.i_settings || {}));
 
 	const name = fieldInput(t("Client name"), isNew ? "" : client.name, "", { disabled: !isNew, name: "client-name" });
 	const allowed = fieldInput(t("Allowed IPs"), (client && client.allowed_ips) || "",
@@ -245,21 +260,48 @@ export function editClient(app, server, client) {
 		client && client.traffic_limit > 0 ? bytes(client.traffic_limit) : "",
 		t("counted from the moment the limit is set; empty or 0 means no limit"));
 
+	// Off for a new client, as the canvas form had it: the default set is what
+	// an empty field falls back to, and ticking the switch on is the operator's
+	// choice - the signatures lengthen every config past what a QR code carries.
 	const applyI = fieldSwitch(t("Apply I-settings (custom signature packets I1-I5)"),
-		Boolean(isNew ? app.defaults && Object.values(app.defaults).some((value) => value) : client.apply_i_settings),
+		Boolean(!isNew && client.apply_i_settings),
 		t("These defaults are used for new clients when \"Apply I-settings\" is enabled."));
 
-	const packetsFields = ["i1", "i2", "i3", "i4", "i5"].map((key) => ({
-		key,
-		field: fieldInput(key.toUpperCase(), iSettings[key] || "",
-			t("Each value describes one packet sent before the handshake, as a sequence of tags: <b 0x...> static bytes, <t> a 4-byte timestamp, <r N> random bytes, <rc N> random letters, <rd N> random digits (N up to 1000). Example: <b 0xd100000001><rc 8><t><r 50>. These are client-only parameters, they are never written into the server config; empty values are skipped, and an empty I1 turns the whole set off. Keep each packet under about 1472 bytes or it is fragmented on the way out, which is the signature this is meant to avoid. A config that grows past the QR code limit can still be downloaded as a file.")),
-	}));
+	// An empty field is not an empty packet: the backend layers what is typed
+	// over the deployment's default set, so the placeholder names the value the
+	// field falls back to rather than leaving the operator guessing.
+	const packetsFields = ["i1", "i2", "i3", "i4", "i5"].map((key) => {
+		const fallback = (defaults[key] || "").trim();
+		return {
+			key,
+			field: fieldInput(key.toUpperCase(), iSettings[key] || "", "", {
+				placeholder: fallback ? t("server default: {{.Value}}", { Value: shorten(fallback) }) : t("leave empty to skip"),
+			}),
+		};
+	});
+
+	// fillDefaults writes the deployment's set into the fields: the value an
+	// empty field already resolves to, made visible and editable.
+	const fillDefaults = button(t("Use the server defaults"), {
+		role: "tonal",
+		iconName: "refresh",
+		onClick: () => {
+			for (const entry of packetsFields) {
+				const value = (defaults[entry.key] || "").trim();
+				if (value) entry.field.input.value = value;
+			}
+			applyI.input.checked = true;
+		},
+	});
+	fillDefaults.disabled = !Object.values(defaults).some((value) => value);
 
 	const packets = el("details", { class: "advanced", open: Boolean(client && client.apply_i_settings) },
 		el("summary", { text: t("Signature packets") }),
 		el("div", { class: "grid" },
-		...packetsFields.map((entry) => entry.field.wrap("wide")),
-	),
+			el("div", { class: "wide", style: "display:flex;justify-content:flex-end" }, fillDefaults),
+			...packetsFields.map((entry) => entry.field.wrap("wide")),
+			el("p", { class: "hint wide", text: t("Each value describes one packet sent before the handshake, as a sequence of tags: <b 0x...> static bytes, <t> a 4-byte timestamp, <r N> random bytes, <rc N> random letters, <rd N> random digits (N up to 1000). Example: <b 0xd100000001><rc 8><t><r 50>. These are client-only parameters, they are never written into the server config; empty values are skipped, and an empty I1 turns the whole set off. Keep each packet under about 1472 bytes or it is fragmented on the way out, which is the signature this is meant to avoid. A config that grows past the QR code limit can still be downloaded as a file.") }),
+		),
 	);
 
 	const handle = dialog({
@@ -350,6 +392,12 @@ function localInput(epochSeconds) {
 	const date = new Date(Number(epochSeconds) * 1000);
 	const pad = (value) => String(value).padStart(2, "0");
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+// shorten keeps a default readable in a placeholder: the shipped I1 is 1200
+// bytes of hex, and the first 40 characters still say which value it is.
+function shorten(value, max = 40) {
+	return value.length > max ? `${value.slice(0, max)}…` : value;
 }
 
 // resetTraffic zeroes the counter behind a client's quota. The limit stays, and

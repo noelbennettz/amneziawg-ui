@@ -329,11 +329,13 @@ resolver, not a per-server field.
 
 The create form's **Use this server as the clients' DNS resolver** switch is on
 by default. Turning it off writes the server's own `DNS` list (what
-`DEFAULT_DNS` seeds) into client configs instead. The list is kept while the
-switch is on, so turning it back off needs no retyping. The same switch is in
-the server's edit dialog; a server created before this feature keeps its custom
-list until it is turned on. A config already imported by a client is not
-rewritten: download and import it again after changing the switch.
+`DEFAULT_DNS` seeds) into client configs instead. The list is disabled in both
+dialogs while the switch is on — it is not what clients receive then — and the
+value is kept, so turning the switch back off needs no retyping. The same
+switch is in the server's edit dialog; a server created before this feature
+keeps its custom list until it is turned on. A config already imported by a
+client is not rewritten: download and import it again after changing the
+switch.
 
 A client whose `AllowedIPs` is narrowed so that it does not include the
 server's tunnel address cannot reach the proxy. The default
@@ -729,8 +731,10 @@ is no reduced mode to ask for and no `awg2`/`awg3` request flag.
     rejects the request. A request that omits `obfuscation_params` gets four
     **separate** values that differ from each other, and `H1`-`H4` at 1/2/3/4;
     the documentation's advice is the other shape — all four equal — and the
-    panel's advanced form can produce either. More in the
-    [Obfuscation parameters](#obfuscation-parameters) section.
+    create form's *Generate random parameters* button rolls the same four
+    separate values the backend would have generated, leaving them in the fields
+    for editing. More in the [Obfuscation parameters](#obfuscation-parameters)
+    section.
 *   `S4` rides on every transport packet, so the whole packet has to fit a
     1500-byte path: `MTU + 60 + S4 ≤ 1500`, with `S4` at least 12. A padding of
     12 to 15 therefore leaves room up to an MTU of 1428; from 1429 on no
@@ -816,6 +820,22 @@ Content-Type: application/json
 > "off". To move one, recreate it and hand out the client configs again — an
 > old config has no matching `HeaderProtectionKey` and cannot connect once the
 > server sends one.
+
+#### Roll a parameter set (for the create form's generate button)
+
+`GET /api/obfuscation-params?mtu=1280`
+
+Answers one freshly rolled set — `Jc`, `S1`-`S4` and `H1`-`H4`, four separate
+paddings — that `Validate` accepts at the MTU it was asked for. Nothing is
+stored and no server is created: the panel's *Generate random parameters*
+button in the create dialog calls this and leaves the numbers in the fields, so
+the set an operator edits is the shape the backend would have generated from an
+empty form. An MTU outside `1280`-`1440`, or none at all, is answered for the
+deployment default (`DEFAULT_MTU`).
+
+The answer never carries a `HeaderProtectionKey`: the key has to be created
+with the server, so the key every client config copies is the one the interface
+runs with.
 
 #### List servers
 
@@ -2159,7 +2179,10 @@ reject.
 *   They are stored **per client** (`apply_i_settings` + `i_settings`). The
     server-wide default set is served by `GET /api/default-i-settings` and is
     the base when a client is created with `apply_i_settings` on; non-empty
-    values entered by hand override it key by key.
+    values entered by hand override it key by key. The client dialog leaves the
+    fields empty for exactly that reason and names the default each one falls
+    back to in its placeholder, and *Use the server defaults* writes the set in
+    for an operator who wants it visible and editable before saving.
 
 #### H1-H4 (header values)
 

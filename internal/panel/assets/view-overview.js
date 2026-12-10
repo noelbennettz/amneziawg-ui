@@ -8,7 +8,6 @@ import { pageHead } from "./page.js";
 import { createTable } from "./tables.js";
 import { serverColumns, needsAttention } from "./columns.js";
 import { createTrafficCard } from "./traffic.js";
-import { openNewServer } from "./newserver.js";
 import * as actions from "./actions.js";
 import { navigate, href } from "./router.js";
 
@@ -39,12 +38,13 @@ export function renderOverview(app) {
 		rowMenu: (server, anchor) => actions.serverMenu(app, server, anchor),
 	});
 
+	// Only the refresh: a server is created from the Servers page, which is
+	// where the rest of its life is run. The overview reads.
 	const head = pageHead(
 		"Overview",
 		"Everything this panel runs, and what it is doing right now.",
 		[
 			button(t("Refresh"), { role: "ghost", iconName: "refresh", onClick: () => app.refresh() }),
-			button(t("New server"), { role: "filled", iconName: "add", onClick: () => openNewServer(app) }),
 		],
 	);
 
