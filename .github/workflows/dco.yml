@@ -24,13 +24,13 @@ permissions:
   pull-requests: read
 
 jobs:
-  # Keep the five newest runs of *this* workflow, at the start and at the end
+  # Keep the three newest runs of *this* workflow, at the start and at the end
   # of every run. Built-in token only: no PAT, no secret and no cache key is
   # referenced. 'actions: write' is what deleting a run needs; a pull request
   # from a fork gets a read-only token, in which case scripts/prune-runs.sh
   # only warns and the job stays green.
   prune-runs-before:
-    name: Keep the five newest runs (before)
+    name: Keep the three newest runs (before)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -39,10 +39,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Keep the newest five runs of this workflow
+      - name: Keep the newest three runs of this workflow
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/prune-runs.sh 5
+        run: bash scripts/prune-runs.sh 3
 
   signed-off-by:
     name: Every commit is signed off
@@ -133,9 +133,9 @@ jobs:
           fi
 
   # The end of the run: 'always()' runs this after the job above whatever its
-  # outcome, so the five-newest rule holds for a red pull request as well.
+  # outcome, so the three-newest rule holds for a red pull request as well.
   prune-runs-after:
-    name: Keep the five newest runs (after)
+    name: Keep the three newest runs (after)
     needs: [signed-off-by]
     if: always()
     runs-on: ubuntu-latest
@@ -146,7 +146,7 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Keep the newest five runs of this workflow
+      - name: Keep the newest three runs of this workflow
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/prune-runs.sh 5
+        run: bash scripts/prune-runs.sh 3

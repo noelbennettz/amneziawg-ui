@@ -8,10 +8,10 @@
 #
 # Needs `actions: write` on the token; the workflows grant it explicitly.
 #
-# Usage: prune-runs.sh [keep]      default keep=5
+# Usage: prune-runs.sh [keep]      default keep=3
 set -euo pipefail
 
-keep="${1:-5}"
+keep="${1:-3}"
 if ! [[ "$keep" =~ ^[0-9]+$ ]] || [ "$keep" -lt 1 ]; then
   echo "::error::keep must be a positive integer (got '$keep')"
   exit 1

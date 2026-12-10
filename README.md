@@ -127,11 +127,10 @@ deletes the `/etc/amnezia` volume and every key in it.
 | [`docker-compose.example.yml`](docker-compose.example.yml) | The same service with every compose key and variable commented |
 
 The [container package](https://github.com/noelbennettz/amneziawg-ui/pkgs/container/amneziawg-ui)
-keeps one build under one tag, `latest`, with the signature that belongs to it.
-An older build is deleted with the next push, so no old digest stays pullable —
-to go back, rebuild the commit `/api/version` reports; to stay where you are,
-`docker save` the image before the next build. `latest` is not a pin: it moves
-with every push.
+keeps one build: `latest`, the date of that build, and the signature that belongs
+to it. Older versions are deleted, so neither an old date nor an old digest stays
+pullable — to go back, rebuild the commit `/api/version` reports. The date tag is
+not a pin either: a second push on the same day replaces it.
 
 ## Licence
 

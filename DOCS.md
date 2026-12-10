@@ -1174,7 +1174,7 @@ nothing — what it has to say travels on the beat instead.
 {
   "instance_id": "0b9d2e5c-6a41-4c0e-9c55-2f0f0c7d5e11",
   "api_version": 4,
-  "version": "250b011",
+  "version": "2026.12.09",
   "commit": "250b011",
   "total_servers": 2,
   "total_clients": 8,
@@ -1411,7 +1411,7 @@ results of the last round:
 {
   "instance_id": "0b9d2e5c-6a41-4c0e-9c55-2f0f0c7d5e11",
   "api_version": 4,
-  "version": "250b011",
+  "version": "2026.12.09",
   "total_servers": 1,
   "total_clients": 2,
   "active_servers": 1,
@@ -1751,13 +1751,14 @@ that `block` and `mutex` are always empty without
 ## Deploying in Docker
 
 CI builds and publishes the image to GitHub Container Registry on every push to
-`main` (see `.github/workflows/docker.yml`). A build publishes one tag, `latest`,
-which always points at the newest commit on main; that is the only tag the
-package carries. An older build and its signature are deleted with the next
-push, so there is nothing to pin: to stay on a build, save the image locally
-(`docker save`) before the next one, and to go back, rebuild the commit
-`/api/version` names. A `v*.*.*` git tag starts no build, so no version-named
-image appears. The image is
+`main` (see `.github/workflows/docker.yml`). Each build publishes a dated tag
+(`2026.11.11`, the day the build was made) and `latest`, which always points at
+the newest commit on main; a second push on the same day moves that day's tag,
+because the registry holds one image per tag. The package keeps only that newest
+build — an older version and its signature are deleted — so there is nothing to
+pin: to stay on a version, save the image locally (`docker save`) before the next
+build, and to go back, rebuild the commit `/api/version` names. A `v*.*.*` git
+tag starts no build, so no version-named image appears. The image is
 `ghcr.io/<owner>/<repository>`, built with the workflow's built-in
 `GITHUB_TOKEN` — no secret has to be configured. Every build is also signed and
 accompanied by an SBOM: see
@@ -1773,8 +1774,8 @@ second attempt, not a red pull request.
 
 Every workflow also keeps its own run list short: a `prune-runs-before` job at
 the top of `jobs:` and a `prune-runs-after` job after the main jobs (`if:
-always()`) call `scripts/prune-runs.sh 5`, which deletes every run of that
-workflow older than the newest five, together with its logs and artifacts. Both
+always()`) call `scripts/prune-runs.sh 3`, which deletes every run of that
+workflow older than the newest three, together with its logs and artifacts. Both
 use the automatic `github.token` with `actions: write` — no repository secret or
 cache key is involved. A pull request from a fork receives a read-only token, so
 the script only warns there and the job still passes; the checks are not
