@@ -458,7 +458,9 @@ exchange — and `Options.MaxConcurrent` (Go API) moves the line.
     translate and clipboard. It is hand-written ES modules with no build step,
     no framework and no npm: the template, the stylesheet, the modules and the
     six dictionaries are embedded into the binary, so there is no bundle to
-    build and nothing to copy into the image
+    build and nothing to copy into the image. The document is rendered once per
+    language and every asset is read once at startup, so a page load is a
+    lookup and one copy of the body
 *   One shell, drawn once: a fixed sidebar (Overview, Servers, Clients and the
     settings group, with the server and client counts beside them), a sticky top
     bar carrying the view's name and a theme switch, and a phone layout that

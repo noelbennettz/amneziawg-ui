@@ -179,6 +179,30 @@ func TestQRDrawsARefusalBeyondTheFormat(t *testing.T) {
 	}
 }
 
+// The document is rendered once per language and reused afterwards: the same
+// language answers the same bytes, and a different one answers a different
+// document. Nothing about a page depends on the request beyond its language.
+func TestTheDocumentIsBuiltOncePerLanguage(t *testing.T) {
+	p := testPanel(t)
+
+	english := func() string {
+		_, _, body := fetch(t, p, Path, map[string]string{"Accept-Language": "en-US,en;q=0.9"})
+		return string(body)
+	}
+	first, second := english(), english()
+	if first != second {
+		t.Error("two requests in the same language answered different bytes")
+	}
+
+	_, _, russian := fetch(t, p, Path, map[string]string{"Accept-Language": "ru-RU,ru;q=0.9"})
+	if string(russian) == first {
+		t.Error("Russian and English answered the same document")
+	}
+	if !strings.Contains(string(russian), `lang="ru"`) {
+		t.Error("the Russian document does not declare its language")
+	}
+}
+
 // frontendVersion is the "?v=" the page would write for an asset, read back out
 // of the tags the panel computed.
 func frontendVersion(p *Panel, name string) string {

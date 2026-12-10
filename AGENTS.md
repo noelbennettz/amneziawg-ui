@@ -63,15 +63,20 @@ one.
   renderer beside it and draws a client config as a QR code at
   `GET /panel/qr.png?data=…`. Everything under `GET /panel` - including the view
   paths - answers with the same document, which is what makes a view a link.
-- The page is rendered per request in the language its `Accept-Language` asks
-  for: the whole dictionary goes into an `<script type="application/json">`
-  block, and the renderer reads sentences out of it. `internal/i18n` does the
+  Every asset is read and hashed once at startup, so a response sends those
+  bytes instead of copying the file again.
+- The page is rendered once per language and kept: the dictionary, the nonce and
+  the three asset versions are fixed when the process starts, so a request
+  chooses a language and answers with the document built for it. The whole
+  dictionary goes into an `<script type="application/json">` block, and the
+  renderer reads sentences out of it. `internal/i18n` does the
   language negotiation (`BestTag`, moved out of `auth` so there is one
   implementation), reads `internal/i18n/translation/*.json` embedded in the
   binary, and fills in `{{.Field}}` placeholders. The renderer's `t()` mirrors
   it, plurals included. The chart, the theme and the sidebar labels are
-  translated too; the long help sentences were added later and are still English
-  in the non-English dictionaries.
+  translated too, and the six dictionaries are complete: only protocol tokens
+  (`DNS`, `Endpoint`, `Allowed IPs`, `HeaderProtectionKey`) and the words a
+  language spells the same way (`Archive` in French) read alike in two files.
 - The renderer is hand-written ES modules with no build step and no framework.
   The shell is `router.js` (the route table, the sidebar, the theme switch, the
   phone's slide-over) over `app.js` (the data, the two polls, the notice); the
@@ -126,10 +131,11 @@ of `Accept-Language`, merges the chosen file over English, and fills the
   the other five have it too. English text in a non-English file is where a
   translation has not been written yet - it is allowed, and it is what the
   merge would have produced anyway.
-- **A plural entry lists the forms its own language has.** Chinese has one
-  (`other`), Russian four, so a counted sentence is an object in some files and a
-  string in others. A form the language needs and the file lacks falls back to
-  English with its template unexpanded.
+- **A counted entry carries `one` and `other`**, the two forms `PluralForm` and
+  the renderer's `t()` pick from (French counts zero as `one`). A file may list
+  more - some Russian entries also carry `few` and `many` - but nothing reads
+  them today. A form the language needs and the file lacks falls back to English
+  with its template unexpanded.
 - **`zh-TW` and `zh-Hans` are the two Chinese files, by tag**, because
   `bestTag` keeps the region and drops the script; `zh-Hant`, `zh-HK` and
   `zh-TW` all land on `zh-TW`, and bare `zh` on `zh-Hans`.

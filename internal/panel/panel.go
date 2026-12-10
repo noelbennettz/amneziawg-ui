@@ -20,6 +20,7 @@ import (
 	"mime"
 	"path"
 	"strings"
+	"sync"
 
 	"github.com/gofiber/fiber/v3"
 	qrcode "github.com/skip2/go-qrcode"
@@ -51,11 +52,19 @@ const (
 
 // Panel is the page, its assets and the dictionary they are drawn in.
 type Panel struct {
-	assets  fs.FS
 	tags    map[string]string // asset file name -> weak validator
+	files   map[string][]byte // asset file name -> its bytes, read once
 	catalog *i18n.Catalog
 	nonce   string
 	page    *template.Template
+
+	// pages is the document itself, built per language on first use. The
+	// dictionary, the nonce and the asset versions are fixed for the life of
+	// the process, so the language is the only thing a request chooses: without
+	// this every navigation re-merges 345 dictionary entries into a map,
+	// marshals them and executes the template again.
+	pageMu sync.RWMutex
+	pages  map[string]string
 }
 
 // New parses the page once. A failure there is a programming error - the
@@ -67,12 +76,14 @@ func New(catalog *i18n.Catalog, nonce string) *Panel {
 		panic("panel: " + err.Error())
 	}
 
+	tags, files := loadAssets(assets)
 	return &Panel{
-		assets:  assets,
-		tags:    assetTags(assets),
+		tags:    tags,
+		files:   files,
 		catalog: catalog,
 		nonce:   nonce,
 		page:    template.Must(template.New("page").Parse(pageFile)),
+		pages:   map[string]string{},
 	}
 }
 
@@ -117,6 +128,30 @@ type pageData struct {
 func (p *Panel) showPage(c fiber.Ctx) error {
 	lang := p.catalog.Resolve(c.Get(fiber.HeaderAcceptLanguage))
 
+	page, err := p.document(lang)
+	if err != nil {
+		return err
+	}
+
+	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
+	// The document carries a script nonce and the language this request asked
+	// for: one copy per request, and never a copy in a shared cache.
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	return c.SendString(page)
+}
+
+// document renders the page for one language, once. Everything it is drawn
+// from - the dictionary, the nonce, the three asset versions and its own five
+// labels - is fixed when the process starts, so a second request for the same
+// language would produce the same bytes.
+func (p *Panel) document(lang string) (string, error) {
+	p.pageMu.RLock()
+	cached, ok := p.pages[lang]
+	p.pageMu.RUnlock()
+	if ok {
+		return cached, nil
+	}
+
 	dict, err := json.Marshal(p.catalog.Dict(lang))
 	if err != nil {
 		// The dictionary comes from disk and holds only strings; a failure
@@ -141,14 +176,14 @@ func (p *Panel) showPage(c fiber.Ctx) error {
 
 	var page strings.Builder
 	if err := p.page.Execute(&page, data); err != nil {
-		return err
+		return "", err
 	}
+	built := page.String()
 
-	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
-	// The document carries a script nonce and the language this request asked
-	// for: one copy per request, and never a copy in a shared cache.
-	c.Set(fiber.HeaderCacheControl, "no-store")
-	return c.SendString(page.String())
+	p.pageMu.Lock()
+	p.pages[lang] = built
+	p.pageMu.Unlock()
+	return built, nil
 }
 
 // showAsset answers one file of the renderer. The URL the page wrote carries the
@@ -175,14 +210,12 @@ func (p *Panel) showAsset(c fiber.Ctx) error {
 		return c.SendStatus(fiber.StatusNotModified)
 	}
 
-	data, err := fs.ReadFile(p.assets, name)
-	if err != nil {
-		return err
-	}
+	// The bytes were read once at startup, so a response sends the same
+	// immutable slice rather than a fresh copy of the file.
 	if ct := mime.TypeByExtension(path.Ext(name)); ct != "" {
 		c.Set(fiber.HeaderContentType, ct)
 	}
-	return c.Send(data)
+	return c.Send(p.files[name])
 }
 
 // showQR draws a payload - a client's config - as a QR code. The page already
@@ -229,26 +262,29 @@ func (p *Panel) assetURL(name string) string {
 	return staticPath + "/" + name + "?v=" + versionOf(p.tags[name])
 }
 
-// assetTags hashes every embedded file once, at startup: the validator a
-// response carries and the version the page writes come from the same digest.
-func assetTags(files fs.FS) map[string]string {
+// loadAssets reads every embedded file once, at startup: the validator a
+// response carries and the version the page writes come from the same digest,
+// and the bytes are kept so a response sends them rather than copying the file.
+func loadAssets(files fs.FS) (map[string]string, map[string][]byte) {
 	tags := map[string]string{}
+	data := map[string][]byte{}
 
 	entries, err := fs.ReadDir(files, ".")
 	if err != nil {
-		return tags
+		return tags, data
 	}
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
 		}
-		data, err := fs.ReadFile(files, entry.Name())
+		content, err := fs.ReadFile(files, entry.Name())
 		if err != nil {
 			continue
 		}
-		tags[entry.Name()] = assetTag(data)
+		tags[entry.Name()] = assetTag(content)
+		data[entry.Name()] = content
 	}
-	return tags
+	return tags, data
 }
 
 // etagMatches reports whether an If-None-Match header covers tag. The weak
