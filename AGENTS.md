@@ -47,8 +47,7 @@ amnezialink, publicip, config, sysinfo}`:
   one bus that publishes it; `notify` — the webhook that carries those events
   out, with its queue, cooldown and delivery log
 - `amnezialink` — `vpn://` export; `store` — `web_config.json` (servers and the
-  panel's own settings) and schema migrations; `config` — env → `Settings`;
-  `frontend` — static assets
+  panel's own settings) and schema migrations; `config` — env → `Settings`
 
 ## The DOM panel
 

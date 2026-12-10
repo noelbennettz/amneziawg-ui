@@ -172,8 +172,8 @@ jobs:
           cosign sign --yes "${IMAGE}"
 
       # syft reads the pushed image out of the registry - both the Alpine
-      # packages and the Go modules the two binaries and the wasm bundle are
-      # built from. The SPDX document is attached to the run as an artifact and
+      # packages and the Go modules the two binaries are built from. The SPDX
+      # document is attached to the run as an artifact and
       # to the image as an attestation, so a consumer can check what is in the
       # thing they pulled without trusting this repository's prose.
       - name: Generate the SBOM (syft, SPDX JSON)
@@ -244,8 +244,8 @@ jobs:
             if [ "$size" -gt "$largest" ]; then largest=$size; fi
           done
           echo "Largest platform: $((largest / 1000000)) MB compressed"
-          if [ "$largest" -gt 40000000 ]; then
-            echo "::warning::the image is $((largest / 1000000)) MB compressed, over the 40 MB line"
+          if [ "$largest" -gt 20000000 ]; then
+            echo "::warning::the image is $((largest / 1000000)) MB compressed, over the 20 MB line"
           fi
       - name: Verify pushed image
         run: |

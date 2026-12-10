@@ -80,7 +80,7 @@ RUN --mount=type=cache,id=awg_mod,target=/go/pkg/mod \
 # musl sysroot, assembled with apk out of the very same Alpine release the
 # final image runs. gcc lands in the sysroot for its runtime bits alone -
 # crtbeginS.o and libgcc - which clang links against but never executes.
-FROM --platform=$BUILDPLATFORM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS awg-tools
+FROM --platform=$BUILDPLATFORM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS awg-tools
 RUN apk add --no-cache git make clang lld
 
 ARG TARGETARCH
@@ -107,7 +107,7 @@ RUN git clone --depth 1 --branch "$AWG_TOOLS_VERSION" https://github.com/amnezia
     && make WITH_WGQUICK=yes install
 
 # ── Final image ───────────────────────────────────────────────────────────────
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
 # The same identity the binary carries, as image labels: `docker inspect` on a
 # container, and the package page, answer "which build is this" without a
@@ -130,7 +130,7 @@ LABEL org.opencontainers.image.title="AmneziaWG Web UI" \
 # package are never called. The health check runs on busybox wget, so curl and
 # the ~4.7 MB of libcurl/brotli/libunistring behind it stay out of the image.
 #
-# The versions are pinned to the minor Alpine 3.24 ships, so a routine
+# The versions are pinned to the minor Alpine 3.25 ships, so a routine
 # `apk upgrade` of the branch cannot change what the panel shells out to
 # without a commit here - iptables is the one that matters: a jump from 1.8 to
 # 1.9 changes the legacy/nft default, and that is what start.sh switches on.
@@ -140,7 +140,7 @@ RUN apk add --no-cache \
     iptables~1.8 \
     iptables-legacy~1.8 \
     bash~5.3 \
-    iproute2-minimal~7.0 \
+    iproute2-minimal~7.3 \
     openresolv~3.17 \
     tini~0.19
 

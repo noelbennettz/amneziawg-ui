@@ -1786,10 +1786,12 @@ needs no login. To run your own build instead, `make run` or
 `docker compose build` produce the image locally.
 
 The CI job prints the pulled image's compressed size on every build, with a
-warning above 40 MB; it has been around 41 MB. No nginx, no supervisor, and no
-language runtime beyond what `awg-quick` itself needs (bash, `ip`, `iptables`,
-`resolvconf`). Most of the size is the AmneziaWG engine built from source;
-[Components](#components) breaks the image down.
+warning above 20 MB; the image is 14 MB per platform. No nginx, no supervisor,
+and no language runtime beyond what `awg-quick` itself needs (bash, `ip`,
+`iptables`, `resolvconf`). The bulk of it is the API binary, 17.8 MB with the
+panel, the six dictionaries and the QR encoder embedded in it; the AmneziaWG
+engine built from source is 3.4 MB, and the two command-line tools are 125 KB
+together.
 
 The upstream AmneziaWG versions are pinned in the `Dockerfile`
 (`AWG_GO_VERSION` and `AWG_TOOLS_VERSION`), so a rebuild cannot silently pick up

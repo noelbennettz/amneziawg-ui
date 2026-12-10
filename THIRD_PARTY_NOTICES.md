@@ -42,12 +42,13 @@ command line an operator would use.
 
 ## Alpine Linux packages
 
-Base image `alpine:3.24.1` (pinned by digest in the Dockerfile). The versions are
+Base image `alpine:3.25.0` (pinned by digest in the Dockerfile). The versions are
 those the pinned packages resolve to in that release (`iptables~1.8`,
-`iptables-legacy~1.8`, `bash~5.3`, `iproute2-minimal~7.0`, `openresolv~3.17`,
+`iptables-legacy~1.8`, `bash~5.3`, `iproute2-minimal~7.3`, `openresolv~3.17`,
 `tini~0.19`, plus what the base image and their dependencies bring), read out of
-`/lib/apk/db/installed` in a built image. The licence is the package's own
-declared SPDX expression, which is why some rows carry more than one.
+`/lib/apk/db/installed` in a container built from that base with those pins. The
+licence is the package's own declared SPDX expression, which is why some rows
+carry more than one.
 
 Alpine does not install the licence texts into its images, and no text is
 reproduced here: the record is the SPDX expression the package declares plus the
@@ -67,52 +68,53 @@ What the SBOM does not cover, and what covers it instead:
   and version, but without a licence expression: syft does not read one out of a
   compiled Go binary. Their licences are gated by `scripts/check-licences.sh`
   and recorded in the table below.
-  `web-ui` as well) and the table below records them.
 - **amneziawg-tools** is a C program with no metadata syft can read; its version
   is pinned in the Dockerfile and its licence is in the table at the top.
 
 | Package | Version | Licence | Upstream |
 | --- | --- | --- | --- |
-| `alpine-baselayout` | `3.7.2-r1` | GPL-2.0-only | https://gitlab.alpinelinux.org/alpine/aports/-/tree/master/main/alpine-baselayout |
-| `alpine-baselayout-data` | `3.7.2-r1` | GPL-2.0-only | https://gitlab.alpinelinux.org/alpine/aports/-/tree/master/main/alpine-baselayout |
+| `alpine-baselayout` | `3.8.0-r0` | GPL-2.0-only | https://gitlab.alpinelinux.org/alpine/aports/-/tree/master/main/alpine-baselayout |
+| `alpine-baselayout-data` | `3.8.0-r0` | GPL-2.0-only | https://gitlab.alpinelinux.org/alpine/aports/-/tree/master/main/alpine-baselayout |
 | `alpine-keys` | `2.6-r0` | MIT | https://alpinelinux.org |
-| `alpine-release` | `3.24.1-r0` | MIT | https://alpinelinux.org |
-| `apk-tools` | `3.0.6-r0` | GPL-2.0-only | https://gitlab.alpinelinux.org/alpine/apk-tools |
-| `bash` | `5.3.9-r1` | GPL-3.0-or-later | https://www.gnu.org/software/bash/bash.html |
-| `busybox` | `1.37.0-r31` | GPL-2.0-only | https://busybox.net/ |
-| `busybox-binsh` | `1.37.0-r31` | GPL-2.0-only | https://busybox.net/ |
-| `ca-certificates-bundle` | `20260611-r0` | MPL-2.0 AND MIT | https://www.mozilla.org/en-US/about/governance/policies/security-group/certs/ |
-| `iproute2-minimal` | `7.0.0-r0` | GPL-2.0-or-later | https://wiki.linuxfoundation.org/networking/iproute2 |
+| `alpine-release` | `3.25.0-r0` | MIT | https://alpinelinux.org |
+| `apk-tools` | `3.0.11-r0` | GPL-2.0-only | https://gitlab.alpinelinux.org/alpine/apk-tools |
+| `bash` | `5.3.9-r2` | GPL-3.0-or-later | https://www.gnu.org/software/bash/bash.html |
+| `busybox` | `1.38.0-r9` | GPL-2.0-only | https://busybox.net/ |
+| `busybox-binsh` | `1.38.0-r9` | GPL-2.0-only | https://busybox.net/ |
+| `ca-certificates-bundle` | `20261020-r0` | MPL-2.0 AND MIT | https://www.mozilla.org/en-US/about/governance/policies/security-group/certs/ |
+| `iproute2-minimal` | `7.3.0-r0` | GPL-2.0-or-later | https://wiki.linuxfoundation.org/networking/iproute2 |
 | `iptables` | `1.8.13-r0` | GPL-2.0-or-later | https://www.netfilter.org/projects/iptables/index.html |
 | `iptables-legacy` | `1.8.13-r0` | GPL-2.0-or-later | https://www.netfilter.org/projects/iptables/index.html |
-| `libapk` | `3.0.6-r0` | GPL-2.0-only | https://gitlab.alpinelinux.org/alpine/apk-tools |
-| `libcap2` | `2.78-r0` | BSD-3-Clause OR GPL-2.0-only | https://sites.google.com/site/fullycapable/ |
-| `libcrypto3` | `3.5.7-r0` | Apache-2.0 | https://www.openssl.org/ |
+| `libapk` | `3.0.11-r0` | GPL-2.0-only | https://gitlab.alpinelinux.org/alpine/apk-tools |
+| `libcap2` | `2.78-r1` | BSD-3-Clause OR GPL-2.0-only | https://sites.google.com/site/fullycapable/ |
+| `libcrypto3` | `3.5.10-r0` | Apache-2.0 | https://www.openssl.org/ |
 | `libelf` | `0.195-r0` | GPL-3.0-or-later AND ( GPL-2.0-or-later OR LGPL-3.0-or-later ) | https://sourceware.org/elfutils/ |
 | `libip4tc` | `1.8.13-r0` | GPL-2.0-or-later | https://www.netfilter.org/projects/iptables/index.html |
 | `libip6tc` | `1.8.13-r0` | GPL-2.0-or-later | https://www.netfilter.org/projects/iptables/index.html |
 | `libmnl` | `1.0.5-r2` | LGPL-2.1-or-later | https://www.netfilter.org/projects/libmnl/ |
-| `libncursesw` | `6.6_p20260516-r0` | X11 | https://invisible-island.net/ncurses/ |
-| `libnftnl` | `1.3.1-r0` | GPL-2.0-or-later | https://netfilter.org/projects/libnftnl |
-| `libssl3` | `3.5.7-r0` | Apache-2.0 | https://www.openssl.org/ |
+| `libncursesw` | `6.6_p20261114-r0` | X11 | https://invisible-island.net/ncurses/ |
+| `libnftnl` | `1.3.2-r0` | GPL-2.0-or-later | https://netfilter.org/projects/libnftnl |
+| `libssl3` | `3.5.10-r0` | Apache-2.0 | https://www.openssl.org/ |
 | `libxtables` | `1.8.13-r0` | GPL-2.0-or-later | https://www.netfilter.org/projects/iptables/index.html |
-| `musl` | `1.2.6-r2` | MIT | https://musl.libc.org/ |
-| `musl-utils` | `1.2.6-r2` | MIT AND BSD-2-Clause AND GPL-2.0-or-later | https://musl.libc.org/ |
-| `ncurses-terminfo-base` | `6.6_p20260516-r0` | X11 | https://invisible-island.net/ncurses/ |
+| `musl` | `1.2.6-r7` | MIT | https://musl.libc.org/ |
+| `musl-utils` | `1.2.6-r7` | MIT AND BSD-2-Clause AND GPL-2.0-or-later | https://musl.libc.org/ |
+| `ncurses-terminfo-base` | `6.6_p20261114-r0` | X11 | https://invisible-island.net/ncurses/ |
 | `openresolv` | `3.17.4-r0` | BSD-2-Clause | https://roy.marples.name/projects/openresolv |
 | `readline` | `8.3.3-r1` | GPL-3.0-or-later | https://tiswww.cwru.edu/php/chet/readline/rltop.html |
-| `scanelf` | `1.3.9-r1` | GPL-2.0-only | https://wiki.gentoo.org/wiki/Hardened/PaX_Utilities |
-| `ssl_client` | `1.37.0-r31` | GPL-2.0-only | https://busybox.net/ |
+| `scanelf` | `1.3.11-r0` | GPL-2.0-only | https://wiki.gentoo.org/wiki/Hardened/PaX_Utilities |
+| `ssl_client` | `1.38.0-r9` | GPL-2.0-only | https://busybox.net/ |
 | `tini` | `0.19.0-r3` | MIT | https://github.com/krallin/tini |
-| `zlib` | `1.3.2-r0` | Zlib | https://zlib.net/ |
-| `zstd-libs` | `1.5.7-r2` | BSD-3-Clause OR GPL-2.0-or-later | https://facebook.github.io/zstd/ |
+| `zlib` | `1.4-r0` | Zlib | https://zlib.net/ |
+| `zstd-libs` | `1.6.0-r1` | BSD-3-Clause OR GPL-2.0-or-later | https://facebook.github.io/zstd/ |
 
 ## Go modules in the server binary
 
-Read from `go.mod` (`go list -m all`) and the licence each module's own files
-state (`go-licenses report`). All of these are linked into `/usr/bin/api`, which
-is the whole program: the panel's page, stylesheet, modules and dictionaries are
-embedded in it and the browser receives them from the same binary.
+Read from what the binary links (`go-licenses report ./...`), with the versions
+`go.mod` pins. A module that only a Windows build of a dependency would import
+is not here, because it is not in the binary. All of these are linked into
+`/usr/bin/api`, which is the whole program: the panel's page, stylesheet, modules
+and dictionaries are embedded in it and the browser receives them from the same
+binary.
 
 | Module | Version | Licence | Licence text |
 | --- | --- | --- | --- |
@@ -127,7 +129,7 @@ embedded in it and the browser receives them from the same binary.
 | `github.com/philhofer/fwd` | `v1.2.1` | MIT | https://github.com/philhofer/fwd/blob/v1.2.1/LICENSE.md |
 | `github.com/shirou/gopsutil/v4` | `v4.26.10` | BSD-3-Clause | https://github.com/shirou/gopsutil/blob/v4.26.10/LICENSE |
 | `github.com/skip2/go-qrcode` | `v0.0.0-20200617195104-da1b6568686e` | MIT | https://github.com/skip2/go-qrcode/blob/da1b6568686e/LICENSE |
-| `github.com/tinylib/msgp/msgp` | `—` | MIT | https://github.com/tinylib/msgp/blob/v1.6.5/LICENSE |
+| `github.com/tinylib/msgp/msgp` | `v1.6.5` | MIT | https://github.com/tinylib/msgp/blob/v1.6.5/LICENSE |
 | `github.com/tklauser/go-sysconf` | `v0.4.0` | BSD-3-Clause | https://github.com/tklauser/go-sysconf/blob/v0.4.0/LICENSE |
 | `github.com/tklauser/numcpus` | `v0.12.0` | Apache-2.0 | https://github.com/tklauser/numcpus/blob/v0.12.0/LICENSE |
 | `github.com/valyala/bytebufferpool` | `v1.0.0` | MIT | https://github.com/valyala/bytebufferpool/blob/v1.0.0/LICENSE |

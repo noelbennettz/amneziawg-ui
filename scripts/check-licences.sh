@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# check-licences.sh - the licence gate for every Go dependency the panel and
-# its frontend are compiled from.
+# check-licences.sh - the licence gate for every Go dependency the panel is
+# compiled from.
 #
 # The allowlist is strict: Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MIT.
 # Anything else fails, so a dependency that arrives with a copyleft licence stops

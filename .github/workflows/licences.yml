@@ -1,14 +1,12 @@
 name: Licences
 
-# Checks the licence of every Go dependency the panel and its frontend are built
-# from. scripts/check-licences.sh runs go-licenses with a strict allowlist -
-# Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MIT - and then audits the one
-# exception by name and version: fyne.io/fyne/v2 pulls in
-# github.com/go-text/{render,typesetting}, which are Unlicense (public-domain
-# dedications, OSI-approved and GPL-compatible). Unlicense is not on the
-# allowlist: those two modules are ignored by the strict check and matched
-# against the pair the script names, so a third Unlicense package - or either of
-# these at another version - fails. THIRD_PARTY_NOTICES.md records the reason.
+# Checks the licence of every Go dependency the panel is built from.
+# scripts/check-licences.sh runs go-licenses with a strict allowlist -
+# Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MIT - and then prints the whole
+# inventory, so a reviewer sees what changed without reading go.sum. The
+# project's own packages are ignored: AGPL-3.0 is what the panel is, not what it
+# links. No dependency is excepted by name, so one that arrives with any other
+# licence fails the run.
 #
 # go-licenses is pinned to an exact released version - v2.0.1, published
 # 2025-09-08 - so a new release cannot change the answer under the project's
