@@ -6,10 +6,11 @@
 // services to keep up with. The payload carries the human sentence in "text",
 // which is the field most of those read.
 //
-// Delivery is honest about being best effort: the queue lives in memory, a
-// full queue drops the oldest, and one retry covers a receiver that was
-// restarting. What actually happened is visible in the delivery log - a 500
-// from the receiver is a line with a status on it, not silence.
+// Delivery is honest about being best effort: the queue lives in memory, an
+// event that arrives with the queue full is dropped and recorded as such, and
+// one retry covers a receiver that was restarting. What actually happened is
+// visible in the delivery log - a 500 from the receiver is a line with a status
+// on it, not silence.
 package notify
 
 import (
