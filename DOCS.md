@@ -1068,12 +1068,11 @@ table rather than turning into a stack of cards.
 A form in a dialog submits on Enter, and Escape closes the top dialog —
 including while a field has focus, which is the case a dialog is opened for.
 
-A dialog is as wide as its caller asked and as tall as its content needs, up to
-the window: the scroll bar appears for content taller than the screen, not for a
-form whose fields would have fitted it. Content wider than the card can be
-panned sideways instead of being clipped, and the card is measured again when it
-is shown, so a window that was resized or rotated in the meantime does not leave
-part of it off the edge.
+A dialog is a column: a head with the title and the close button, a body that
+scrolls and a footer with the actions, bounded by the screen at every width. The
+long forms - the client editor with its signature packets, a config with a QR
+code and the text behind it - scroll inside that body, so the buttons stay where
+the reader left them, on a desktop and on a phone.
 
 The suspension itself is the ordinary one: the peer block leaves the server's
 live `.conf`, the block is kept under `suspended/`, and the interface is synced,
@@ -1842,10 +1841,10 @@ docker build --build-arg AWG_GO_VERSION=vX.Y.Z --build-arg AWG_TOOLS_VERSION=vX.
   answers a JSON list that is empty on a fresh volume.
 - `http://<server>:54845/` serves the login page; after signing in with the
   credentials the container was started with, the server list is empty and the
-  empty card states the three steps to a first client, with **Create your first
-  server** opening the create form below it.
-- **Create server**, then the **+** on its card, produces a `.conf`, a QR code
-  and a `vpn://` link. A client that imports one shows the server as reachable
+  empty card states the three steps to a first server, with **Create your first
+  server** opening the create dialog.
+- **Create server**, then **Add client** on its page (or its row menu), produces a
+  `.conf`, a QR code and a `vpn://` link. A client that imports one shows the server as reachable
   within a few seconds, and the panel's server row gains a handshake time and
   traffic in the same interval (the page polls every 5 seconds).
 
@@ -1878,7 +1877,7 @@ the two failures that happen before anything is logged by the panel itself.
 | `WEB_UI_CONTROLLER_TOKEN` | *unset* | What this installation starts life with, at least 32 characters. With `WEB_UI_CONTROLLER` it is accepted instead of the admin password on the instance, server, client, traffic and diagnostics routes and nothing else; the audit log names it `controller`; a wrong token is refused without touching the login limiter. With `WEB_UI_CONTROLLER_PUSH` it is a join key: the panel answers the first beat with a credential, which is stored in `controller_state.json` on the config volume and sent instead of this value from then on - see [Enrolment](#enrolment). Unset means only the admin credential reaches the API |
 | `WEB_UI_CONTROLLER_URL` | *unset* | The panel's registration endpoint, a complete `http://` or `https://` URL, required by `WEB_UI_CONTROLLER_PUSH`. The installation POSTs the instance document and its inventory there at startup and then every interval, with the token in `Authorization: Bearer`. A beat that fails is a line in the container log; the next beat is the retry. Setting it without the push switch stops the start |
 | `WEB_UI_CONTROLLER_HEARTBEAT_SECONDS` | `60` | How often a beat goes out after the one that registers, independently of either switch. `0` stops the repetition and keeps the registration; a value below `10` is raised to `10` and one above `86400` (a day) is lowered; anything that is not a number falls back to `60` |
-| `AUTO_START_SERVERS` | `true` | Bring servers up automatically: on container start, and for a server created in the panel — the form's "Auto-start server on creation" switch defaults to it |
+| `AUTO_START_SERVERS` | `true` | Bring servers up automatically: on container start, and for a server created in the panel — the form's "Start this server automatically" switch defaults to it |
 | `DEFAULT_MTU` | `1280` | Default MTU for new servers: what the panel's form defaults to, and what an API request that omits `mtu` gets. With obfuscation enabled an MTU above 1428 has no legal padding left under a 1500-byte path |
 | `DEFAULT_SUBNET` | `10.0.0.0/24` | Default subnet for new servers: the first one the panel's form offers — a second server moves to the next `/24` of the same block — and what an API request that omits `subnet` gets |
 | `DEFAULT_PORT` | `54844` | Default port for new servers: what the panel's form defaults to, and what an API request that omits `port` gets. `docker-compose.yml` publishes exactly this one over UDP |
@@ -2089,8 +2088,9 @@ Two recommendations are specific to the header-protection mode and explain the
     `RandomTrailers`, it is recommended to set the same values for `S1`, `S2`,
     `S3` and `S4`" — the random trailers make the packet sizes float, and equal
     `S` values keep one message type from being taken for another. That shape is
-    still one click away: the "Roll S1-S4 separately" switch in the advanced
-    mode is on by default, and clearing it goes back to the vendor's advice.
+    reachable by hand: type the same number into `S1`-`S4` and the field keeps
+    it. The *Generate random parameters* button in the create dialog rolls the
+    four separately, which is what this application ships.
 
     The default here is the other way round for a reason the documentation does
     not mention. With equal `S` values the gap between the minimum sizes of the
@@ -2138,8 +2138,8 @@ reject.
     opposite by default — four different values — because over time the equal
     paddings keep the message-type sizes at WireGuard's own 148/92/64/32, which
     an observer can recover, and operators report that the separated values
-    survive longer. The switch in the advanced form, and clearing it, brings
-    back the documentation's shape; either way the engine accepts the set.
+    survive longer. Typing one value into all four brings back the
+    documentation's shape; either way the engine accepts the set.
 
 #### I1-I5 (signature packets, CPS)
 
@@ -2913,7 +2913,7 @@ stays unset with published ports.
 
 ### How do I move a server from another installation here?
 
-Paste its `.conf` into **Import a .conf** in the create form, or post it to
+Paste its `.conf` into **Import a server** in the create dialog, or post it to
 `/api/servers/import` ([Import a server](#import-a-server)). The interface keeps
 its private key, addresses, port, MTU and obfuscation parameters, and every
 `[Peer]` becomes a client, so the devices that already hold a config keep

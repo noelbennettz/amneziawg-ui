@@ -62,8 +62,9 @@ func GenerateObfuscation(mtu int, distinctPaddings bool) *ObfuscationParams {
 //
 // One value is what the AmneziaWG docs recommend while RandomTrailers is on:
 // packet sizes float, and equal paddings are what stops the receiver reading
-// one message type as another. That shape is still available - the form's
-// "Roll S1-S4 separately" switch, on by default, turns it off.
+// one message type as another. That shape is still reachable - type one number
+// into all four fields - and this generator keeps to the four separate values
+// this app ships, because that is what an empty create request produces.
 //
 // Every draw fits the same three ceilings - the recommended 15-150 window,
 // S1's MTU-148 limit (the tightest of the four), and the room a transport
