@@ -26,12 +26,10 @@ What does identify a build:
   docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}} {{index .Config.Labels "org.opencontainers.image.revision"}}' <container>
   ```
 
-- **The tag.** `latest` moves with every push to `main`. The date tag
-  (`2026.11.11`) is the day the build was made, and a second build on the same
-  day replaces it - the registry holds one image per tag. The package keeps only
-  the newest build: older versions, digests included, are deleted, so the way to
-  hold on to a build is `docker save` before the next one, and the way back is
-  rebuilding the commit `/api/version` names.
+- **The tag.** `latest` is the only tag, and it moves with every push to
+  `main`. The package keeps one build: the previous one, digest and signature
+  included, is deleted, so the way to hold on to a build is `docker save` before
+  the next one, and the way back is rebuilding the commit `/api/version` names.
 - **The signature.** Every published image is signed keylessly by the workflow
   that built it, and `cosign verify` names the commit's workflow run —
   [Verifying a published image](../../DOCS.md#verifying-a-published-image).
