@@ -4,6 +4,8 @@
 // slowly drifting) in two places.
 package api
 
+import "encoding/json"
+
 // UnknownPublicIP is the endpoint a generated config carries when the backend
 // could not detect the host's public address. It is a placeholder, not an
 // address: a client that imports a config with it cannot connect, so the UI
@@ -73,33 +75,61 @@ type ObfuscationParams struct {
 // one - Jc = 0 is a legal junk count, and only a pointer can tell "the
 // operator chose 0" from "the form did not send it".
 //
-// The timing knobs are plain strings, not pointers: an empty string already
-// means "use the engine default" on both sides, so there is nothing to tell
-// apart.
+// The timing knobs are UintRange, not *string: an empty value already means
+// "use the engine default" on both sides, so there is nothing to tell apart,
+// but a client may write a single value either as a JSON number or as the
+// string the engine reads.
 type ObfuscationRequest struct {
-	Jc                     *int   `json:"Jc"`
-	Jmin                   *int   `json:"Jmin"`
-	Jmax                   *int   `json:"Jmax"`
-	S1                     *int   `json:"S1"`
-	S2                     *int   `json:"S2"`
-	S3                     *int   `json:"S3"`
-	S4                     *int   `json:"S4"`
-	H1                     *int   `json:"H1"`
-	H2                     *int   `json:"H2"`
-	H3                     *int   `json:"H3"`
-	H4                     *int   `json:"H4"`
-	ContentPaddingAddition string `json:"ContentPaddingAddition,omitempty"`
-	RekeyAfterTime         string `json:"RekeyAfterTime,omitempty"`
-	RekeyTimeout           string `json:"RekeyTimeout,omitempty"`
-	RejectAfterTime        string `json:"RejectAfterTime,omitempty"`
-	KeepaliveTimeout       string `json:"KeepaliveTimeout,omitempty"`
-	MaxHandshakeAttempts   string `json:"MaxHandshakeAttempts,omitempty"`
-	PersistentKeepalive    string `json:"PersistentKeepalive,omitempty"`
-	HeaderProtectionKey    string `json:"HeaderProtectionKey,omitempty"`
+	Jc                     *int      `json:"Jc"`
+	Jmin                   *int      `json:"Jmin"`
+	Jmax                   *int      `json:"Jmax"`
+	S1                     *int      `json:"S1"`
+	S2                     *int      `json:"S2"`
+	S3                     *int      `json:"S3"`
+	S4                     *int      `json:"S4"`
+	H1                     *int      `json:"H1"`
+	H2                     *int      `json:"H2"`
+	H3                     *int      `json:"H3"`
+	H4                     *int      `json:"H4"`
+	ContentPaddingAddition UintRange `json:"ContentPaddingAddition,omitempty"`
+	RekeyAfterTime         UintRange `json:"RekeyAfterTime,omitempty"`
+	RekeyTimeout           UintRange `json:"RekeyTimeout,omitempty"`
+	RejectAfterTime        UintRange `json:"RejectAfterTime,omitempty"`
+	KeepaliveTimeout       UintRange `json:"KeepaliveTimeout,omitempty"`
+	MaxHandshakeAttempts   UintRange `json:"MaxHandshakeAttempts,omitempty"`
+	PersistentKeepalive    UintRange `json:"PersistentKeepalive,omitempty"`
+	HeaderProtectionKey    string    `json:"HeaderProtectionKey,omitempty"`
 	// RandomTrailers and DisableCookies are pointers so that an absent field
 	// takes its default (both on) while an explicit false is kept.
 	RandomTrailers *bool `json:"RandomTrailers"`
 	DisableCookies *bool `json:"DisableCookies"`
+}
+
+// UintRange is one of the timing knobs: awg(8) stores each as a single value or
+// an "a-b" range, and the stored set keeps that as text. A request may send a
+// single value as a bare JSON number - "an integer or a range" is what the
+// parameter reference says, and 25 is how a form holds that value - so both
+// encodings become the text Validate already checks. A string is read as it
+// is, which is how a range travels.
+type UintRange string
+
+func (r *UintRange) UnmarshalJSON(data []byte) error {
+	if len(data) > 0 && data[0] == '"' {
+		var text string
+		if err := json.Unmarshal(data, &text); err != nil {
+			return err
+		}
+		*r = UintRange(text)
+		return nil
+	}
+	// A bare number, and null: the decoder's own error is what a request
+	// carrying anything else should hear.
+	var number json.Number
+	if err := json.Unmarshal(data, &number); err != nil {
+		return err
+	}
+	*r = UintRange(number.String())
+	return nil
 }
 
 // Server holds a WireGuard server configuration.

@@ -41,6 +41,11 @@ const PARAMS = [
 // defaults), which is exactly what an empty field means here.
 const WIRE_KEYS = PARAMS.map(([key]) => key);
 
+// NUMBER_KEYS are the parameters the wire type carries as integers. The rest
+// are strings, because each takes a single value or an "a-b" range: sending
+// "25" as a JSON number there is a request the backend refuses.
+const NUMBER_KEYS = new Set(["Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4"]);
+
 export function openNewServer(app) {
 	const name = fieldInput(t("Server name"), "", "", { name: "name" });
 	const port = fieldInput(t("Port (1-65535)"), "", t("publish it in docker-compose.yml, or leave it free on the host with host networking"), { name: "port" });
@@ -193,13 +198,15 @@ export function openNewServer(app) {
 	}
 
 	// parameters is the obfuscation set as the wire types carry it: an empty
-	// field is left out, which is how the backend is told to generate one.
+	// field is left out, which is how the backend is told to generate one. The
+	// number fields go out as JSON numbers and the timing knobs as strings,
+	// which is the type each one has on the backend.
 	function parameters() {
 		const out = {};
 		for (const [param, field] of fields) {
 			const value = field.input.value.trim();
 			if (value === "") continue;
-			out[param] = Number.isNaN(Number(value)) ? value : Number(value);
+			out[param] = NUMBER_KEYS.has(param) && !Number.isNaN(Number(value)) ? Number(value) : value;
 		}
 		if (key.input.value.trim() !== "") {
 			out.HeaderProtectionKey = key.input.value.trim();

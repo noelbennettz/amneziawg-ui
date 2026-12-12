@@ -25,6 +25,10 @@ func TestCreateServerThroughTheDialog(t *testing.T) {
 	app.click(".dialog details:first-of-type summary")
 	app.fill("#field-subnet", freeSubnet(t))
 
+	// A timing knob holds one number or a range, and the wire type is a
+	// string: 25 sent as a JSON number used to fail the decoder.
+	app.fill(`.dialog .field:has-text("PersistentKeepalive") input`, "25")
+
 	// The reported flow: roll the parameters, then create. The generator
 	// answers every number the form shows, so no field may stay blank - Jmin
 	// and Jmax used to, and the create then answered "Jmin (0) must be in

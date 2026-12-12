@@ -177,6 +177,34 @@ func TestCreateServerCompletesAPartialParameterSet(t *testing.T) {
 	}
 }
 
+// The timing knobs take an integer or an "a-b" range, and a single value may
+// be a JSON number or the string the engine reads. Sending 25 as a number used
+// to fail the decoder before Validate saw it.
+func TestCreateServerTakesATimingKnobAsANumberOrARange(t *testing.T) {
+	app, _, _ := newTestAPI(t)
+
+	status, body := call(t, app, http.MethodPost, "/api/servers",
+		`{"name":"timing","port":54848,"subnet":"10.32.0.0/24","mtu":1280,`+
+			`"obfuscation_params":{"PersistentKeepalive":25,"RekeyAfterTime":"100-140"}}`)
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", status, body)
+	}
+
+	var created api.Server
+	if err := json.Unmarshal(body, &created); err != nil {
+		t.Fatal(err)
+	}
+	if created.ObfuscationParams == nil {
+		t.Fatal("the answer carries no obfuscation parameters")
+	}
+	if got := created.ObfuscationParams.PersistentKeepalive; got != "25" {
+		t.Errorf("PersistentKeepalive = %q, want %q", got, "25")
+	}
+	if got := created.ObfuscationParams.RekeyAfterTime; got != "100-140" {
+		t.Errorf("RekeyAfterTime = %q, want %q", got, "100-140")
+	}
+}
+
 // A list, a status answer or the result of an edit carries no private key.
 // They live in web_config.json and in the .conf the config endpoints hand out,
 // and the panel never reads them from these payloads - sending them on every

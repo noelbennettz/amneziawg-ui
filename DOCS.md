@@ -759,7 +759,8 @@ is no reduced mode to ask for and no `awg2`/`awg3` request flag.
     own behaviour, so they do not have to match): `ContentPaddingAddition`,
     `RekeyAfterTime`, `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`,
     `MaxHandshakeAttempts`, `PersistentKeepalive`. Each takes an integer or an
-    `"a-b"` range (for example `"5-10"`); leave it empty to use the engine
+    `"a-b"` range (for example `"5-10"`), written as a JSON string; a single
+    value may also be a bare JSON number. Leave it empty to use the engine
     defaults.
 
     Each of them is stored by `awg(8)` as a pair of `uint16`, so both bounds of
