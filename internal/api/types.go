@@ -65,6 +65,43 @@ type ObfuscationParams struct {
 	DisableCookies bool `json:"DisableCookies"`
 }
 
+// ObfuscationRequest is the obfuscation set inside a create request. Every
+// number and both switches are optional: a field that is absent is generated,
+// which is what the create form sends for a field the operator left empty. It
+// is a separate type from ObfuscationParams because that one is also a stored
+// value and a response, where a zero is a value rather than the absence of
+// one - Jc = 0 is a legal junk count, and only a pointer can tell "the
+// operator chose 0" from "the form did not send it".
+//
+// The timing knobs are plain strings, not pointers: an empty string already
+// means "use the engine default" on both sides, so there is nothing to tell
+// apart.
+type ObfuscationRequest struct {
+	Jc                     *int   `json:"Jc"`
+	Jmin                   *int   `json:"Jmin"`
+	Jmax                   *int   `json:"Jmax"`
+	S1                     *int   `json:"S1"`
+	S2                     *int   `json:"S2"`
+	S3                     *int   `json:"S3"`
+	S4                     *int   `json:"S4"`
+	H1                     *int   `json:"H1"`
+	H2                     *int   `json:"H2"`
+	H3                     *int   `json:"H3"`
+	H4                     *int   `json:"H4"`
+	ContentPaddingAddition string `json:"ContentPaddingAddition,omitempty"`
+	RekeyAfterTime         string `json:"RekeyAfterTime,omitempty"`
+	RekeyTimeout           string `json:"RekeyTimeout,omitempty"`
+	RejectAfterTime        string `json:"RejectAfterTime,omitempty"`
+	KeepaliveTimeout       string `json:"KeepaliveTimeout,omitempty"`
+	MaxHandshakeAttempts   string `json:"MaxHandshakeAttempts,omitempty"`
+	PersistentKeepalive    string `json:"PersistentKeepalive,omitempty"`
+	HeaderProtectionKey    string `json:"HeaderProtectionKey,omitempty"`
+	// RandomTrailers and DisableCookies are pointers so that an absent field
+	// takes its default (both on) while an explicit false is kept.
+	RandomTrailers *bool `json:"RandomTrailers"`
+	DisableCookies *bool `json:"DisableCookies"`
+}
+
 // Server holds a WireGuard server configuration.
 //
 // The private key is stored in web_config.json and written into the server's
@@ -168,10 +205,10 @@ type CreateServerRequest struct {
 	// DNSViaServer is the create form's switch: nil means on, because a new
 	// server without a reason to use a public resolver should use the one
 	// the container already has.
-	DNSViaServer      *bool              `json:"dns_via_server"`
-	Obfuscation       *bool              `json:"obfuscation"`
-	ObfuscationParams *ObfuscationParams `json:"obfuscation_params"`
-	AutoStart         *bool              `json:"auto_start"`
+	DNSViaServer      *bool               `json:"dns_via_server"`
+	Obfuscation       *bool               `json:"obfuscation"`
+	ObfuscationParams *ObfuscationRequest `json:"obfuscation_params"`
+	AutoStart         *bool               `json:"auto_start"`
 }
 
 // ImportServerRequest is a server .conf written by another installation: the

@@ -81,6 +81,77 @@ func TestValidateObfuscationParamsReportsSharedRules(t *testing.T) {
 	}
 }
 
+// A create request carries only the fields the operator filled in, so the
+// missing ones have to come from the generator rather than arriving as zero:
+// the create form's generate button leaves the fields it does not roll blank,
+// and a literal reading of that set answered "Jmin (0) must be in [1, 65535]".
+func TestCompleteObfuscationParamsFillsWhatARequestLeftOut(t *testing.T) {
+	jmin, s1 := 9, 200
+	got := completeObfuscationParams(
+		&api.ObfuscationRequest{Jmin: &jmin, S1: &s1},
+		*api.GenerateObfuscation(api.MinMTU, true), api.MinMTU)
+
+	if got.Jmin != jmin || got.S1 != s1 {
+		t.Errorf("a supplied value was replaced: %+v", got)
+	}
+	if got.Jmax <= got.Jmin || got.Jmax > api.MinMTU {
+		t.Errorf("Jmax = %d does not sit above Jmin %d and inside the MTU", got.Jmax, got.Jmin)
+	}
+	for name, value := range map[string]int{
+		"Jc": got.Jc, "S2": got.S2, "S3": got.S3, "S4": got.S4,
+		"H1": got.H1, "H2": got.H2, "H3": got.H3, "H4": got.H4,
+	} {
+		if value == 0 {
+			t.Errorf("%s was left at zero", name)
+		}
+	}
+	if problems := got.Validate(api.MinMTU); len(problems) > 0 {
+		t.Errorf("the completed set is not legal: %v", problems)
+	}
+	if !got.RandomTrailers || !got.DisableCookies {
+		t.Error("an absent switch did not take its default")
+	}
+}
+
+// What the request did send is kept, including values a generated set would
+// never produce: Jc = 0 is legal, and both switches can be turned off.
+func TestCompleteObfuscationParamsKeepsDeliberateValues(t *testing.T) {
+	jc, h4, off := 0, 1, false
+	got := completeObfuscationParams(
+		&api.ObfuscationRequest{Jc: &jc, H4: &h4, RandomTrailers: &off, DisableCookies: &off},
+		*api.GenerateObfuscation(api.MinMTU, true), api.MinMTU)
+
+	if got.Jc != 0 {
+		t.Errorf("Jc = %d, want the 0 the request sent", got.Jc)
+	}
+	if got.RandomTrailers || got.DisableCookies {
+		t.Errorf("the switches were turned back on: %+v", got)
+	}
+	// H4 = 1 is taken, so the other three must not reuse it.
+	if got.H1 == 1 || got.H2 == 1 || got.H3 == 1 {
+		t.Errorf("a filled header duplicates H4: %d/%d/%d/%d", got.H1, got.H2, got.H3, got.H4)
+	}
+	if problems := got.Validate(api.MinMTU); len(problems) > 0 {
+		t.Errorf("the completed set is not legal: %v", problems)
+	}
+}
+
+// The two bounds are completed as a pair: typing Jmax alone must not leave a
+// generated Jmin above it.
+func TestCompleteObfuscationParamsKeepsJminBelowJmax(t *testing.T) {
+	jmax := 5
+	got := completeObfuscationParams(
+		&api.ObfuscationRequest{Jmax: &jmax},
+		*api.GenerateObfuscation(api.MinMTU, true), api.MinMTU)
+
+	if got.Jmax != 5 || got.Jmin >= got.Jmax {
+		t.Errorf("Jmin/Jmax = %d/%d, want a pair below 5", got.Jmin, got.Jmax)
+	}
+	if problems := got.Validate(api.MinMTU); len(problems) > 0 {
+		t.Errorf("the completed pair is not legal: %v", problems)
+	}
+}
+
 // The set a new client starts from has to satisfy the rules the app enforces
 // on everyone else.
 func TestDefaultISettingsAreValid(t *testing.T) {

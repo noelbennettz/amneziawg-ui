@@ -212,6 +212,42 @@ func TestCreateServerWritesTheConfAndAutoStarts(t *testing.T) {
 	}
 }
 
+// A create request that carries only part of the set - what the form sends
+// when an operator filled in one field and left the rest blank - gets the
+// rest from the generator instead of the zeroes awg(8) refuses.
+func TestCreateServerCompletesAPartialParameterSet(t *testing.T) {
+	m, run := newTestManager(t)
+	run.Stub("awg genkey", "SPRIV").Stub("echo 'SPRIV' | awg pubkey", "SPUB")
+
+	jmin, s1 := 9, 200
+	srv, err := m.CreateServer(api.CreateServerRequest{
+		Name: "partial", Port: 54849, Subnet: "10.31.0.0/24", MTU: 1280,
+		ObfuscationParams: &api.ObfuscationRequest{Jmin: &jmin, S1: &s1},
+	})
+	if err != nil {
+		t.Fatalf("CreateServer: %v", err)
+	}
+	if srv.ObfuscationParams == nil {
+		t.Fatal("the server was stored without parameters")
+	}
+	if srv.ObfuscationParams.Jmin != jmin || srv.ObfuscationParams.S1 != s1 {
+		t.Errorf("the supplied values were replaced: %+v", srv.ObfuscationParams)
+	}
+	if problems := srv.ObfuscationParams.Validate(srv.MTU); len(problems) > 0 {
+		t.Fatalf("the stored set is not legal: %v", problems)
+	}
+
+	conf, err := os.ReadFile(srv.ConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"Jmin = 9", "S1 = 200", "Jmax = ", "H1 = ", "H4 = "} {
+		if !strings.Contains(string(conf), line) {
+			t.Errorf("conf missing %q:\n%s", line, conf)
+		}
+	}
+}
+
 func TestDeleteServerStopsARunningInterfaceFirst(t *testing.T) {
 	m, run := newTestManager(t)
 	run.Stub("ip link show wg-test-absent", "wg-test-absent: state UNKNOWN")

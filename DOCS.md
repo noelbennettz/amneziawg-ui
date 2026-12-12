@@ -433,7 +433,10 @@ exchange — and `Options.MaxConcurrent` (Go API) moves the line.
 *   `internal/panel` — the panel as a browser sees it: one HTML document per
     request, rendered in the language the request asks for, the stylesheet and
     the ES modules beside it (all compiled into the binary with `go:embed`),
-    and `GET /panel/qr.png?data=…` drawing a client config as a QR code. Every
+    and `GET /panel/qr.png?data=…` drawing a client config as a QR code (a
+    payload up to 2953 bytes — the largest version at the lowest error
+    correction — because Medium stops at 2331 and a full config outgrows it;
+    anything longer is handed out as a file). Every
     view path answers with the same document, so a URL can be shared and the
     back button works. Content hashes of the embedded files are both ETag
     validators and URL versions: the page names every asset as `?v=<hash>`,
@@ -738,8 +741,11 @@ is no reduced mode to ask for and no `awg2`/`awg3` request flag.
     the documentation's advice is the other shape — all four equal — and the
     create form's *Generate random parameters* button rolls the same four
     separate values the backend would have generated, leaving them in the fields
-    for editing. More in the [Obfuscation parameters](#obfuscation-parameters)
-    section.
+    for editing. A field omitted from `obfuscation_params` is generated the same
+    way, so a request may carry only the values it cares about (the create form
+    sends what the operator typed and leaves the rest out); an omitted
+    `RandomTrailers` or `DisableCookies` takes its default, on. More in the
+    [Obfuscation parameters](#obfuscation-parameters) section.
 *   `S4` rides on every transport packet, so the whole packet has to fit a
     1500-byte path: `MTU + 60 + S4 ≤ 1500`, with `S4` at least 12. A padding of
     12 to 15 therefore leaves room up to an MTU of 1428; from 1429 on no
@@ -830,13 +836,13 @@ Content-Type: application/json
 
 `GET /api/obfuscation-params?mtu=1280`
 
-Answers one freshly rolled set — `Jc`, `S1`-`S4` and `H1`-`H4`, four separate
-paddings — that `Validate` accepts at the MTU it was asked for. Nothing is
-stored and no server is created: the panel's *Generate random parameters*
-button in the create dialog calls this and leaves the numbers in the fields, so
-the set an operator edits is the shape the backend would have generated from an
-empty form. An MTU outside `1280`-`1440`, or none at all, is answered for the
-deployment default (`DEFAULT_MTU`).
+Answers one freshly rolled set — `Jc`, `Jmin`, `Jmax`, `S1`-`S4` and `H1`-`H4`,
+four separate paddings — that `Validate` accepts at the MTU it was asked for.
+Nothing is stored and no server is created: the panel's *Generate random
+parameters* button in the create dialog calls this and leaves the numbers in the
+fields, so the set an operator edits is the shape the backend would have
+generated from an empty form. An MTU outside `1280`-`1440`, or none at all, is
+answered for the deployment default (`DEFAULT_MTU`).
 
 The answer never carries a `HeaderProtectionKey`: the key has to be created
 with the server, so the key every client config copies is the one the interface

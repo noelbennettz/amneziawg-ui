@@ -42,11 +42,11 @@ const (
 	staticPath = Path + "/static"
 	qrPath     = Path + "/qr.png"
 
-	// qrMaxBytes is the longest payload this route draws. A QR code at medium
-	// error correction holds 2953 bytes in its largest version, and a client
-	// config that has outgrown that is handed out as a file instead - the page
-	// says so, and the route refuses with a clear refusal rather than an
-	// unreadable code.
+	// qrMaxBytes is the longest payload this route draws: 2953 bytes is what
+	// a QR code holds in byte mode at the lowest error correction, in its
+	// largest version. A client config that has outgrown that is handed out
+	// as a file instead - the page says so, and the route refuses with a
+	// clear refusal rather than a broken image.
 	qrMaxBytes = 2953
 )
 
@@ -231,7 +231,15 @@ func (p *Panel) showQR(c fiber.Ctx) error {
 			fmt.Sprintf("data is %d bytes, a QR code holds %d", len(text), qrMaxBytes))
 	}
 
+	// Medium error correction holds 2331 bytes, not the 2953 the largest
+	// version reaches at Low: a full-size client config outgrows it, and
+	// encoding at Medium then answers 400 for a payload the page was told
+	// fits, which the browser draws as a broken image. The fallback keeps the
+	// stronger level for every config that fits it and still draws the rest.
 	png, err := qrcode.Encode(text, qrcode.Medium, 640)
+	if err != nil {
+		png, err = qrcode.Encode(text, qrcode.Low, 640)
+	}
 	if err != nil {
 		return fiber.NewError(fiber.StatusBadRequest, err.Error())
 	}

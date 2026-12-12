@@ -149,6 +149,34 @@ func TestCreateServerSeparatesAPortClashFromABadValue(t *testing.T) {
 	}
 }
 
+// A create request that carries only part of the parameter set is completed,
+// not refused: the create form sends the fields an operator filled in, and the
+// ones left empty used to come back as "Jmin (0) must be in [1, 65535]".
+func TestCreateServerCompletesAPartialParameterSet(t *testing.T) {
+	app, _, _ := newTestAPI(t)
+
+	status, body := call(t, app, http.MethodPost, "/api/servers",
+		`{"name":"partial","port":54847,"subnet":"10.30.0.0/24","mtu":1280,`+
+			`"obfuscation_params":{"Jmin":9,"S1":200}}`)
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", status, body)
+	}
+
+	var created api.Server
+	if err := json.Unmarshal(body, &created); err != nil {
+		t.Fatal(err)
+	}
+	if created.ObfuscationParams == nil {
+		t.Fatal("the answer carries no obfuscation parameters")
+	}
+	if created.ObfuscationParams.Jmin != 9 || created.ObfuscationParams.S1 != 200 {
+		t.Errorf("the values the request sent were replaced: %+v", created.ObfuscationParams)
+	}
+	if problems := created.ObfuscationParams.Validate(created.MTU); len(problems) > 0 {
+		t.Errorf("the stored set is not legal: %v", problems)
+	}
+}
+
 // A list, a status answer or the result of an edit carries no private key.
 // They live in web_config.json and in the .conf the config endpoints hand out,
 // and the panel never reads them from these payloads - sending them on every

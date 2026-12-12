@@ -24,6 +24,22 @@ func TestCreateServerThroughTheDialog(t *testing.T) {
 	// has already seeded, and the advanced block is where an operator sets it.
 	app.click(".dialog details:first-of-type summary")
 	app.fill("#field-subnet", freeSubnet(t))
+
+	// The reported flow: roll the parameters, then create. The generator
+	// answers every number the form shows, so no field may stay blank - Jmin
+	// and Jmax used to, and the create then answered "Jmin (0) must be in
+	// [1, 65535]".
+	app.click(`.dialog button:has-text("Generate random parameters")`)
+	_, err := app.page.WaitForFunction(`() => {
+		const fields = [...document.querySelectorAll(".dialog .field")];
+		const value = (prefix) => {
+			const field = fields.find((node) => node.querySelector("label")?.textContent.startsWith(prefix));
+			return field ? field.querySelector("input").value : "";
+		};
+		return ["Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4"]
+			.every((name) => value(name) !== "");
+	}`, nil, playwright.PageWaitForFunctionOptions{Timeout: new(float64((15 * time.Second).Milliseconds()))})
+	must(t, err)
 	app.click(".dialog-foot button.filled")
 
 	// The dialog goes away, the list reloads and the new server's own page opens.

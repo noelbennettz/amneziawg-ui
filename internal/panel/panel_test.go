@@ -179,6 +179,28 @@ func TestQRDrawsARefusalBeyondTheFormat(t *testing.T) {
 	}
 }
 
+// The cap the page checks against is the one the format actually holds. Medium
+// error correction stops at 2331 bytes, so drawing a 2953-byte payload at it
+// answered 400 for a config the page had been told fits - the browser showed a
+// broken image instead of a code.
+func TestQRDrawsTheFullPayloadRange(t *testing.T) {
+	p := testPanel(t)
+
+	for _, size := range []int{2331, 2332, qrMaxBytes} {
+		status, contentType, body := fetch(t, p, qrPath+"?data="+strings.Repeat("a", size), nil)
+		if status != 200 {
+			t.Errorf("a %d-byte payload answered %d", size, status)
+			continue
+		}
+		if contentType != "image/png" {
+			t.Errorf("a %d-byte payload answered %q", size, contentType)
+		}
+		if !bytes.HasPrefix(body, []byte("\x89PNG\r\n\x1a\n")) {
+			t.Errorf("the answer to a %d-byte payload is not a PNG", size)
+		}
+	}
+}
+
 // The document is rendered once per language and reused afterwards: the same
 // language answers the same bytes, and a different one answers a different
 // document. Nothing about a page depends on the request beyond its language.

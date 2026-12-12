@@ -211,7 +211,12 @@ func (m *Manager) CreateServer(req api.CreateServerRequest) (*api.Server, error)
 	var obfParams *api.ObfuscationParams
 	if enableObfuscation {
 		if req.ObfuscationParams != nil {
-			obfParams = req.ObfuscationParams
+			// A form that filled in some fields and left the rest alone
+			// sends the set without them, and every missing number reads
+			// back as zero. Complete it from a generated set rather than
+			// handing awg(8) zeros it refuses.
+			completed := completeObfuscationParams(req.ObfuscationParams, generateObfuscationParams(mtu), mtu)
+			obfParams = &completed
 		} else {
 			p := generateObfuscationParams(mtu)
 			obfParams = &p

@@ -36,6 +36,11 @@ const PARAMS = [
 	["PersistentKeepalive", "PersistentKeepalive", "default 25, e.g. 22-30"],
 ];
 
+// WIRE_KEYS is every parameter the generator can answer, in form order. The
+// timing knobs are in it too: the backend leaves them empty (the engine
+// defaults), which is exactly what an empty field means here.
+const WIRE_KEYS = PARAMS.map(([key]) => key);
+
 export function openNewServer(app) {
 	const name = fieldInput(t("Server name"), "", "", { name: "name" });
 	const port = fieldInput(t("Port (1-65535)"), "", t("publish it in docker-compose.yml, or leave it free on the host with host networking"), { name: "port" });
@@ -81,7 +86,7 @@ export function openNewServer(app) {
 		const query = wanted > 0 ? `?mtu=${encodeURIComponent(wanted)}` : "";
 		try {
 			const rolled = await api(`/api/obfuscation-params${query}`);
-			for (const param of ["Jc", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4"]) {
+			for (const param of WIRE_KEYS) {
 				const field = fields.get(param);
 				if (field && rolled[param] != null) field.input.value = String(rolled[param]);
 			}
@@ -167,12 +172,11 @@ export function openNewServer(app) {
 		body.auto_start = autoStart.input.checked;
 		body.obfuscation = obfuscation.input.checked;
 
-		// Only what was filled in: an empty parameter set is how the backend is
-		// told to generate one, and half a set - every number zero because nobody
-		// typed it - is a server the engine would refuse to start.
-		const params = parameters();
-		if (Object.keys(params).length > 2) {
-			body.obfuscation_params = params;
+		// Only what was filled in: an empty field is how the backend is told
+		// to generate that one, and the switches must travel even when no
+		// number was typed, or turning one off would have no effect.
+		if (obfuscation.input.checked) {
+			body.obfuscation_params = parameters();
 		}
 
 		try {
