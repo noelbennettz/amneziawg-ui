@@ -487,9 +487,12 @@ exchange — and `Options.MaxConcurrent` (Go API) moves the line.
     backend and its tests both import: one copy, so the two sides cannot drift
     apart. The AmneziaWG rules live there too — the limits, `Validate` for an
     obfuscation parameter set, `ValidateCPS` for `I1`-`I5`, `GenerateObfuscation`
-    — and the form and the backend call the same copy, so "the form let it
-    through, the server refused" cannot happen. The field captions carry the
-    recommended values, the placeholders the accepted range
+    — and the backend applies them before it writes a config, so a value the
+    engine would refuse comes back as a `400` instead of an interface that will
+    not come up. The form checks only what it can know on its own — a name, a
+    port, a required field — and the parameter set is checked when it is sent.
+    The field captions carry the recommended values, the placeholders the
+    accepted range
 
 ### Directory layout
 
@@ -652,8 +655,7 @@ Content-Type: application/json
     "H1": 1000,
     "H2": 2000,
     "H3": 3000,
-    "H4": 4000,
-    "MTU": 1280
+    "H4": 4000
   }
 }
 ```
@@ -765,8 +767,8 @@ is no reduced mode to ask for and no `awg2`/`awg3` request flag.
 
     Each of them is stored by `awg(8)` as a pair of `uint16`, so both bounds of
     the range must fit `0-65535`, and the second must not be below the first;
-    that is stated in the form's field captions and checked on both the client
-    and the server.
+    the form's field captions state that, and the backend checks it before the
+    config is written.
 
     | Parameter | Engine value (unset) | Recommended range |
     |---|---|---|
@@ -815,7 +817,6 @@ Content-Type: application/json
     "Jc": 8, "Jmin": 8, "Jmax": 80,
     "S1": 50, "S2": 66, "S3": 20, "S4": 16,
     "H1": 1000, "H2": 2000, "H3": 3000, "H4": 4000,
-    "MTU": 1280,
     "ContentPaddingAddition": "0-64",
     "RekeyAfterTime": "100-140",
     "PersistentKeepalive": "22-30",
@@ -2080,9 +2081,8 @@ operator clears that switch.
 
 The `S1`/`S2` bounds depend on the MTU (`S1 ≤ MTU-148`, `S2 ≤ MTU-92`); the
 application checks that, along with the `S1+56 ≠ S2` rule and `S3`/`S4` ≥ 12,
-both in the client (form validation) and on the server — before any
-configuration file is written. The generator keeps every draw inside the
-recommended 15-150 window.
+before any configuration file is written. The generator keeps every draw inside
+the recommended 15-150 window.
 
 The types come from the
 [AmneziaWG parameter reference](https://docs.amnezia.org/documentation/amnezia-wg/):
