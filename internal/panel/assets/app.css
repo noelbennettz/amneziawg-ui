@@ -285,7 +285,6 @@ main[aria-busy="true"] { min-height: 40vh; }
 .card-head h3 { font-size: var(--size-body); font-weight: 600; }
 .card-head .right { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); }
 .card-body { padding: var(--space-4); }
-.card.flush .card-body { padding: 0; }
 
 /* ── Stats ───────────────────────────────────────────────────────────────── */
 
@@ -397,9 +396,7 @@ table.data .sub { font-size: var(--size-sm); color: var(--fg-dim); }
 .badge.ok { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
 .badge.warn { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
 .badge.bad { color: var(--bad); background: var(--bad-soft); border-color: transparent; }
-.badge.accent { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
 .badge.violet { color: var(--violet); background: var(--violet-soft); border-color: transparent; }
-.badge .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 /* A badge the page has nothing to say about is not drawn. The inline-flex above
    would otherwise beat the browser's own rule for the hidden attribute. */
 .badge[hidden] { display: none; }
@@ -566,7 +563,6 @@ input::placeholder { color: var(--fg-dim); }
 	border-top: 1px solid var(--border);
 	flex-wrap: wrap;
 }
-.dialog-foot .spacer { margin-left: auto; }
 
 pre {
 	margin: 0;

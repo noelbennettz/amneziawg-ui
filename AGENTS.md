@@ -139,18 +139,27 @@ of `Accept-Language`, merges the chosen file over English, and fills the
 - **`zh-TW` and `zh-Hans` are the two Chinese files, by tag**, because
   `bestTag` keeps the region and drops the script; `zh-Hant`, `zh-HK` and
   `zh-TW` all land on `zh-TW`, and bare `zh` on `zh-Hans`.
-- The login page and the setup page carry their own six strings in
-  `internal/auth` (`i18n.go`), and `internal/auth/i18n_test.go` keeps them in
-  step with the dictionaries.
+- The login page and the setup page carry their own strings in
+  `internal/auth` (`i18n.go` and `setup.go`) in the same six languages as the
+  dictionaries; `TestAuthStringsCoverEveryLanguage` checks that every language
+  has every field, and the two lists stay in step with `internal/i18n`.
 
 ### The login page
 
-`internal/auth/login.html` is a plain server-rendered form with no JavaScript, so
-its own strings are translated in `internal/auth/i18n.go` from the request's
-`Accept-Language` header (highest q wins, English the fallback, `zh-*` split into
-the two scripts). The page also declares `<html lang>`. Keep the two lists
+`internal/auth/login.html` is a server-rendered form in the panel's shell - the
+same top bar, centred card, tokens and controls as `amneziawg-controller`'s
+sign-in page (and the panel after login). Its own strings live in
+`internal/auth/i18n.go` and are translated from the request's
+`Accept-Language` header (highest q wins, English the fallback, `zh-*` split
+into the two scripts). The page also declares `<html lang>`. Keep the two lists
 (`internal/auth/i18n.go` and `internal/i18n/translation/`) in step: they are the
-same six languages, and `internal/auth/i18n_test.go` fails when they drift.
+same six languages.
+
+The only scripts are two inline blocks for the theme switch. They carry the CSP
+nonce `main.go` passes through `auth.WithNonce`, read and write the panel's
+`localStorage` `theme` key, and are left out when there is no nonce; the form
+works without them. The switch ships `hidden` and the script reveals it, so
+there is no dead control when scripting is off.
 
 ## Controller mode
 
@@ -390,7 +399,8 @@ the hidden `csrf` field on the login form, which the server rotates when the
 session starts. A request that authenticates with an `Authorization` header is
 exempt, because no browser attaches one by itself. Two more things the panel
 answers with, both in `internal/security`: a `Content-Security-Policy` that
-allows the panel's own origin and one inline script by nonce, and
+allows the panel's own origin and its inline blocks by nonce (the panel's
+pre-paint theme and dictionary, the login page's theme blocks), and
 `X-Frame-Options: DENY`, `nosniff`, `no-referrer`.
 
 `internal/audit` writes what an operator needs after the fact — login, logout,

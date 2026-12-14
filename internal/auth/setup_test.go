@@ -171,7 +171,10 @@ func TestSetupPageNeedsTheToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
-	for _, want := range []string{`action="/setup"`, `name="token"`, `name="password"`, `name="confirm"`, `minlength="12"`} {
+	for _, want := range []string{
+		`action="/setup"`, `name="token"`, `name="password"`, `name="confirm"`, `minlength="12"`,
+		`class="shell signed-out"`, `class="topbar"`, `<h2>First start</h2>`, `id="theme"`,
+	} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("the page has no %s", want)
 		}

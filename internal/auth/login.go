@@ -61,6 +61,9 @@ type pageData struct {
 	Expired bool
 	// Problem is what was wrong with the password that was submitted.
 	Problem string
+	// Nonce is the CSP nonce the page's inline theme blocks carry. Empty
+	// leaves them out, which keeps the form working without a script.
+	Nonce string
 }
 
 // showLogin renders the form. Someone who is already logged in is sent on
@@ -208,8 +211,9 @@ func (a *Auth) logout(c fiber.Ctx) error {
 // render writes the page with an explicit status, in the language the request
 // asked for.
 func (a *Auth) render(c fiber.Ctx, status int, data pageData) error {
+	text := loginTextFor(c.Get(fiber.HeaderAcceptLanguage))
 	if data.Setup == nil {
-		data.Text = loginTextFor(c.Get(fiber.HeaderAcceptLanguage))
+		data.Text = text
 		// The second factor is a property of the guard, not of the caller:
 		// every render decides it here, so a failure page can never offer a
 		// field the panel does not check, or hide one it does.
@@ -219,7 +223,13 @@ func (a *Auth) render(c fiber.Ctx, status int, data pageData) error {
 			// right one.
 			data.Text.Error = data.Text.ErrorCode
 		}
+	} else {
+		// The first-run page shares the top bar and the theme switch, so it
+		// carries the theme label even though the rest of its wording is
+		// setupText's.
+		data.Text.Theme = text.Theme
 	}
+	data.Nonce = a.nonce
 
 	var page bytes.Buffer
 	if err := loginTemplate.Execute(&page, data); err != nil {

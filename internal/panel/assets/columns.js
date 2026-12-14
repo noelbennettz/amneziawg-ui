@@ -244,7 +244,6 @@ function handshakeCell(app, client) {
 
 	return el("span", { class: "mono", "data-client": client.id },
 		el("span", {
-			class: "badge-dot",
 			style: `display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:6px;background:${online ? "var(--ok)" : "var(--border-strong)"}`,
 		}),
 		data && data.last_handshake ? data.last_handshake : "—",

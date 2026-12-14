@@ -623,6 +623,40 @@ func TestPublicPathsNeedNoCredentials(t *testing.T) {
 	}
 }
 
+// The login page is drawn in the panel's shell - the same top bar, card and
+// controls as the panel after login and as amneziawg-controller's sign-in page -
+// and its theme switch carries the nonce when the deployment sets one.
+func TestLoginPageIsDrawnInThePanelsShell(t *testing.T) {
+	app := newTestApp(t, WithNonce("bm9uY2U"))
+	page := body(t, get(t, app, LoginPath, nil, nil))
+
+	for _, want := range []string{
+		`data-theme="dark"`,
+		`class="shell signed-out"`,
+		`class="topbar"`,
+		`class="signin"`,
+		`class="card"`,
+		`id="theme"`,
+		`class="filled"`,
+		`nonce="bm9uY2U"`,
+		`localStorage.getItem("theme")`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the login page does not contain %q", want)
+		}
+	}
+	if !strings.Contains(page, `class="brand-sub"`) {
+		t.Error("the login page has no brand pill in the top bar")
+	}
+
+	// Without a nonce the inline theme block is left out, so a page served
+	// with no CSP is not carrying a script the browser cannot run anyway.
+	plain := body(t, get(t, newTestApp(t), LoginPath, nil, nil))
+	if strings.Contains(plain, "<script") {
+		t.Error("the login page carries a script without a nonce")
+	}
+}
+
 func TestUnloggedInNavigationIsRedirected(t *testing.T) {
 	app := newTestApp(t)
 

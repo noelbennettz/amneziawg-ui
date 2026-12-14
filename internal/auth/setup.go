@@ -20,7 +20,9 @@ const MinSetupPasswordLength = 12
 // one - even though both pages are drawn from the same template.
 type setupText struct {
 	// Lang is what the page declares in <html lang="...">.
-	Lang     string
+	Lang string
+	// Title is the page's heading and the top bar's name.
+	Title    string
 	Intro    string
 	Username string
 	Password string
@@ -44,6 +46,7 @@ type setupText struct {
 var setupTexts = map[string]setupText{
 	"en": {
 		Lang:     "en",
+		Title:    "First start",
 		Intro:    "No admin password is set yet. Choose one here to finish the first run. The link that brought you here works once and expires an hour after it was printed.",
 		Username: "Admin username",
 		Password: "New password (at least 12 characters)",
@@ -57,6 +60,7 @@ var setupTexts = map[string]setupText{
 	},
 	"ru": {
 		Lang:     "ru",
+		Title:    "Первый запуск",
 		Intro:    "Пароль администратора ещё не задан. Задайте его здесь, чтобы завершить первый запуск. Ссылка, по которой вы пришли, действует один раз и истекает через час после вывода.",
 		Username: "Имя администратора",
 		Password: "Новый пароль (не короче 12 символов)",
@@ -70,6 +74,7 @@ var setupTexts = map[string]setupText{
 	},
 	"fr": {
 		Lang:     "fr",
+		Title:    "Premier démarrage",
 		Intro:    "Aucun mot de passe administrateur n'est défini. Choisissez-en un ici pour terminer le premier démarrage. Le lien qui vous a amené ici ne sert qu'une fois et expire une heure après son affichage.",
 		Username: "Nom d'administrateur",
 		Password: "Nouveau mot de passe (12 caractères minimum)",
@@ -83,6 +88,7 @@ var setupTexts = map[string]setupText{
 	},
 	"es": {
 		Lang:     "es",
+		Title:    "Primer arranque",
 		Intro:    "Todavía no hay contraseña de administrador. Elige una aquí para terminar el primer arranque. El enlace que te trajo aquí sirve una sola vez y caduca una hora después de mostrarse.",
 		Username: "Nombre de administrador",
 		Password: "Contraseña nueva (12 caracteres como mínimo)",
@@ -96,6 +102,7 @@ var setupTexts = map[string]setupText{
 	},
 	"zh-Hans": {
 		Lang:     "zh-Hans",
+		Title:    "首次启动",
 		Intro:    "尚未设置管理员密码。在这里设置一个以完成首次启动。带你来到这里的链接只能使用一次，并在打印一小时后失效。",
 		Username: "管理员用户名",
 		Password: "新密码（至少 12 个字符）",
@@ -109,6 +116,7 @@ var setupTexts = map[string]setupText{
 	},
 	"zh-TW": {
 		Lang:     "zh-TW",
+		Title:    "首次啟動",
 		Intro:    "尚未設定管理員密碼。在這裡設定一個以完成首次啟動。帶你來到這裡的連結只能使用一次，並在印出一小時後失效。",
 		Username: "管理員使用者名稱",
 		Password: "新密碼（至少 12 個字元）",

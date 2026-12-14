@@ -182,6 +182,9 @@ func main() {
 		auth.WithTrustProxy(settings.TrustProxy),
 		auth.WithTOTP(secondFactor),
 		auth.WithSetup(setup),
+		// The login page's inline theme block carries the same nonce as the
+		// panel's document, so one CSP covers both pages.
+		auth.WithNonce(nonce),
 		// The token a central control panel uses instead of the admin
 		// password. The guard checks the secret; httpapi.ControllerAllowed
 		// decides which routes it reaches, so the scope lives next to the

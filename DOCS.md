@@ -414,18 +414,18 @@ exchange — and `Options.MaxConcurrent` (Go API) moves the line.
     signed session cookie, the per-address login limiter
     (`WEB_UI_LOGIN_RATE_LIMIT`), the login page embedded from
     `internal/auth/login.html` (the first-run page is the same document with
-    `pageData.Setup` set, and its six translations live in `setup.go`), the
-    double-submit CSRF token and the middleware that lets `/status`, `/login`,
-    `/logout` and `/setup` through and answers everything else — see
-    [Security](#security)
+    `pageData.Setup` set; the wording for both lives in `i18n.go` and
+    `setup.go` across the six languages), the double-submit CSRF token and the
+    middleware that lets `/status`, `/login`, `/logout` and `/setup` through
+    and answers everything else — see [Security](#security)
 *   `internal/adminpw` — the admin credential: the argon2id hash format, the
     `admin.hash` file on the config volume, the login name and its `admin.user`
     file, the one-time setup token a first start prints (its digest in
     `setup-pending`, removed the moment a password is set), and the
     `hash-password` / `reset-password` subcommands
 *   `internal/security` — the response headers: the CSP and the nonce the
-    loading page carries, `X-Frame-Options`, `nosniff`, `Referrer-Policy`, and
-    `Strict-Transport-Security` on a TLS response
+    panel's document and the login page carry, `X-Frame-Options`, `nosniff`,
+    `Referrer-Policy`, and `Strict-Transport-Security` on a TLS response
 *   `internal/audit` — the opt-in security log (`WEB_UI_AUDIT_LOG`): logins,
     logouts, rejected writes, a controller call outside its token's scope and
     API changes as JSON lines, kept to a window of time
@@ -2556,22 +2556,20 @@ A browser that asks for any guarded path is redirected (`303`) to
 in. The same document is the first-run page: with `pageData.Setup` set it asks
 for a new password twice instead of a login (see
 [The admin password and login name](#the-admin-password-and-login-name)). It is a single server-rendered HTML
-document embedded in the
-binary from `internal/auth/login.html`: no JavaScript and no external assets, so
-it renders on a host with no route to the internet. It is drawn in the panel's
-palette (background `#09090b`, card `#131316`, filled inputs `#1a1a1e`, text
-`#ededf0`, the 12px card radius), which is what makes the form and the panel
-after it look like one thing. The form is dark whatever the panel's theme is:
-the theme is a choice made inside the panel, and there is nothing to choose on
-this page yet.
+document embedded in the binary from `internal/auth/login.html`, with no
+external assets, so it renders on a host with no route to the internet.
 
-The one accent on the page is the *Sign in* button, and it carries the panel's
-`#4f7cff` with white on it - the same blue the panel's filled buttons and its
-chart use, so the two pages lead with the same colour. The page also paints `html` as well as `body` with
-`#09090b`, declares `color-scheme: dark` (the scrollbar, the overscroll area and
-the controls the browser draws itself are otherwise light) and sizes itself with
-`100dvh` where it is known — the same three things the panel's document does for
-itself in `internal/panel/page.html`.
+The page uses the same shell and components as the panel after login and as
+`amneziawg-controller`'s sign-in page: a 52px top bar with the brand and a
+theme switch, a centred card (`max-width: 380px`, 1px border, 12px radius), the
+panel's tokens in the dark and light schemes, labels above the inputs, and the
+panel's 30px filled accent button. Its `<html lang>`, `color-scheme`,
+`theme-color` and `100dvh` rules match `internal/panel/page.html`. The theme
+switch writes the panel's `theme` key in `localStorage` and flips `data-theme`,
+so a choice made before signing in is the one the panel opens in. The two
+inline theme blocks carry the same CSP nonce as the panel's document
+(`auth.WithNonce` in `main.go`); without a nonce they are left out and the
+form still works, as it does with scripting off.
 
 The form posts the login name and the password. The pair is checked in constant
 time against the name in force and the argon2id hash the panel holds — the name
@@ -2680,11 +2678,12 @@ response that arrived over TLS — the panel's own listener, or a proxy that sen
 because a browser ignores it there and a proxy is the right place for it.
 
 The policy allows the panel's own origin and nothing else. Scripts are the
-page's own modules plus the one inline block each document carries under
-`nonce` — the theme choice before first paint, and the dictionary block the
-renderer reads. A server started without a nonce (a development run) leaves the
-attribute off and the policy falls back to `'unsafe-inline'`, so the page still
-runs.
+page's own modules plus the inline blocks under `nonce` — the panel's theme
+choice before first paint and the dictionary block the renderer reads, and the
+login page's two theme blocks (the pre-paint choice and the switch that writes
+it). A server started without a nonce (a development run) leaves the attribute
+off and the policy falls back to `'unsafe-inline'`, so the panel still runs;
+the login page's theme blocks are omitted and its form works without them.
 
 `style-src` keeps `'unsafe-inline'` because the renderer sets style attributes —
 a quota's bar width, a column's alignment — and those cannot be nonce'd. `frame-ancestors 'none'` and `X-Frame-Options: DENY` keep

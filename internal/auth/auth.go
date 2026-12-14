@@ -103,6 +103,9 @@ type Auth struct {
 	setup *adminpw.Setup
 	// totp is the optional second factor, nil when none is configured.
 	totp *totp.Key
+	// nonce is the CSP nonce the login page's inline theme blocks carry; empty
+	// leaves them out, so a deployment that sets no policy still works.
+	nonce string
 	// token is the controller token a central control panel authenticates
 	// with instead of the admin password; empty when none is configured.
 	token string
@@ -189,6 +192,13 @@ func WithLoginRateLimit(enabled bool) Option {
 // attempt and walk straight past the limiter.
 func WithTrustProxy(enabled bool) Option {
 	return func(a *Auth) { a.trustProxy = enabled }
+}
+
+// WithNonce is the CSP nonce the login page's inline theme blocks carry. The
+// panel's document is drawn with the same value by internal/panel, so the two
+// pages share one policy and one theme choice.
+func WithNonce(nonce string) Option {
+	return func(a *Auth) { a.nonce = nonce }
 }
 
 // WithSetup hands the guard the pending first run. While its pending file

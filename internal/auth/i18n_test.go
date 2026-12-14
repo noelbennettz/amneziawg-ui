@@ -4,11 +4,76 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+
+	"amneziawg-web-ui/internal/i18n"
 )
+
+// Both pages speak every language the panel carries, and every field they draw
+// is filled in: a missing tag would serve English on a page that has a
+// translation, and an empty field would render a blank label.
+func TestAuthStringsCoverEveryLanguage(t *testing.T) {
+	for _, lang := range i18n.Languages {
+		login, ok := loginTexts[lang]
+		if !ok {
+			t.Errorf("loginTexts has no %q", lang)
+			continue
+		}
+		for name, value := range map[string]string{
+			"Username":  login.Username,
+			"Password":  login.Password,
+			"Code":      login.Code,
+			"SignIn":    login.SignIn,
+			"Intro":     login.Intro,
+			"Theme":     login.Theme,
+			"Error":     login.Error,
+			"ErrorCode": login.ErrorCode,
+			"TooMany":   login.TooMany,
+		} {
+			if value == "" {
+				t.Errorf("loginTexts[%q].%s is empty", lang, name)
+			}
+		}
+
+		setup, ok := setupTexts[lang]
+		if !ok {
+			t.Errorf("setupTexts has no %q", lang)
+			continue
+		}
+		for name, value := range map[string]string{
+			"Title":    setup.Title,
+			"Intro":    setup.Intro,
+			"Username": setup.Username,
+			"Password": setup.Password,
+			"Repeat":   setup.Repeat,
+			"Save":     setup.Save,
+			"Expired":  setup.Expired,
+			"BadUser":  setup.BadUser,
+			"TooShort": setup.TooShort,
+			"Mismatch": setup.Mismatch,
+			"TooMany":  setup.TooMany,
+		} {
+			if value == "" {
+				t.Errorf("setupTexts[%q].%s is empty", lang, name)
+			}
+		}
+	}
+
+	for lang := range loginTexts {
+		if !slices.Contains(i18n.Languages, lang) {
+			t.Errorf("loginTexts has an extra language %q", lang)
+		}
+	}
+	for lang := range setupTexts {
+		if !slices.Contains(i18n.Languages, lang) {
+			t.Errorf("setupTexts has an extra language %q", lang)
+		}
+	}
+}
 
 // The page in front of the panel speaks the browser's language, the same six
 // the Fyne bundle is translated into. The header is what a browser sends: a
@@ -53,7 +118,7 @@ func TestLoginTextFor(t *testing.T) {
 	}
 }
 
-// The four strings and the lang attribute reach the page. A Chinese browser
+// The labels and the lang attribute reach the page. A Chinese browser
 // gets Chinese labels, and the error after a wrong pair is in the same
 // language as the form around it.
 func TestLoginPageSpeaksTheBrowsersLanguage(t *testing.T) {
