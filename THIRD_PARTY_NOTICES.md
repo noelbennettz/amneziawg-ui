@@ -32,7 +32,7 @@ licence and its upstream, which is where the text comes from. `apk info -a
 | Component | Version | Licence | Source |
 | --- | --- | --- | --- |
 | AmneziaWG Web UI (`/usr/bin/api`, the panel inside it) | the image's build, see the dated tag | AGPL-3.0 | this repository |
-| amneziawg-go (`/usr/bin/proxy`, the userspace tunnel engine) | `v3.1.20260828` | MIT | <https://github.com/amnezia-vpn/amneziawg-go/tree/v3.1.20260828> |
+| amneziawg-go (`/usr/bin/proxy`, the userspace tunnel engine) | `v3.1.20261116` | MIT | <https://github.com/amnezia-vpn/amneziawg-go/tree/v3.1.20261116> |
 | amneziawg-tools, `awg` and `awg-quick` (`/usr/bin/awg`, `/usr/bin/awg-quick`) | `v3.1.20260812` | GPL-2.0 | <https://github.com/amnezia-vpn/amneziawg-tools/tree/v3.1.20260812> |
 
 `amneziawg-go` is a pure-Go program started as its own process, and `awg` /

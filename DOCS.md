@@ -98,13 +98,19 @@ What the application does for you automatically:
 The two switches below arrived in a follow-up to header protection. They sit in
 the `[Interface]` section like the rest; the earlier parameters are unchanged:
 
-*   **`RandomTrailers`** — appends a random number of bytes to the end of every
-    packet, guided by the peer's "UDP window", which the engine derives from
-    traffic that already passed. Handshake messages carry no constant size on
-    the wire; in 3.0 their length was fixed, and therefore fingerprintable.
+*   **`RandomTrailers`** — appends a random number of bytes to every packet,
+    guided by the peer's "UDP window", which the engine derives from traffic
+    that already passed. On a handshake packet the trailer is random data after
+    the message; on a transport packet it is zeroes inside the encrypted
+    payload. `ContentPaddingAddition`, when set, takes priority for transport
+    packets, so the trailer is then added to handshake packets only. Handshake
+    messages carry no constant size on the wire; in 3.0 their length was fixed,
+    and therefore fingerprintable.
 *   **`DisableCookies`** — the interface never answers with a cookie reply and
-    skips the MAC2 check under load entirely, so the cookie exchange disappears
-    as a signature (and as a surface for reflection attacks).
+    skips the whole under-load branch on the receiving side: the MAC2 check, the
+    cookie replies and the handshake rate limiting. The cookie exchange
+    disappears as a signature (and as a surface for reflection attacks); the
+    trade-off is that nothing rate-limits handshake floods while the flag is on.
 
 **`RandomTrailers` is the one obfuscation setting that must match on both
 sides.** The receiver accepts an oversized handshake only when the flag is on
@@ -795,7 +801,7 @@ is no reduced mode to ask for and no `awg2`/`awg3` request flag.
     | Parameter | Type | Default | Notes |
     |---|---|---|---|
     | `RandomTrailers` | bool | `true` | A random "trailer" on every packet; **must match on server and client** |
-    | `DisableCookies` | bool | `true` | Never send a cookie reply, skip the MAC2 checks under load |
+    | `DisableCookies` | bool | `true` | Never send a cookie reply; the under-load MAC2 check and handshake rate limiting are skipped |
 
     Pass `"RandomTrailers": false` (and/or `"DisableCookies": false`) in
     `obfuscation_params` to leave them off. A disabled flag is written as *the
@@ -2076,7 +2082,7 @@ operator clears that switch.
 | `H1`-`H4` | Unique, 1-4294967295 | 1/2/3/4 | The message-type field values for handshake-init/response/cookie/transport |
 | `HeaderProtectionKey` | 32 bytes in base64 | generated automatically | The AmneziaWG 3.0 header protection key; must match on server and client |
 | `RandomTrailers` | bool | `true` | A random "trailer" on every packet; must match on server and client |
-| `DisableCookies` | bool | `true` | Never send a cookie reply, skip the MAC2 checks under load |
+| `DisableCookies` | bool | `true` | Never send a cookie reply; the under-load MAC2 check and handshake rate limiting are skipped |
 | `MTU` | 1280-1440 | 1280 | MTU of the tunnel interface |
 
 The `S1`/`S2` bounds depend on the MTU (`S1 ≤ MTU-148`, `S2 ≤ MTU-92`); the
@@ -2176,9 +2182,11 @@ reject.
     uses them is accepted rather than refused.
 *   The application parses the value by the same rules as `newObfChain` in
     `amneziawg-go` — in the form and on the server, before the config is
-    written. It is stricter than the engine in exactly one place: a non-empty
-    value with no tags at all is accepted upstream and silently sends no packet
-    at all, which can only ever be a typo.
+    written. It is stricter than the engine in two places: a non-empty value
+    with no tags at all is accepted upstream and silently sends no packet at
+    all, which can only ever be a typo; and the byte count `N` is capped at 1000
+    here, while the engine accepts any non-negative count (both refuse a
+    negative one).
 *   The packet size is limited by the path, not by the tags: "If the final size
     of any packet exceeds system MTU, it would be fractured into fragments,
     which looks suspicious". Keep it at about 1472 bytes or less. The default

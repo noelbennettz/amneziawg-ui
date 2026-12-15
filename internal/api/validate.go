@@ -49,7 +49,8 @@ const (
 	MinHeader = 1
 	MaxHeader = 4294967295
 
-	// MaxCPSCount is the ceiling the docs put on <r>, <rc> and <rd>.
+	// MaxCPSCount caps the byte count of <r>, <rc> and <rd>. It is this
+	// application's ceiling: amneziawg-go accepts any non-negative count.
 	MaxCPSCount = 1000
 )
 
