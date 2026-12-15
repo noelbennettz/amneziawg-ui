@@ -2087,8 +2087,9 @@ operator clears that switch.
 
 The `S1`/`S2` bounds depend on the MTU (`S1 ≤ MTU-148`, `S2 ≤ MTU-92`); the
 application checks that, along with the `S1+56 ≠ S2` rule and `S3`/`S4` ≥ 12,
-before any configuration file is written. The generator keeps every draw inside
-the recommended 15-150 window.
+before any configuration file is written. The generator keeps every padding draw
+inside the recommended 15-150 window and rolls `Jc` in 1-4 (see
+[Jc, Jmin, Jmax](#jc-jmin-jmax-junk-packets)).
 
 The types come from the
 [AmneziaWG parameter reference](https://docs.amnezia.org/documentation/amnezia-wg/):
@@ -2141,6 +2142,11 @@ reject.
 *   A lower `Jc` means fewer junk packets (better throughput, weaker
     obfuscation); a higher `Jc` means more junk packets (stronger obfuscation,
     a little more overhead). The 4-12 range is what is usually recommended.
+*   The application's generator rolls `Jc` in 1-4 rather than in the
+    recommended 4-12: the junk burst is client-only and goes out before the
+    handshake, so a generated set keeps it short. An explicit `Jc` and an
+    imported one keep exactly the value they carry — the accepted range is
+    still 0-65535.
 
 #### S1-S4 (message padding)
 
@@ -2190,7 +2196,9 @@ reject.
 *   The packet size is limited by the path, not by the tags: "If the final size
     of any packet exceeds system MTU, it would be fractured into fragments,
     which looks suspicious". Keep it at about 1472 bytes or less. The default
-    `I1` shipped here is 1200 static bytes.
+    `I1` shipped here is `<r 900>`: 900 random bytes built at send time. Seven
+    characters of text, so a client config carrying it stays inside the QR code
+    limit.
 *   **These belong to the client, not to both sides.** Only the side that
     initiates the handshake sends them, so they are never written into the
     server config — only into client configs and into the `vpn://` link. The

@@ -30,6 +30,11 @@ func TestGenerateObfuscationAlwaysValidates(t *testing.T) {
 					t.Fatalf("MTU %d: headers should stay at the standard types, got %d/%d/%d/%d",
 						mtu, p.H1, p.H2, p.H3, p.H4)
 				}
+				// The junk burst is client-only and precedes the handshake:
+				// the generator keeps its count short.
+				if p.Jc < 1 || p.Jc > MaxGeneratedJc {
+					t.Fatalf("MTU %d: generated Jc %d outside 1-%d", mtu, p.Jc, MaxGeneratedJc)
+				}
 				// The key is the backend's to generate, from a cryptographic
 				// source; the generator must not hand one out.
 				if p.HeaderProtectionKey != "" {

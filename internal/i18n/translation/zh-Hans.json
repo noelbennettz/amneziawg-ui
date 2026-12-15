@@ -282,6 +282,7 @@
   "expired": "已到期",
   "expiring or out of traffic": "即将到期或流量用尽",
   "expiry must look like {{.Layout}}": "到期时间必须形如 {{.Layout}}",
+  "generated 1-4, e.g. 4": "生成 1-4，例如 4",
   "handshake: {{.When}}": "握手：{{.When}}",
   "host or address clients connect to; empty follows the detected public IP": "客户端连接的主机或地址；留空则跟随检测到的公网 IP",
   "in {{.When}}": "{{.When}}后",

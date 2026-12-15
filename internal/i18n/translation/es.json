@@ -282,6 +282,7 @@
   "expired": "caducado",
   "expiring or out of traffic": "caducan o sin tráfico",
   "expiry must look like {{.Layout}}": "la caducidad debe tener el formato {{.Layout}}",
+  "generated 1-4, e.g. 4": "generado 1-4, p. ej. 4",
   "handshake: {{.When}}": "handshake: {{.When}}",
   "host or address clients connect to; empty follows the detected public IP": "Host o dirección a la que se conectan los clientes; vacío sigue la IP pública detectada",
   "in {{.When}}": "en {{.When}}",

@@ -282,6 +282,7 @@
   "expired": "срок истёк",
   "expiring or out of traffic": "истекают или исчерпали трафик",
   "expiry must look like {{.Layout}}": "срок должен выглядеть как {{.Layout}}",
+  "generated 1-4, e.g. 4": "генерируется 1-4, например 4",
   "handshake: {{.When}}": "рукопожатие: {{.When}}",
   "host or address clients connect to; empty follows the detected public IP": "Хост или адрес, к которому подключаются клиенты; пусто - следует за обнаруженным публичным IP",
   "in {{.When}}": "через {{.When}}",

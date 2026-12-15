@@ -282,6 +282,7 @@
   "expired": "expired",
   "expiring or out of traffic": "expiring or out of traffic",
   "expiry must look like {{.Layout}}": "expiry must look like {{.Layout}}",
+  "generated 1-4, e.g. 4": "generated 1-4, e.g. 4",
   "handshake: {{.When}}": "handshake: {{.When}}",
   "host or address clients connect to; empty follows the detected public IP": "host or address clients connect to; empty follows the detected public IP",
   "in {{.When}}": "in {{.When}}",

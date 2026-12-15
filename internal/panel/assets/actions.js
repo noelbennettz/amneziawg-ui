@@ -394,8 +394,8 @@ function localInput(epochSeconds) {
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-// shorten keeps a default readable in a placeholder: the shipped I1 is 1200
-// bytes of hex, and the first 40 characters still say which value it is.
+// shorten keeps a long default readable in a placeholder: the first 40
+// characters still say which value it is.
 function shorten(value, max = 40) {
 	return value.length > max ? `${value.slice(0, max)}…` : value;
 }

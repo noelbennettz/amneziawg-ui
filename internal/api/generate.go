@@ -14,6 +14,13 @@ const (
 	MaxRecommendedPadding = 150
 	AssumedPathMTU        = 1500
 	TransportPacketBytes  = 60
+
+	// MaxGeneratedJc is the ceiling the generator puts on Jc. The upstream
+	// recommendation is 4-12, but the junk burst is client-only and goes out
+	// before the handshake, so the generated set keeps it short. The accepted
+	// range stays 0-65535: an explicit value or an imported config is not
+	// clamped.
+	MaxGeneratedJc = 4
 )
 
 // GenerateObfuscation rolls a full AmneziaWG 3.1 parameter set that passes
@@ -24,9 +31,10 @@ const (
 // that could be randomised: the standard message types for H1-H4, because
 // header protection encrypts the type field itself and custom headers add
 // nothing an observer can see, and the recommended 8/80 junk packet sizes. Jc
-// and the four paddings are the numbers left to chance, which is where the
-// docs put them; distinctPaddings asks for four separate padding values, which
-// is what both callers of this function use by default.
+// and the four paddings are the numbers left to chance; Jc stays in 1-4 so a
+// generated server's junk burst is short, and distinctPaddings asks for four
+// separate padding values, which is what both callers of this function use by
+// default.
 //
 // MTU and HeaderProtectionKey are left alone: the caller knows the first, and
 // the key has to come from a cryptographic source rather than from here.
@@ -34,7 +42,7 @@ func GenerateObfuscation(mtu int, distinctPaddings bool) *ObfuscationParams {
 	s1, s2, s3, s4 := RecommendedPaddings(mtu, distinctPaddings)
 
 	return &ObfuscationParams{
-		Jc:             randomBetween(4, 12),
+		Jc:             randomBetween(1, MaxGeneratedJc),
 		Jmin:           8,
 		Jmax:           80,
 		S1:             s1,

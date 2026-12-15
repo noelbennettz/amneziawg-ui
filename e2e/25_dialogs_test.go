@@ -140,11 +140,11 @@ func TestTheDialogsSayWhatTheyGenerate(t *testing.T) {
 		text, _ := value.(string)
 		return text
 	}
-	if got := i1("placeholder"); !strings.HasPrefix(got, "server default: <b 0x") {
+	if got := i1("placeholder"); got != "server default: <r 900>" {
 		t.Errorf("the I1 field says %q instead of the default it falls back to", got)
 	}
 	app.click(".dialog button:has-text('Use the server defaults')")
-	if got := i1("value"); !strings.HasPrefix(got, "<b 0x") || len(got) < 100 {
+	if got := i1("value"); got != "<r 900>" {
 		t.Errorf("the defaults button wrote %q", got)
 	}
 

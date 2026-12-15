@@ -16,7 +16,7 @@ import { fieldInput, fieldSwitch } from "./fields.js";
 // the caption, and the line under the field. Every one of them is optional - an
 // empty field is the value the backend generates.
 const PARAMS = [
-	["Jc", "Jc (recommended 4-12)", "default 5, e.g. 4-7"],
+	["Jc", "Jc (recommended 4-12)", "generated 1-4, e.g. 4"],
 	["Jmin", "Jmin (recommended 8)", "default 10, e.g. 8-12"],
 	["Jmax", "Jmax (recommended 80)", "default 50, e.g. 40-60"],
 	["S1", "S1 (recommended 15-150)", "default 18, e.g. 14-20"],
