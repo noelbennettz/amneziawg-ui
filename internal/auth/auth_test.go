@@ -110,15 +110,15 @@ func TestCheck(t *testing.T) {
 func TestSessionRoundTrip(t *testing.T) {
 	a := newTestAuth()
 	now := time.Unix(testNow, 0)
-	token := a.issue(now)
+	token := testIssue(a, now)
 
-	if !a.sessionValid(token, now) {
+	if !testSessionValid(a, token, now) {
 		t.Fatal("a token just issued is not valid")
 	}
-	if !a.sessionValid(token, now.Add(SessionTTL-1)) {
+	if !testSessionValid(a, token, now.Add(SessionTTL-1)) {
 		t.Fatal("the token is invalid one second before it expires")
 	}
-	if a.sessionValid(token, now.Add(SessionTTL)) {
+	if testSessionValid(a, token, now.Add(SessionTTL)) {
 		t.Fatal("the token is valid at its expiry")
 	}
 }
@@ -126,7 +126,7 @@ func TestSessionRoundTrip(t *testing.T) {
 func TestSessionRejectsForgery(t *testing.T) {
 	a := newTestAuth()
 	now := time.Unix(testNow, 0)
-	token := a.issue(now)
+	token := testIssue(a, now)
 	payload, signature, _ := strings.Cut(token, ".")
 
 	// A later expiry under the old signature: the MAC is what stops this.
@@ -144,7 +144,7 @@ func TestSessionRejectsForgery(t *testing.T) {
 	}
 
 	for name, candidate := range cases {
-		if a.sessionValid(candidate, now) {
+		if testSessionValid(a, candidate, now) {
 			t.Errorf("%s: accepted %q", name, candidate)
 		}
 	}
@@ -152,22 +152,22 @@ func TestSessionRejectsForgery(t *testing.T) {
 
 func TestSessionEndsWithThePassword(t *testing.T) {
 	now := time.Unix(testNow, 0)
-	token := newTestAuth().issue(now)
+	token := testIssue(newTestAuth(), now)
 
 	// Another password is another signing key, so every session minted under
 	// the old one stops being accepted the moment it is changed.
 	other := New(fixedUser(testUser), testStore(mustHash("another password")))
-	if other.sessionValid(token, now) {
+	if testSessionValid(other, token, now) {
 		t.Fatal("a token signed with the old password is still valid")
 	}
 }
 
 func TestSessionIsBoundToTheUser(t *testing.T) {
 	now := time.Unix(testNow, 0)
-	token := newTestAuth().issue(now)
+	token := testIssue(newTestAuth(), now)
 
 	renamed := New(fixedUser("someone-else"), testStore(testHash))
-	if renamed.sessionValid(token, now) {
+	if testSessionValid(renamed, token, now) {
 		t.Fatal("the token of another user name is valid")
 	}
 }
@@ -1129,14 +1129,14 @@ func TestSessionsAreDistinctAndLegacyTokensSurvive(t *testing.T) {
 	a := newTestAuth()
 	now := time.Unix(testNow, 0)
 
-	first, second := a.issue(now), a.issue(now)
+	first, second := testIssue(a, now), testIssue(a, now)
 	if first == second {
 		t.Error("two logins in the same second produced the same token")
 	}
 
 	payload := testUser + "|" + strconv.FormatInt(now.Add(SessionTTL).Unix(), 10)
 	legacy := base64url(payload) + "." + a.sign(payload)
-	if !a.sessionValid(legacy, now) {
+	if !testSessionValid(a, legacy, now) {
 		t.Error("a token without the nonce was rejected")
 	}
 }
@@ -1212,17 +1212,17 @@ func TestChangingTheTOTPSecretEndsEverySession(t *testing.T) {
 
 	issuer := New(fixedUser(testUser), testStore(testHash), WithTOTP(&first))
 	issuer.now = func() time.Time { return now }
-	token := issuer.issue(now)
+	token := testIssue(issuer, now)
 
 	same := New(fixedUser(testUser), testStore(testHash), WithTOTP(&first))
 	same.now = func() time.Time { return now }
-	if !same.sessionValid(token, now) {
+	if !testSessionValid(same, token, now) {
 		t.Error("the same secret rejected its own session")
 	}
 
 	changed := New(fixedUser(testUser), testStore(testHash), WithTOTP(&second))
 	changed.now = func() time.Time { return now }
-	if changed.sessionValid(token, now) {
+	if testSessionValid(changed, token, now) {
 		t.Error("a session signed with the old TOTP secret is still accepted")
 	}
 }
@@ -1253,7 +1253,7 @@ func TestBlockedAddressIsToldToWaitOnTheLoginPage(t *testing.T) {
 	for range 5 {
 		guard.limiter.fail("0.0.0.0")
 	}
-	cookie := &http.Cookie{Name: CookieName, Value: guard.issue(time.Unix(testNow, 0))}
+	cookie := &http.Cookie{Name: CookieName, Value: testIssue(guard, time.Unix(testNow, 0))}
 	if resp := get(t, app, "/api/system/status", cookie, nil); resp.StatusCode != fiber.StatusOK {
 		t.Errorf("an existing session from a blocked address = %d, want 200", resp.StatusCode)
 	}

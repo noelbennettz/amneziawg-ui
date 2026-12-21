@@ -23,7 +23,12 @@ export function renderOverview(app) {
 		stat(t("Public address"), publicAddress(app), t("what new configs dial"), "globe"),
 	);
 
-	const traffic = createTrafficCard();
+	// An account whose role leaves out servers or traffic gets no empty
+	// gauges or chart it could never fill: the page only draws what it may
+	// read.
+	const canServers = app.can("servers.view");
+	const canTraffic = app.can("traffic.view");
+	const traffic = canTraffic ? createTrafficCard() : null;
 
 	// Only the refresh: a server is created from the Servers page, which is
 	// where the rest of its life is run. The overview reads.
@@ -37,14 +42,17 @@ export function renderOverview(app) {
 
 	const view = el("div", { style: "display:flex;flex-direction:column;gap:var(--space-5)" },
 		head,
-		stats,
-		traffic.el,
+		canServers ? stats : null,
+		traffic ? traffic.el : null,
+		!canServers && !canTraffic
+			? el("div", { class: "empty" }, el("p", { text: t("This account has no server or traffic pages. The sidebar lists the pages its role includes.") }))
+			: null,
 	);
 
 	return {
 		el: view,
 		title: t("Overview"),
-		applyTraffic: (snapshot) => traffic.apply(snapshot),
+		applyTraffic: traffic ? (snapshot) => traffic.apply(snapshot) : null,
 	};
 }
 

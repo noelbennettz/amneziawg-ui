@@ -12,19 +12,42 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"golang.org/x/crypto/acme/autocert"
 
+	"amneziawg-web-ui/internal/accounts"
 	"amneziawg-web-ui/internal/api"
+	"amneziawg-web-ui/internal/auth"
 	"amneziawg-web-ui/internal/config"
 	"amneziawg-web-ui/internal/manager"
 )
 
 // Handlers holds dependencies for HTTP request handlers.
 type Handlers struct {
-	mgr *manager.Manager
+	mgr      *manager.Manager
+	accounts *accounts.Store
+	guard    *auth.Auth
+}
+
+// Option adds a dependency beyond the manager.
+type Option func(*Handlers)
+
+// WithAccounts gives the handlers the managed account table behind
+// /api/users and /api/me.
+func WithAccounts(store *accounts.Store) Option {
+	return func(h *Handlers) { h.accounts = store }
+}
+
+// WithAuth gives the handlers the guard, so /api/users can name the built-in
+// administrator and /api/me/password can verify the current password.
+func WithAuth(guard *auth.Auth) Option {
+	return func(h *Handlers) { h.guard = guard }
 }
 
 // New creates a Handlers instance.
-func New(mgr *manager.Manager) *Handlers {
-	return &Handlers{mgr: mgr}
+func New(mgr *manager.Manager, opts ...Option) *Handlers {
+	h := &Handlers{mgr: mgr}
+	for _, opt := range opts {
+		opt(h)
+	}
+	return h
 }
 
 // FiberConfig is the configuration the app is built with. It lives here
@@ -113,6 +136,14 @@ func (h *Handlers) RegisterRoutes(app *fiber.App) {
 
 	r.Get("/traffic", h.getTraffic)
 
+	// Accounts
+	r.Get("/me", h.getMe)
+	r.Post("/me/password", h.changeOwnPassword)
+	r.Get("/users", h.listUsers)
+	r.Post("/users", h.createUser)
+	r.Put("/users/:id", h.updateUser)
+	r.Delete("/users/:id", h.deleteUser)
+
 	// Servers
 	r.Get("/servers", h.getServers)
 	r.Post("/servers", h.createServer)
@@ -181,8 +212,12 @@ func fail(c fiber.Ctx, err error) error {
 		return respond(c, fiber.StatusNotFound, api.ErrorResponse{Error: err.Error()})
 	case errors.Is(err, manager.ErrInvalid):
 		return respond(c, fiber.StatusBadRequest, api.ErrorResponse{Error: err.Error()})
-	case errors.Is(err, manager.ErrConflict), errors.Is(err, manager.ErrNoKey):
+	case errors.Is(err, manager.ErrConflict), errors.Is(err, manager.ErrNoKey), errors.Is(err, accounts.ErrConflict):
 		return respond(c, fiber.StatusConflict, api.ErrorResponse{Error: err.Error()})
+	case errors.Is(err, accounts.ErrInvalid):
+		return respond(c, fiber.StatusBadRequest, api.ErrorResponse{Error: err.Error()})
+	case errors.Is(err, accounts.ErrNotFound):
+		return respond(c, fiber.StatusNotFound, api.ErrorResponse{Error: err.Error()})
 	case errors.Is(err, manager.ErrUnavailable):
 		return respond(c, fiber.StatusServiceUnavailable, api.ErrorResponse{Error: err.Error()})
 	default:

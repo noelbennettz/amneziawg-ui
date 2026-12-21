@@ -54,6 +54,9 @@ const (
 	// EventSetup is the first run being finished: the password the operator
 	// chose was stored, and the token that authorised it stopped working.
 	EventSetup = "setup"
+	// EventPermissionDenied is a signed-in account asking for an operation
+	// its role, permissions or server scope do not include.
+	EventPermissionDenied = "permission-denied"
 )
 
 // Log writes events to path when it is enabled. A nil *Log accepts every

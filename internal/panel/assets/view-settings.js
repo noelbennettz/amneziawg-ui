@@ -60,8 +60,17 @@ export async function renderNotifications(app) {
 		return { kind, input, node: el("label", { class: "switch" }, input, el("span", { text: t(label) })) };
 	});
 
+	// A viewer sees the stored settings as they are and gets no Save or
+	// Send test button. The backend refuses the write regardless.
+	const editable = app.can("settings.update");
 	const save = button(t("Save"), { role: "filled", onClick: () => send(false) });
 	const test = button(t("Send test"), { role: "tonal", onClick: () => send(true) });
+	const actions = editable ? [test, save] : [];
+	if (!editable) {
+		for (const input of [enabled.input, url.input, secret.input, ...boxes.map((box) => box.input)]) {
+			input.disabled = true;
+		}
+	}
 
 	const body = el("div", { style: "display:flex;flex-direction:column;gap:var(--space-4)" },
 		el("div", { class: "field" }, enabled.el),
@@ -106,7 +115,7 @@ export async function renderNotifications(app) {
 	return {
 		el: el("div", { style: "display:flex;flex-direction:column;gap:var(--space-5)" },
 			head,
-			section("Webhook", body, { actions: [test, save] }),
+			section("Webhook", body, { actions }),
 		),
 		title: t("Notifications"),
 	};
@@ -332,12 +341,12 @@ export function renderBackup(app) {
 	return {
 		el: el("div", { style: "display:flex;flex-direction:column;gap:var(--space-5)" },
 			head,
-			section("Download a backup", downloadBody, {
+			app.can("backup.create") ? section("Download a backup", downloadBody, {
 				actions: [button(t("Download backup"), { role: "filled", iconName: "download", onClick: () => take() })],
-			}),
-			section("Restore a backup", restoreBody, {
+			}) : null,
+			app.can("backup.restore") ? section("Restore a backup", restoreBody, {
 				actions: [button(t("Restore"), { role: "tonal", iconName: "upload", onClick: () => restore() })],
-			}),
+			}) : null,
 		),
 		title: t("Backup and restore"),
 	};
@@ -447,20 +456,24 @@ export async function renderDiagnostics(app) {
 		}
 	}
 
+	const checkActions = [
+		button(t("Copy report"), { role: "tonal", iconName: "copy", onClick: () => copy(reportText(report), app) }),
+		app.can("system.refresh_ip") && app.me && app.me.all_servers
+			? button(t("Refresh IP"), { role: "tonal", iconName: "globe", onClick: () => refreshIP() })
+			: null,
+		app.can("audit.view")
+			? button(t("Audit log"), { role: "tonal", iconName: "archive", onClick: () => download("/api/system/audit-log", { filename: "amneziawg-ui-audit.log" }).catch((err) => app.fail(err)) })
+			: null,
+		button(t("Run again"), { role: "tonal", iconName: "refresh", onClick: () => app.refresh() }),
+	].filter(Boolean);
+
 	return {
 		el: el("div", { style: "display:flex;flex-direction:column;gap:var(--space-5)" },
 			head,
 			section("Checks", el("div", { style: "display:flex;flex-direction:column;gap:var(--space-4)" },
 				el("p", { class: "hint", text: t("Checked at {{.When}}.", { When: epoch(report.generated_at) }) }),
 				checks,
-			), {
-				actions: [
-					button(t("Copy report"), { role: "tonal", iconName: "copy", onClick: () => copy(reportText(report), app) }),
-					button(t("Refresh IP"), { role: "tonal", iconName: "globe", onClick: () => refreshIP() }),
-					button(t("Audit log"), { role: "tonal", iconName: "archive", onClick: () => download("/api/system/audit-log", { filename: "amneziawg-ui-audit.log" }).catch((err) => app.fail(err)) }),
-					button(t("Run again"), { role: "tonal", iconName: "refresh", onClick: () => app.refresh() }),
-				],
-			}),
+			), { actions: checkActions }),
 			section("Host", hostGauges(report.host)),
 			section("Servers", servers),
 			section("Recent events", events),
@@ -564,6 +577,20 @@ export async function renderAbout(app) {
 }
 
 // ── Not found ───────────────────────────────────────────────────────────────
+
+// renderForbidden is what a URL outside the account's role or server scope
+// gets: the navigation already hides the page, and a typed or bookmarked link
+// lands here instead of on an empty view or a snackbar.
+export function renderForbidden(app) {
+	return {
+		title: t("No access"),
+		el: el("div", { class: "empty", style: "margin-top:var(--space-6)" },
+			el("h3", { text: t("You do not have access to this page") }),
+			el("p", { text: t("Your account's role or server scope does not include this view.") }),
+			el("a", { class: "btn filled", href: "/panel/", "data-route": "" }, t("Back to the overview")),
+		),
+	};
+}
 
 // renderMissing is what an unknown path under the panel gets: a page with a way
 // back, not a blank screen.

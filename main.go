@@ -14,6 +14,7 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/pprof"
 	"github.com/gofiber/fiber/v3/middleware/recover"
 
+	"amneziawg-web-ui/internal/accounts"
 	"amneziawg-web-ui/internal/adminpw"
 	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/audit"
@@ -100,6 +101,15 @@ func main() {
 	if err != nil {
 		log.Fatalf("admin password: %v", err)
 	}
+
+	// The additional accounts (roles, permissions, server scope and their
+	// own password hashes). A users file that exists but cannot be read is
+	// an error rather than "no accounts": treating it as empty would leave
+	// every managed user locked out with nothing saying why.
+	accountStore, err := accounts.Open(settings.UsersFile)
+	if err != nil {
+		log.Fatalf("accounts: %v", err)
+	}
 	if err := password.CheckDefault(); err != nil {
 		explainDefaultPassword(os.Stderr, settings.AdminHashFile)
 		os.Exit(1)
@@ -176,6 +186,7 @@ func main() {
 	linkSecret := controllerlink.NewSecret()
 
 	guard := auth.New(users, password,
+		auth.WithAccounts(accountStore),
 		auth.WithSecureCookies(settings.SecureCookie),
 		auth.WithAudit(auditLog),
 		auth.WithLoginRateLimit(settings.LoginRateLimit),
@@ -205,6 +216,11 @@ func main() {
 	// the browser send the cookie. Registered after the guard, so a request
 	// without credentials is still answered 401 rather than 403.
 	app.Use(guard.CSRF())
+	// The account's role, permissions and server scope decide which API
+	// routes it may call. It runs after the guard (which attaches the
+	// principal) and before the audit middleware, so a refused write is
+	// recorded once, as permission-denied, by the authorization check.
+	app.Use(httpapi.Authorize(auditLog))
 	app.Use(audit.Middleware(auditLog))
 	guard.Register(app)
 
@@ -220,7 +236,7 @@ func main() {
 	// REST routes first, so the asset catch-all cannot shadow them; the panel's
 	// page and its assets next, and the old canvas bundle last while the two
 	// front ends live side by side.
-	httpapi.New(mgr).RegisterRoutes(app)
+	httpapi.New(mgr, httpapi.WithAccounts(accountStore), httpapi.WithAuth(guard)).RegisterRoutes(app)
 	page.Register(app)
 
 	// The push-mode channel: a long-poll beat that carries what this

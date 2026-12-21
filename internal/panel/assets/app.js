@@ -16,9 +16,11 @@ import {
 	renderBackup,
 	renderDiagnostics,
 	renderDownloads,
+	renderForbidden,
 	renderMissing,
 	renderNotifications,
 } from "./view-settings.js";
+import { renderUsers } from "./view-users.js";
 
 // The traffic counters are the live part of the page and the server list is the
 // slow one. Five and thirty seconds are what the canvas page used, and nothing in
@@ -31,9 +33,24 @@ const app = {
 	status: null,
 	traffic: null,
 	current: null,
+	// me is the signed-in account's role, permissions and server scope from
+	// /api/me. The page reads it to hide controls it would be refused; the
+	// backend still checks every call.
+	me: { permissions: [], role: "", all_servers: false, builtin: false },
 	// defaults is the I1-I5 set a new client falls back to; it arrives with the
 	// first load and stays empty on a deployment that has none.
 	defaults: {},
+
+	// can reports whether the account carries one permission.
+	can(permission) {
+		return Array.isArray(this.me.permissions) && this.me.permissions.includes(permission);
+	},
+
+	// canAny reports whether the account carries at least one of the
+	// permissions given.
+	canAny(...permissions) {
+		return permissions.some((permission) => this.can(permission));
+	},
 
 	notify(text, bad = false) {
 		snack(text, { bad });
@@ -110,11 +127,27 @@ function applyUserTheme() {
 	router.wireTheme();
 }
 
-// load fetches everything a view may need: the deployment, and the servers with
-// their clients.
+// load fetches everything a view may need: the account first (its permissions
+// decide which of the rest is worth asking for), the deployment, and the
+// servers with their clients.
 async function load() {
+	await loadMe();
 	await Promise.all([loadStatus(), loadServers(), loadDefaults()]);
-	await pollTraffic();
+	if (app.can("traffic.view")) {
+		await pollTraffic();
+	}
+}
+
+// loadMe reads the signed-in account's role, permissions and server scope.
+// A failure other than a 401 leaves an empty permission list, which hides the
+// controls rather than offering ones the backend would refuse.
+async function loadMe() {
+	try {
+		app.me = await api("/api/me");
+	} catch (err) {
+		app.fail(err);
+		app.me = { permissions: [], role: "", all_servers: false, builtin: false };
+	}
 }
 
 // loadDefaults is the I1-I5 set a new client starts from: the deployment's own
@@ -143,6 +176,10 @@ async function loadStatus() {
 }
 
 async function loadServers() {
+	if (!app.can("servers.view")) {
+		app.servers = [];
+		return;
+	}
 	try {
 		const list = await api("/api/servers");
 		app.servers = Array.isArray(list) ? list : [];
@@ -155,6 +192,7 @@ async function loadServers() {
 }
 
 async function pollTraffic() {
+	if (!app.can("traffic.view")) return;
 	try {
 		app.traffic = await api("/api/traffic");
 	} catch (err) {
@@ -185,13 +223,30 @@ async function draw() {
 	let view;
 	switch (route.view) {
 		case "overview": view = renderOverview(app); break;
-		case "servers": view = renderServers(app); break;
-		case "server": view = renderServer(app, route.id); break;
-		case "clients": view = renderClients(app); break;
-		case "notifications": view = await renderNotifications(app); break;
-		case "downloads": view = await renderDownloads(app); break;
-		case "backup": view = renderBackup(app); break;
-		case "diagnostics": view = await renderDiagnostics(app); break;
+		case "servers":
+			view = app.can("servers.view") ? renderServers(app) : renderForbidden(app);
+			break;
+		case "server":
+			view = app.can("servers.view") ? renderServer(app, route.id) : renderForbidden(app);
+			break;
+		case "clients":
+			view = app.can("clients.view") ? renderClients(app) : renderForbidden(app);
+			break;
+		case "notifications":
+			view = app.can("settings.view") ? await renderNotifications(app) : renderForbidden(app);
+			break;
+		case "downloads":
+			view = app.can("client_config.view") ? await renderDownloads(app) : renderForbidden(app);
+			break;
+		case "backup":
+			view = app.canAny("backup.create", "backup.restore") ? renderBackup(app) : renderForbidden(app);
+			break;
+		case "diagnostics":
+			view = app.can("diagnostics.view") ? await renderDiagnostics(app) : renderForbidden(app);
+			break;
+		case "users":
+			view = app.can("users.manage") ? await renderUsers(app) : renderForbidden(app);
+			break;
 		case "about": view = await renderAbout(app); break;
 		default: view = renderMissing(app); break;
 	}
@@ -201,6 +256,7 @@ async function draw() {
 	router.renderNav(document.getElementById("nav"), route.view, {
 		servers: app.servers,
 		clients: clientCount(),
+		permissions: app.me.permissions || [],
 	});
 
 	const notice = buildNotice();

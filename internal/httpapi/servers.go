@@ -9,7 +9,7 @@ import (
 )
 
 func (h *Handlers) getServers(c fiber.Ctx) error {
-	servers := h.mgr.Servers()
+	servers := filterServers(c, h.mgr.Servers())
 	for i := range servers {
 		servers[i] = redactServer(servers[i])
 	}
@@ -110,5 +110,5 @@ func (h *Handlers) getServerInfo(c fiber.Ctx) error {
 // getTraffic is what the page polls: every counter it shows in one
 // response, so a refresh costs one request rather than one per server.
 func (h *Handlers) getTraffic(c fiber.Ctx) error {
-	return c.JSON(h.mgr.TrafficSnapshot())
+	return c.JSON(filterTraffic(c, h.mgr.TrafficSnapshot()))
 }

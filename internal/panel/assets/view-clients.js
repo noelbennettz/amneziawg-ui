@@ -26,6 +26,7 @@ export function renderClients(app) {
 			const server = app.servers.find((entry) => entry.id === client.server_id);
 			if (server) actions.clientMenu(app, server, client, anchor);
 		},
+		hasActions: (client) => actions.hasClientActions(app, client),
 	});
 
 	const head = pageHead(
@@ -33,8 +34,8 @@ export function renderClients(app) {
 		"Every peer the panel hands a config to, across every server.",
 		[
 			button(t("Refresh"), { role: "ghost", iconName: "refresh", onClick: () => app.refresh() }),
-			button(t("Downloads"), { role: "tonal", iconName: "download", onClick: () => app.go("/panel/downloads") }),
-		],
+			app.can("client_config.view") ? button(t("Downloads"), { role: "tonal", iconName: "download", onClick: () => app.go("/panel/downloads") }) : null,
+		].filter(Boolean),
 	);
 
 	const view = el("div", { style: "display:flex;flex-direction:column;gap:var(--space-5)" }, head);
@@ -46,11 +47,11 @@ export function renderClients(app) {
 				"Add a client on it - its name is the only thing that has to be decided.",
 				"Hand out the QR code, the .conf or the vpn:// link the panel gives you.",
 			],
-			action: button(t("Go to servers"), {
+			action: app.can("servers.view") ? button(t("Go to servers"), {
 				role: "filled",
 				iconName: "server",
 				onClick: () => app.go("/panel/servers"),
-			}),
+			}) : null,
 		}));
 	} else {
 		const attention = clients.filter(needsAttention).length;

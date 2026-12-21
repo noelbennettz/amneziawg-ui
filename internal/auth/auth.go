@@ -1,17 +1,19 @@
-// Package auth guards the panel. The credential the panel checks is the pair
-// from the login name - WEB_UI_USER, or the name the first-run page stored in
-// admin.user - and the admin password owned by internal/adminpw: an argon2id
-// hash, in the file on the config volume or in WEB_UI_PASSWORD - and nothing
-// else is stored: there is no user table to keep.
+// Package auth guards the panel. The credentials it checks are the built-in
+// first administrator's pair - the login name from WEB_UI_USER or the name the
+// first-run page stored in admin.user, and the argon2id hash owned by
+// internal/adminpw - and the managed accounts owned by internal/accounts
+// (users.json on the config volume, one argon2id hash each, with a role,
+// permissions and server scope).
 //
 // A browser gets the login page and, once the form is posted, a signed session
-// cookie. The three public paths are the health check and the login page
-// itself; everything else - the wasm bundle above all - needs the cookie. A
-// script never sees the page: an Authorization: Basic header is still
-// accepted, which is what keeps "curl -u admin:<password>" working. A central
-// control panel sends a third credential instead - the controller token, in
-// Authorization: Bearer - and reaches only the routes its scope names (see
-// token.go).
+// cookie that names the account it belongs to. The four public paths are the
+// health check, the login and logout handlers and the first-run page;
+// everything else, the panel and its assets included, needs a session cookie
+// or an Authorization: Basic header, which is what keeps
+// "curl -u admin:<password>" working. The guard attaches the account's
+// principal for httpapi.Authorize; the controller token in
+// Authorization: Bearer is a separate credential scoped by the controller
+// route table (see token.go).
 package auth
 
 import (
@@ -28,6 +30,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
+	"amneziawg-web-ui/internal/accounts"
 	"amneziawg-web-ui/internal/adminpw"
 	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/audit"
@@ -74,6 +77,12 @@ const keyContext = "amneziawg-web-ui session key v1"
 // something.
 const UserLocalKey = audit.UserLocalKey
 
+// PrincipalLocalKey is where the guard leaves the authenticated account
+// (role, permissions and server scope) for the API authorization middleware
+// and the handlers to read. It is absent on controller token and link
+// requests, whose scope is the controller route table instead.
+const PrincipalLocalKey = "auth.principal"
+
 // Auth answers "is this request allowed" and owns the login page.
 type Auth struct {
 	// users is the login name, which a deployment may have configured or the
@@ -84,6 +93,9 @@ type Auth struct {
 	// key is derived from the hash in force, so a restart keeps the sessions
 	// and a password change ends every one of them.
 	store *adminpw.Store
+	// accounts is the additional account table (users.json). Nil when the
+	// panel has only the built-in administrator (the unit tests).
+	accounts *accounts.Store
 	// now is the clock the token is checked against, swapped in the tests.
 	now func() time.Time
 	// secure is the policy for the Secure flag on both cookies.
@@ -162,6 +174,12 @@ type Option func(*Auth)
 // one the browser silently drops.
 func WithSecureCookies(mode config.SecureMode) Option {
 	return func(a *Auth) { a.secure = mode }
+}
+
+// WithAccounts adds the managed account table beside the built-in first
+// administrator.
+func WithAccounts(store *accounts.Store) Option {
+	return func(a *Auth) { a.accounts = store }
 }
 
 // WithAudit records logins, logouts and rejected writes.
@@ -304,35 +322,79 @@ func (a *Auth) key() [sha256.Size]byte {
 	return key
 }
 
-// Check reports whether the pair matches the credentials. Both comparisons are
-// constant time: the username field by field, and the password through the
-// hash, which is fixed length whatever the password's own length is.
+// Check reports whether the pair matches the credentials, either the built-in
+// administrator's or a managed account's. Both comparisons are constant time:
+// the username field by field, and the password through the hash, which is
+// fixed length whatever the password's own length is.
 //
 // A correct password that has already been checked recently is answered from
 // the in-memory cache instead of a fresh argon2id derivation, and no more than
 // verifyConcurrency derivations run at once.
 func (a *Auth) Check(user, password string) bool {
-	userOK := subtle.ConstantTimeCompare([]byte(user), []byte(a.users.User())) == 1
+	_, ok := a.verifyUser(user, password)
+	return ok
+}
 
+// verifyUser checks one username/password pair against the built-in
+// administrator first and then the managed account table. The returned
+// principal is the one the credential names; a disabled managed account still
+// runs the hash verification, so it costs the same as an active one, and is
+// then refused.
+func (a *Auth) verifyUser(user, password string) (accounts.Principal, bool) {
+	if subtle.ConstantTimeCompare([]byte(user), []byte(a.users.User())) == 1 {
+		hash, generation := a.store.Hash()
+		if !a.verifyPassword(user, password, hash.Verify, generation) {
+			return accounts.Principal{}, false
+		}
+		return accounts.BuiltinPrincipal(a.users.User()), true
+	}
+	if a.accounts != nil {
+		if account, ok := a.accounts.Find(user); ok {
+			if !a.verifyPassword(user, password, account.Verify, managedGeneration(account.SessionVersion)) {
+				return accounts.Principal{}, false
+			}
+			if account.Disabled {
+				return accounts.Principal{}, false
+			}
+			return account.Principal(), true
+		}
+	}
+	// An unknown name still runs one derivation against the primary hash:
+	// answering immediately would tell a guesser which names exist.
 	hash, generation := a.store.Hash()
-	// The cache is keyed by an HMAC of the pair under a random per-process
-	// key, so what it holds cannot be turned back into the password, and it
-	// is memory only: nothing is written anywhere.
+	a.verifyPassword(user, password, hash.Verify, generation)
+	return accounts.Principal{}, false
+}
+
+// managedGeneration keeps a managed account's cache generation apart from the
+// primary store's counter, which starts at zero as well.
+func managedGeneration(version uint64) uint64 {
+	return version | 1<<63
+}
+
+// verifyPassword is the one place a password is checked, with the cache and
+// the concurrency bound. A successful check is cached under an HMAC of the
+// pair (never the password itself) for basicCacheTTL; a generation change or
+// expiry makes the entry miss.
+func (a *Auth) verifyPassword(user, password string, verify func(string) bool, generation uint64) bool {
 	cacheKey := a.verified.key(user, password)
 	if a.verified.get(cacheKey, generation, a.now()) {
-		return userOK
+		return true
 	}
 
 	a.sem <- struct{}{}
-	passOK := hash.Verify(password)
+	ok := verify(password)
 	<-a.sem
 
-	if userOK && passOK {
+	if ok {
 		a.verified.put(cacheKey, generation, a.now())
 	}
-
-	return userOK && passOK
+	return ok
 }
+
+// PrimaryUsername is the built-in first administrator's current login name.
+// The account API reports it and refuses a managed account with the same name.
+func (a *Auth) PrimaryUsername() string { return a.users.User() }
 
 // setupPending reports whether the first run is unfinished, which is what turns
 // the panel into the setup page and nothing else.
@@ -377,11 +439,17 @@ func (a *Auth) Middleware() fiber.Handler {
 			// handed one in its markup: the cookie is where it reads it,
 			// so it is issued here, on the way in. A controller sends its
 			// credential on every call and has no page to hand anything.
-			if identity != ControllerUser && c.Method() == fiber.MethodGet && c.Cookies(CSRFCookieName) == "" {
+			if !identity.Controller && c.Method() == fiber.MethodGet && c.Cookies(CSRFCookieName) == "" {
 				a.csrfToken(c)
 			}
-			c.Locals(UserLocalKey, identity)
+			c.Locals(UserLocalKey, identity.Username)
 			c.Locals(audit.IPLocalKey, a.clientIP(c))
+			// Controller-token and link requests are authorized by the
+			// controller route table, not by account permissions, so they
+			// carry no account principal for the RBAC middleware to check.
+			if !identity.Controller {
+				c.Locals(PrincipalLocalKey, identity)
+			}
 			return c.Next()
 		}
 		if result == outOfScope {
@@ -464,9 +532,9 @@ const (
 // the API gives it). The token is checked after the session and before the
 // password, which is what keeps the expensive argon2id derivation out of the
 // path of a controller that calls every minute.
-func (a *Auth) authenticate(c fiber.Ctx) (string, outcome) {
-	if a.sessionValid(c.Cookies(CookieName), a.now()) {
-		return a.users.User(), granted
+func (a *Auth) authenticate(c fiber.Ctx) (accounts.Principal, outcome) {
+	if principal, ok := a.sessionPrincipal(c.Cookies(CookieName), a.now()); ok {
+		return principal, granted
 	}
 	// A blocked address is not verified at all. The limiter exists to make
 	// guessing expensive, and hashing argon2id for an address that is already
@@ -474,19 +542,19 @@ func (a *Auth) authenticate(c fiber.Ctx) (string, outcome) {
 	// two concurrent derivations peg the semaphore and stall the operator's
 	// own login behind the guesser.
 	if a.limiter.retryAfter(a.clientIP(c)) > 0 {
-		return "", anonymous
+		return accounts.Principal{}, anonymous
 	}
 	switch a.tokenAttempt(c) {
 	case controllerTokenAccepted:
-		return ControllerUser, granted
+		return accounts.ControllerPrincipal(ControllerUser), granted
 	case controllerTokenOutOfScope:
-		return "", outOfScope
+		return accounts.Principal{}, outOfScope
 	case controllerTokenWrong:
 		// Not a password: refused without teaching the limiter anything.
-		return "", anonymous
+		return accounts.Principal{}, anonymous
 	}
-	if a.basicValid(c) {
-		return a.users.User(), granted
+	if principal, ok := a.basicValid(c); ok {
+		return principal, granted
 	}
 	// A header that was offered and refused is a wrong password, and the
 	// limiter is the only thing that makes guessing one expensive. A Bearer
@@ -494,7 +562,15 @@ func (a *Auth) authenticate(c fiber.Ctx) (string, outcome) {
 	if header := c.Get(fiber.HeaderAuthorization); header != "" && !isBearer(header) {
 		a.noteFailure(c)
 	}
-	return "", anonymous
+	return accounts.Principal{}, anonymous
+}
+
+// Principal returns the account the guard attached to an authenticated
+// account request. It reports false for controller-token and link requests,
+// which have no account principal (their scope is the controller table).
+func Principal(c fiber.Ctx) (accounts.Principal, bool) {
+	principal, ok := c.Locals(PrincipalLocalKey).(accounts.Principal)
+	return principal, ok
 }
 
 // isBearer reports whether header uses the Bearer scheme.
@@ -503,30 +579,34 @@ func isBearer(header string) bool {
 	return len(header) > len(prefix) && strings.EqualFold(header[:len(prefix)], prefix)
 }
 
-func (a *Auth) basicValid(c fiber.Ctx) bool {
+func (a *Auth) basicValid(c fiber.Ctx) (accounts.Principal, bool) {
 	const prefix = "basic "
 
 	header := c.Get(fiber.HeaderAuthorization)
 	if len(header) <= len(prefix) || !strings.EqualFold(header[:len(prefix)], prefix) {
-		return false
+		return accounts.Principal{}, false
 	}
 
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(header[len(prefix):]))
 	if err != nil {
-		return false
+		return accounts.Principal{}, false
 	}
 	user, password, ok := strings.Cut(string(raw), ":")
 	if !ok {
-		return false
+		return accounts.Principal{}, false
 	}
-	if !a.Check(user, password) {
-		return false
+	principal, ok := a.verifyUser(user, password)
+	if !ok {
+		return accounts.Principal{}, false
 	}
 
 	// The password was right; the second factor is checked after it, so a
 	// wrong code costs nothing to refuse and does not tell an attacker that
 	// the password they tried was the right one.
-	return a.secondFactorValid(c.Get(TOTPHeader))
+	if !a.secondFactorValid(c.Get(TOTPHeader)) {
+		return accounts.Principal{}, false
+	}
+	return principal, true
 }
 
 // secondFactorValid reports whether code passes the second factor, and consumes

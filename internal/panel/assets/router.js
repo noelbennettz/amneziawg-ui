@@ -15,13 +15,15 @@ const PATH = "/panel";
 // about the installation.
 const NAV = [
 	{ view: "overview", path: "", label: "Overview", icon: "gauge" },
-	{ view: "servers", path: "servers", label: "Servers", icon: "server" },
-	{ view: "clients", path: "clients", label: "Clients", icon: "users" },
+	{ view: "servers", path: "servers", label: "Servers", icon: "server", when: ["servers.view"] },
+	{ view: "clients", path: "clients", label: "Clients", icon: "users", when: ["clients.view"] },
+	{ section: "Access" },
+	{ view: "users", path: "users", label: "Users", icon: "users", when: ["users.manage"] },
 	{ section: "Settings" },
-	{ view: "notifications", path: "notifications", label: "Notifications", icon: "bell" },
-	{ view: "downloads", path: "downloads", label: "Downloads", icon: "download" },
-	{ view: "backup", path: "backup", label: "Backup and restore", icon: "archive" },
-	{ view: "diagnostics", path: "diagnostics", label: "Diagnostics", icon: "activity" },
+	{ view: "notifications", path: "notifications", label: "Notifications", icon: "bell", when: ["settings.view"] },
+	{ view: "downloads", path: "downloads", label: "Downloads", icon: "download", when: ["client_config.view"] },
+	{ view: "backup", path: "backup", label: "Backup and restore", icon: "archive", when: ["backup.create", "backup.restore"] },
+	{ view: "diagnostics", path: "diagnostics", label: "Diagnostics", icon: "activity", when: ["diagnostics.view"] },
 	{ view: "about", path: "about", label: "About", icon: "info" },
 ];
 
@@ -39,7 +41,7 @@ export function resolve(pathname) {
 			? { view: "server", id, segments: [head, id] }
 			: { view: "servers", segments: [head] };
 	}
-	if (["clients", "notifications", "downloads", "backup", "diagnostics", "about"].includes(head)) {
+	if (["clients", "users", "notifications", "downloads", "backup", "diagnostics", "about"].includes(head)) {
 		return { view: head, segments: [head] };
 	}
 	return { view: "missing", segments: [head] };
@@ -64,12 +66,35 @@ export function navigate(path, { replace = false } = {}) {
 	window.dispatchEvent(new PopStateEvent("popstate"));
 }
 
+// visibleNav is the entries the signed-in account may open. A section label
+// is kept only when at least one entry under it is visible, so a viewer never
+// sees an "Access" heading with nothing beneath it.
+function visibleNav(permissions) {
+	const can = (entry) => !entry.when || entry.when.some((p) => permissions.includes(p));
+	const out = [];
+	let section = null;
+	for (const entry of NAV) {
+		if (entry.section) {
+			section = entry;
+			continue;
+		}
+		if (!can(entry)) continue;
+		if (section) {
+			out.push(section);
+			section = null;
+		}
+		out.push(entry);
+	}
+	return out;
+}
+
 // renderNav draws the sidebar and marks the view that is on screen. The counts
 // are what the panel knows at that moment: the servers it holds, and the clients
-// on them.
-export function renderNav(container, current, { servers = [], clients = 0 } = {}) {
+// on them. The permission list hides pages the account's role leaves out; the
+// backend still refuses them if typed into the address bar.
+export function renderNav(container, current, { servers = [], clients = 0, permissions = [] } = {}) {
 	container.replaceChildren();
-	for (const entry of NAV) {
+	for (const entry of visibleNav(permissions)) {
 		if (entry.section) {
 			container.append(el("div", { class: "nav-label", text: t(entry.section) }));
 			continue;

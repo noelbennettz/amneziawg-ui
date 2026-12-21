@@ -22,6 +22,13 @@ without anyone watching. A server from somewhere else comes in by pasting its
 `.conf` — keys, addresses and obfuscation parameters kept as they are, so the
 devices already connected keep working.
 
+More people can sign in beside the first administrator: **Users** creates
+accounts that are super administrators, a chosen set of functions, server
+administrators, editors of selected server configurations, or view-only, each
+optionally limited to chosen servers. Every API call is checked against that
+account's role and scope — see [Additional accounts and
+permissions](DOCS.md#additional-accounts-and-permissions).
+
 It is a single Go binary whose panel is an ordinary web page compiled into it —
 no Node.js, no nginx, no CDN, no supervisor next to it, licensed AGPL-3.0. It
 speaks AmneziaWG 3.1, the current generation of the protocol, with nothing to
@@ -30,7 +37,7 @@ for every server, and the upstream build behind them is pinned in the
 `Dockerfile`.
 
 <p align="center">
-  <img src="screenshot.png" alt="AmneziaWG Web UI: a sidebar with the Servers and Clients pages, and an overview with four figures - servers running, clients, how many need attention and the public address - over a traffic chart"/>
+  <img src="screenshot.png" alt="AmneziaWG Web UI in the dark theme: a sidebar with Overview, Servers, Clients, the Users page and the settings pages, and an overview with four figures - servers running, clients, how many need attention and the public address - over a traffic chart"/>
 </p>
 
 ## Requirements
@@ -84,9 +91,10 @@ Check it came up:
 > prints a new one — the log is the only place it appears. Only the argon2id
 > hash of the password you choose is stored, in `admin.hash` on the config
 > volume, with the login name next to it in `admin.user`; the password itself is
-> never written anywhere. Lose it and the fix is
+> never written anywhere. This first account is the built-in super
+> administrator. Lose its password and the fix is
 > `docker compose exec app api reset-password`, which writes a new one and
-> prints it.
+> prints it; further accounts are managed from **Users** in the panel.
 
 ### Change it, or set your own
 
@@ -103,7 +111,9 @@ printf '%s' 'your-password' | docker run --rm -i ghcr.io/noelbennettz/amneziawg-
 
 Write every `$` of the result as `$$`, because compose reads `$` as the start of
 a variable. [The admin password and login name](DOCS.md#the-admin-password-and-login-name) covers the
-precedence between the two, and what a change does to open sessions.
+precedence between the two, and what a change does to open sessions — it is
+the built-in first administrator's password; managed accounts change their own
+from **Users**, or a super administrator resets one there.
 
 TLS is the panel's own (`WEB_UI_TLS_MODE=acme` for a Let's Encrypt certificate
 over TLS-ALPN-01 on its own port, `cert` for a pair you already have) or a

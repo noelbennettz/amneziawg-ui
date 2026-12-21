@@ -25,6 +25,10 @@ const (
 	// deployment that never set WEB_UI_USER. It sits next to the hash and is
 	// written by the same page.
 	AdminUserFile = "/etc/amnezia/admin.user"
+	// UsersFile is the additional account table: every user made in the
+	// panel beside the built-in first administrator, with its role, scope and
+	// password hash. It lives on the config volume so backups carry it.
+	UsersFile = "/etc/amnezia/users.json"
 	// SetupTokenFile marks a first run that has not been finished: it exists
 	// while the panel has no password of its own, holds the digest and expiry
 	// of the token printed at startup, and is removed the moment one is set.
@@ -141,6 +145,10 @@ type Settings struct {
 	// stored; tests point it at a temp file too.
 	AdminUserFile string
 
+	// UsersFile is the additional account table (users.json); tests point it
+	// at a temp file.
+	UsersFile string
+
 	// SetupTokenFile is where the pending first run is recorded; the setup
 	// page writes the operator's chosen hash to AdminHashFile and removes
 	// this file. Tests point both at a temp directory.
@@ -189,6 +197,7 @@ func FromEnv() Settings {
 		PasswordHash:       os.Getenv("WEB_UI_PASSWORD"),
 		AdminHashFile:      AdminHashFile,
 		AdminUserFile:      AdminUserFile,
+		UsersFile:          UsersFile,
 		SetupTokenFile:     SetupTokenFile,
 		ConfigFile:         ConfigFile,
 		WireguardConfigDir: WireguardConfigDir,

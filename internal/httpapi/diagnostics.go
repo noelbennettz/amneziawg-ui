@@ -16,7 +16,7 @@ import (
 // than read by the manager: whether a proxy is really in front is a property
 // of the request that arrived, and the manager should not have to guess.
 func (h *Handlers) getDiagnostics(c fiber.Ctx) error {
-	return c.JSON(h.mgr.Diagnostics(c.Get(fiber.HeaderXForwardedFor)))
+	return c.JSON(filterDiagnostics(c, h.mgr.Diagnostics(c.Get(fiber.HeaderXForwardedFor))))
 }
 
 // auditLogLimit is how much of the file a download carries. The log rotates by

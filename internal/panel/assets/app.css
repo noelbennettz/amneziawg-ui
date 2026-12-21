@@ -8,6 +8,10 @@
    Every colour is a token so the theme switch in the top bar is one attribute
    on <html> and nothing else. */
 
+/* The hidden attribute must win over a component's own display rule: a
+   conditionally shown field still carries .field { display:flex }. */
+[hidden] { display: none !important; }
+
 :root {
 	color-scheme: dark;
 

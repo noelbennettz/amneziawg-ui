@@ -18,6 +18,7 @@ export function createTable({
 	empty = "Nothing yet.",
 	emptyNode = null,
 	rowMenu = null,
+	hasActions = null,
 	onRowClick = null,
 	filter = (row) => true,
 	sortable = true,
@@ -139,9 +140,10 @@ export function createTable({
 	}
 
 	// columnActions is the overflow button the last column holds: one row's
-	// actions, opened where the operator clicked.
+	// actions, opened where the operator clicked. A row the account may not
+	// act on - a viewer's every row, the built-in administrator - gets none.
 	function columnActions(row) {
-		if (!rowMenu) return null;
+		if (!rowMenu || (hasActions && !hasActions(row))) return null;
 		const button = el("button", {
 			class: "btn icon ghost sm",
 			type: "button",

@@ -58,5 +58,14 @@ func (h *Handlers) restoreBackup(c fiber.Ctx) error {
 	if err != nil {
 		return fail(c, err)
 	}
+	// The restore has replaced users.json (or removed it, for a backup made
+	// before managed accounts existed). Reload now so the next request
+	// already sees the restored account table instead of waiting for the
+	// store's refresh interval.
+	if h.accounts != nil {
+		if err := h.accounts.Reload(); err != nil {
+			return fail(c, fmt.Errorf("the backup was restored, but its account table could not be loaded: %w", err))
+		}
+	}
 	return c.JSON(result)
 }

@@ -16,6 +16,7 @@ import (
 	"golang.org/x/crypto/chacha20poly1305"
 	"golang.org/x/crypto/scrypt"
 
+	"amneziawg-web-ui/internal/accounts"
 	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/atomicfile"
 	"amneziawg-web-ui/internal/events"
@@ -53,6 +54,7 @@ const (
 	configEntry    = "web_config.json"
 	adminEntry     = "admin.hash"
 	userEntry      = "admin.user"
+	usersEntry     = "users.json"
 	manifestEntry  = "MANIFEST.json"
 	peerDirEntry   = "amneziawg"
 	suspendedEntry = "amneziawg/suspended"
@@ -161,6 +163,17 @@ func (m *Manager) backupArchive() ([]byte, error) {
 		}
 	}
 
+	// The managed accounts (roles, scopes and password hashes), when the
+	// panel has any. Restoring a backup from before accounts existed leaves
+	// the panel with only the built-in administrator, as that backup was.
+	if m.settings.UsersFile != "" {
+		if data, err := os.ReadFile(m.settings.UsersFile); err == nil {
+			if err := add(usersEntry, 0o600, data); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	for _, dir := range []struct{ entry, path string }{
 		{peerDirEntry, m.settings.WireguardConfigDir},
 		{suspendedEntry, filepath.Join(m.settings.WireguardConfigDir, "suspended")},
@@ -218,6 +231,14 @@ func (m *Manager) Restore(r io.Reader, passphrase string) (api.BackupResult, err
 	}
 	if manifest.SchemaVersion > store.SchemaVersion {
 		return api.BackupResult{}, fmt.Errorf("%w: this backup comes from a newer panel (schema %d, this one %d)", ErrConflict, manifest.SchemaVersion, store.SchemaVersion)
+	}
+	// A backup that carries an account table this build cannot load is
+	// refused before the old volume is touched, like every other malformed
+	// entry: a restore must not be able to leave a panel that cannot start.
+	if data, ok := files[usersEntry]; ok {
+		if err := accounts.Validate(data); err != nil {
+			return api.BackupResult{}, fmt.Errorf("%w: %v", ErrInvalid, err)
+		}
 	}
 
 	// Refuse under a running tunnel. The status cache is not enough here: the
@@ -296,7 +317,7 @@ func (m *Manager) stashState() (stash, error) {
 	}
 
 	st := stash{root: root}
-	for _, path := range []string{m.store.Path(), m.settings.AdminHashFile, m.settings.AdminUserFile, m.settings.WireguardConfigDir} {
+	for _, path := range []string{m.store.Path(), m.settings.AdminHashFile, m.settings.AdminUserFile, m.settings.UsersFile, m.settings.WireguardConfigDir} {
 		if path == "" {
 			continue
 		}
@@ -365,6 +386,11 @@ func (m *Manager) backupPath(name string) (string, error) {
 			return "", fmt.Errorf("%w: this installation has no login name file", ErrInvalid)
 		}
 		return m.settings.AdminUserFile, nil
+	case name == usersEntry:
+		if m.settings.UsersFile == "" {
+			return "", fmt.Errorf("%w: this installation has no users file", ErrInvalid)
+		}
+		return m.settings.UsersFile, nil
 	case strings.HasPrefix(name, peerDirEntry+"/"):
 		rest := strings.TrimPrefix(name, peerDirEntry+"/")
 		if strings.HasPrefix(rest, "suspended/") {
@@ -384,6 +410,8 @@ func (m *Manager) originalPath(name string) (string, error) {
 		return m.settings.AdminHashFile, nil
 	case m.settings.AdminUserFile != "" && name == filepath.Base(m.settings.AdminUserFile):
 		return m.settings.AdminUserFile, nil
+	case m.settings.UsersFile != "" && name == filepath.Base(m.settings.UsersFile):
+		return m.settings.UsersFile, nil
 	case name == filepath.Base(m.settings.WireguardConfigDir):
 		return m.settings.WireguardConfigDir, nil
 	}

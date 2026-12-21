@@ -133,7 +133,8 @@ func (a *Auth) submitLogin(c fiber.Ctx) error {
 		})
 	}
 
-	if !a.Check(user, c.FormValue("password")) {
+	principal, ok := a.verifyUser(user, c.FormValue("password"))
+	if !ok {
 		a.noteFailure(c)
 		a.audit.Record(audit.Event{
 			Event:  audit.EventLoginFailed,
@@ -174,7 +175,7 @@ func (a *Auth) submitLogin(c fiber.Ctx) error {
 
 	a.audit.Record(audit.Event{
 		Event:  audit.EventLogin,
-		User:   a.users.User(),
+		User:   principal.Username,
 		IP:     a.clientIP(c),
 		Method: c.Method(),
 		Path:   c.Path(),
@@ -186,7 +187,7 @@ func (a *Auth) submitLogin(c fiber.Ctx) error {
 	// chance to be fixed; the page that loads after the redirect reads the
 	// new one from the cookie.
 	a.rotateCSRF(c)
-	a.setSession(c)
+	a.setSessionFor(c, principal)
 	return c.Redirect().To(next)
 }
 
@@ -194,10 +195,10 @@ func (a *Auth) submitLogin(c fiber.Ctx) error {
 // ever handed to the person who is logged in, and SameSite=Strict keeps
 // another site from triggering it.
 func (a *Auth) logout(c fiber.Ctx) error {
-	if a.sessionValid(c.Cookies(CookieName), a.now()) {
+	if principal, ok := a.sessionPrincipal(c.Cookies(CookieName), a.now()); ok {
 		a.audit.Record(audit.Event{
 			Event:  audit.EventLogout,
-			User:   a.users.User(),
+			User:   principal.Username,
 			IP:     a.clientIP(c),
 			Method: c.Method(),
 			Path:   c.Path(),

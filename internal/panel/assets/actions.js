@@ -19,20 +19,22 @@ const SUSPEND_LAYOUT = "2006-01-02 15:04";
 // so the control goes out of reach until the answer is back: a second tap while
 // the first is running only queues a second run.
 export async function toggleServer(app, server, control) {
+	if (!app.can("servers.start_stop")) return;
 	const start = server.status !== "running";
-	control.disabled = true;
+	if (control) control.disabled = true;
 	try {
 		await api(`/api/servers/${server.id}/${start ? "start" : "stop"}`, { method: "POST" });
 		app.notify(t(`Server "{{.Name}}" ${start ? "started" : "stopped"}`, { Name: server.name }));
 	} catch (err) {
 		app.fail(err);
-		control.disabled = false;
+		if (control) control.disabled = false;
 	}
 	await app.reload();
 }
 
 // showServerConfig is the server's own .conf, as it sits on the volume.
 export async function showServerConfig(app, server) {
+	if (!app.can("server_config.view")) return;
 	try {
 		const config = await api(`/api/servers/${server.id}/config`);
 		dialog({
@@ -59,6 +61,7 @@ export async function showServerConfig(app, server) {
 // invalidates every config already handed out, which is what delete and create
 // are for.
 function editServer(app, server) {
+	if (!app.can("servers.update")) return;
 	const endpoint = fieldInput(t("Endpoint"), server.endpoint || "", t("host or address clients connect to; empty follows the detected public IP"), { name: "endpoint" });
 	const dns = fieldInput(t("DNS servers"), (server.dns || []).join(", "), t("comma-separated resolver addresses written into new client configs"), { name: "dns" });
 	const dnsSwitch = fieldSwitch(t("Use this server as the clients' DNS resolver"), Boolean(server.dns_via_server),
@@ -126,6 +129,7 @@ function editServer(app, server) {
 
 // deleteServer takes the server and every peer it holds.
 async function deleteServer(app, server) {
+	if (!app.can("servers.delete")) return;
 	const yes = await confirm(t("Delete server"), t(`Delete "{{.Name}}" and all of its clients?`, { Name: server.name }), {
 		ok: t("Delete…"),
 	});
@@ -141,13 +145,14 @@ async function deleteServer(app, server) {
 
 // ── Clients ─────────────────────────────────────────────────────────────────
 
-// clientMenu is the per-peer overflow list. A peer that came in with an imported
-// server has no private key here, so the two entries that would hand its config
-// out are left out rather than offered and refused: the device already has that
-// config, and there is nothing to show.
-export function clientMenu(app, server, client, anchor) {
+// clientMenuItems is the per-peer overflow list, filtered to what the account
+// may do. A peer that came in with an imported server has no private key here,
+// so the two entries that would hand its config out are left out rather than
+// offered and refused: the device already has that config, and there is
+// nothing to show.
+function clientMenuItems(app, server, client) {
 	const items = [];
-	if (!client.imported) {
+	if (!client.imported && app.can("client_config.view")) {
 		items.push({ label: t("QR / config"), iconName: "qr", do: () => showClientConfig(app, server, client) });
 		items.push({
 			label: t("Download .conf"),
@@ -156,22 +161,42 @@ export function clientMenu(app, server, client, anchor) {
 				.catch((err) => app.fail(err)),
 		});
 	}
-	items.push({ label: t("Edit"), iconName: "edit", do: () => editClient(app, server, client) });
-	items.push({ label: t("Reset traffic"), iconName: "refresh", do: () => resetTraffic(app, server, client) });
-	items.push({
-		label: t(client.status === "suspended" ? "Activate" : "Suspend…"),
-		iconName: client.status === "suspended" ? "check" : "close",
-		do: () => setSuspended(app, server, client),
-	});
-	items.push({ separator: true });
-	items.push({ label: t("Delete…"), iconName: "delete", danger: true, do: () => deleteClient(app, server, client) });
+	if (app.can("clients.update")) {
+		items.push({ label: t("Edit"), iconName: "edit", do: () => editClient(app, server, client) });
+	}
+	if (app.can("clients.state")) {
+		items.push({ label: t("Reset traffic"), iconName: "refresh", do: () => resetTraffic(app, server, client) });
+		items.push({
+			label: t(client.status === "suspended" ? "Activate" : "Suspend…"),
+			iconName: client.status === "suspended" ? "check" : "close",
+			do: () => setSuspended(app, server, client),
+		});
+	}
+	if (app.can("clients.delete")) {
+		if (items.length > 0) items.push({ separator: true });
+		items.push({ label: t("Delete…"), iconName: "delete", danger: true, do: () => deleteClient(app, server, client) });
+	}
+	return items;
+}
+
+export function clientMenu(app, server, client, anchor) {
+	const items = clientMenuItems(app, server, client);
+	if (items.length === 0) return;
 	menu(anchor, items);
+}
+
+// hasClientActions says whether a client row has a menu at all for this
+// account, so a read-only table draws no overflow button that opens nothing.
+export function hasClientActions(app, client) {
+	return (!client.imported && app.can("client_config.view"))
+		|| app.can("clients.update") || app.can("clients.state") || app.can("clients.delete");
 }
 
 // showClientConfig is the peer's config as the operator hands it out: the QR code
 // first, because that is how it reaches a phone, then the text, then the vpn://
 // link the AmneziaVPN app recognises.
 async function showClientConfig(app, server, client) {
+	if (!app.can("client_config.view")) return;
 	let configs;
 	let link = "";
 	try {
@@ -244,6 +269,7 @@ async function showClientConfig(app, server, client) {
 // rejected value cannot leave half of the edit applied.
 export function editClient(app, server, client) {
 	const isNew = !client;
+	if (isNew ? !app.can("clients.create") : !app.can("clients.update")) return;
 	const defaults = app.defaults || {};
 	const iSettings = Object.assign({ i1: "", i2: "", i3: "", i4: "", i5: "" },
 		isNew ? {} : (client.i_settings || {}));
@@ -404,6 +430,7 @@ function shorten(value, max = 40) {
 // a client that was suspended for using it up is switched back on separately:
 // the two decisions are the operator's, not one.
 async function resetTraffic(app, server, client) {
+	if (!app.can("clients.state")) return;
 	const yes = await confirm(t("Reset traffic"),
 		t(`Reset the traffic counter of "{{.Name}}"?`, { Name: client.name }));
 	if (!yes) return;
@@ -419,6 +446,7 @@ async function resetTraffic(app, server, client) {
 // setSuspended switches a peer off or back on, asking first: a client that has
 // been suspended loses its connection until it is reactivated.
 async function setSuspended(app, server, client) {
+	if (!app.can("clients.state")) return;
 	const suspend = client.status !== "suspended";
 	const question = suspend
 		? t(`Suspend "{{.Name}}"? The client loses its connection until reactivated.`, { Name: client.name })
@@ -441,6 +469,7 @@ async function setSuspended(app, server, client) {
 
 // deleteClient removes one peer from its server.
 async function deleteClient(app, server, client) {
+	if (!app.can("clients.delete")) return;
 	const yes = await confirm(t("Delete client"), t(`Delete "{{.Name}}"?`, { Name: client.name }), { ok: t("Delete…") });
 	if (!yes) return;
 	try {
@@ -452,25 +481,46 @@ async function deleteClient(app, server, client) {
 	}
 }
 
-// serverMenu is a server's overflow list: the things an operator does to a whole
-// tunnel rather than to one peer on it.
+// serverMenuItems is a server's overflow list: the things an operator does to
+// a whole tunnel rather than to one peer on it, filtered to the account's
+// permissions.
 //
 // compact is for the server's own page, whose head already carries start/stop,
 // the config and Add client as buttons: the list then holds only the two actions
 // the head does not, so no action is offered twice on the same screen. A row in
 // the servers table has no head of its own and gets the whole list.
-export function serverMenu(app, server, anchor, { compact = false } = {}) {
+function serverMenuItems(app, server, compact) {
 	const running = server.status === "running";
 	const items = [];
 	if (!compact) {
-		items.push({ label: t(running ? "Stop server" : "Start server"), iconName: running ? "stop" : "play", do: () => toggleServer(app, server, anchor) });
-		items.push({ label: t("Show config"), iconName: "key", do: () => showServerConfig(app, server) });
+		if (app.can("servers.start_stop")) {
+			items.push({ label: t(running ? "Stop server" : "Start server"), iconName: running ? "stop" : "play", do: () => toggleServer(app, server, null) });
+		}
+		if (app.can("server_config.view")) {
+			items.push({ label: t("Show config"), iconName: "key", do: () => showServerConfig(app, server) });
+		}
 	}
-	items.push({ label: t("Edit server…"), iconName: "edit", do: () => editServer(app, server) });
-	if (!compact) {
+	if (app.can("servers.update")) {
+		items.push({ label: t("Edit server…"), iconName: "edit", do: () => editServer(app, server) });
+	}
+	if (!compact && app.can("clients.create")) {
 		items.push({ label: t("Add client"), iconName: "add", do: () => editClient(app, server, null) });
 	}
-	items.push({ separator: true });
-	items.push({ label: t("Delete server…"), iconName: "delete", danger: true, do: () => deleteServer(app, server) });
+	if (app.can("servers.delete")) {
+		if (items.length > 0) items.push({ separator: true });
+		items.push({ label: t("Delete server…"), iconName: "delete", danger: true, do: () => deleteServer(app, server) });
+	}
+	return items;
+}
+
+// hasServerActions says whether a server's menu would hold anything for this
+// account, so the control is left off a read-only screen.
+export function hasServerActions(app, server, { compact = false } = {}) {
+	return serverMenuItems(app, server, compact).length > 0;
+}
+
+export function serverMenu(app, server, anchor, { compact = false } = {}) {
+	const items = serverMenuItems(app, server, compact);
+	if (items.length === 0) return;
 	menu(anchor, items);
 }

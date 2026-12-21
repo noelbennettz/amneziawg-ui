@@ -28,6 +28,10 @@ export function renderServer(app, id) {
 	const running = server.status === "running";
 	const clients = server.clients || [];
 	const attention = clients.filter(needsAttention).length;
+	const canStartStop = app.can("servers.start_stop");
+	const canAddClient = app.can("clients.create");
+	const canShowConfig = app.can("server_config.view");
+	const hasMenu = actions.hasServerActions(app, server, { compact: true });
 
 	const head = el("div", { class: "page-head" },
 		el("div", { class: "text" },
@@ -40,14 +44,14 @@ export function renderServer(app, id) {
 			el("p", { class: "mono", text: `${server.interface} · ${server.subnet}${server.subnet_v6 ? ` · ${server.subnet_v6}` : ""} · MTU ${server.mtu}` }),
 		),
 		el("div", { class: "actions" },
-			button(t(running ? "Stop" : "Start"), {
+			canStartStop ? button(t(running ? "Stop" : "Start"), {
 				role: running ? "tonal" : "filled",
 				iconName: running ? "stop" : "play",
 				onClick: (event) => actions.toggleServer(app, server, event.currentTarget),
-			}),
-			button(t("Add client"), { role: "tonal", iconName: "add", onClick: () => actions.editClient(app, server, null) }),
-			button(t("Show config"), { role: "", iconName: "key", onClick: () => actions.showServerConfig(app, server) }),
-			overflowButton(app, server),
+			}) : null,
+			canAddClient ? button(t("Add client"), { role: "tonal", iconName: "add", onClick: () => actions.editClient(app, server, null) }) : null,
+			canShowConfig ? button(t("Show config"), { role: "", iconName: "key", onClick: () => actions.showServerConfig(app, server) }) : null,
+			hasMenu ? overflowButton(app, server) : null,
 		),
 	);
 
@@ -75,22 +79,23 @@ export function renderServer(app, id) {
 		filter: (client) => [client.name, client.client_ip, client.client_ipv6, client.status].join(" "),
 		onRowClick: (client, row) => actions.clientMenu(app, server, client, row),
 		rowMenu: (client, anchor) => actions.clientMenu(app, server, client, anchor),
+		hasActions: (client) => actions.hasClientActions(app, client),
 	});
 
 	const listCard = el("div" , { style: "display:flex;flex-direction:column;gap:var(--space-3)" },
 		el("div", { style: "display:flex;align-items:center;gap:var(--space-2)" },
 			el("h3", { style: "font-size:var(--size-md);font-weight:600", text: t("Clients") }),
 			attention > 0 ? badge(t("{{.Count}} need attention", { Count: attention }), "warn") : null,
-			el("div", { style: "margin-left:auto;display:flex;gap:var(--space-2)" },
+			canAddClient ? el("div", { style: "margin-left:auto;display:flex;gap:var(--space-2)" },
 				button(t("Add client"), { role: "tonal", iconName: "add", onClick: () => actions.editClient(app, server, null) }),
-			),
+			) : null,
 		),
 		clients.length === 0
 			? el("div", { class: "card" }, el("div", { class: "card-body" },
 				emptyState({
 					title: "No clients on this server",
 					steps: ["Give the first one a name - the rest is generated."],
-					action: button(t("Add client"), { role: "filled", iconName: "add", onClick: () => actions.editClient(app, server, null) }),
+					action: canAddClient ? button(t("Add client"), { role: "filled", iconName: "add", onClick: () => actions.editClient(app, server, null) }) : null,
 				}),
 			))
 			: table.el,

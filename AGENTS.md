@@ -4,21 +4,34 @@
 
 Backend packages live under `internal`, one responsibility each, with a
 one-way dependency graph `httpapi → manager → {store, awg, wgconf,
-amnezialink, publicip, config, sysinfo}`:
+amnezialink, publicip, config, sysinfo}` (plus `manager` validating a
+backup's `users.json` through `accounts.Validate`, and `auth`/`httpapi` reading
+the same `accounts` store):
 
 - `httpapi` — REST handlers; starts no process, everything goes through the
   exported `manager` API and errors map to status codes in `fail`. Every list,
   status and edit response blanks the private-key fields (`redact.go`); only
-  the config endpoints hand a key out. `instance.go` answers the controller's
-  instance document (see "Controller mode" below)
-- `auth` — the way into the panel: the credential check against the login name
-  (`WEB_UI_USER`, or the one chosen on the first-run page) and the password
-  (constant time), the signed `awg_session`
-  cookie, the double-submit token, the login page embedded from
+  the config endpoints hand a key out. `authz.go` is the account authorization
+  allow list (method, route pattern, permission, scope); `users.go` is the
+  account API (`/api/me`, `/api/users`); `scope.go` trims lists, traffic,
+  diagnostics and status counts to the account's servers. `instance.go` answers
+  the controller's instance document (see "Controller mode" below)
+- `auth` — the way into the panel: the credential check against the built-in
+  login name (`WEB_UI_USER`, or the one chosen on the first-run page) and its
+  password, or against a managed account in `internal/accounts` (both constant
+  time), the signed `awg_session` cookie (a managed account's carries its
+  session version), the double-submit token, the login page embedded from
   `internal/auth/login.html` with its strings in `i18n.go` (picked per request
   from `Accept-Language`), the first-run page that shares that document and
   its strings from `setup.go`, and the middleware that guards every route but
-  `/status`, `/login`, `/logout` and `/setup`
+  `/status`, `/login`, `/logout` and `/setup` and attaches the account
+  principal for `httpapi.Authorize`
+- `accounts` — the additional accounts beside the built-in administrator:
+  roles (`super_admin`, `feature`, `server_admin`, `server_config`, `viewer`),
+  the permission catalogue and prerequisite normalisation, server scope, the
+  `users.json` store (0600, atomic writes, parsed on load) and each account's
+  session version. `adminpw` still owns the built-in first administrator and
+  `users.manage` is never grantable to a custom account
 - `security` — the response headers and the CSP nonce, which is generated once
   per process and carried by the two inline blocks of the panel document
 - `audit` — logins, logouts, rejected writes and API changes, as JSON lines in
@@ -78,11 +91,15 @@ one.
   (`DNS`, `Endpoint`, `Allowed IPs`, `HeaderProtectionKey`) and the words a
   language spells the same way (`Archive` in French) read alike in two files.
 - The renderer is hand-written ES modules with no build step and no framework.
-  The shell is `router.js` (the route table, the sidebar, the theme switch, the
-  phone's slide-over) over `app.js` (the data, the two polls, the notice); the
+  The shell is `router.js` (the route table, the permission-filtered sidebar,
+  the theme switch, the phone's slide-over) over `app.js` (the account and its
+  permissions from `/api/me`, the data, the two polls, the notice); the
   views are `view-overview.js`, `view-servers.js`, `view-server.js`,
-  `view-clients.js` and `view-settings.js` (notifications, downloads, backup,
-  diagnostics, about, and the not-found page). Data shared between views lives
+  `view-clients.js`, `view-users.js` (the account table and dialogs) and
+  `view-settings.js` (notifications, downloads, backup, diagnostics, about,
+  the forbidden and not-found pages). `app.can(permission)` hides a control the
+  backend would refuse; it is presentation only, while `httpapi.Authorize`
+  remains the enforcement. Data shared between views lives
   in `columns.js`; `tables.js` is the one table component (filter, sortable
   headings, row menu); `traffic.js` is the chart; `newserver.js` is the create
   and import dialog; `actions.js` is every call behind a control and every
@@ -338,8 +355,12 @@ never touches another workflow's runs.
 
 ## Authentication
 
-`internal/auth` guards the panel; `internal/adminpw` owns the credential itself:
-the password hash and the login name.
+`internal/auth` guards the panel; `internal/adminpw` owns the built-in first
+administrator's credential (password hash and login name), and
+`internal/accounts` owns the additional accounts, their roles, permissions,
+server scope and `users.json`. The first administrator is always a super
+administrator; every managed account is stored as an argon2id hash in
+`/etc/amnezia/users.json` (0600, part of backups).
 
 The login name is resolved in this order: `WEB_UI_USER` when it is set; then
 `/etc/amnezia/admin.user` (`0600`), written by the first-run page; then `admin`,
@@ -358,9 +379,10 @@ base64-of-SHA-256 format releases before it used is refused at startup; then
 `/etc/amnezia/admin.hash` on the config volume (`0600`); and with neither, a
 first run with no password at all: a placeholder hash nobody knows the input to,
 plus `setup-pending` holding the digest and expiry of a token printed once in the
-log, and the `/setup` page as the only way in until it is finished. There is no
-user table. A hash that verifies `changeme` is refused
-at startup.
+log, and the `/setup` page as the only way in until it is finished. That
+credential belongs to the built-in administrator only; managed accounts live in
+`/etc/amnezia/users.json` (see `accounts` above and the next paragraph). A hash
+that verifies `changeme` is refused at startup.
 
 Two things bound what verifying costs, because argon2id allocates 19 MiB per
 attempt and a script re-sends its header with every request: at most two
@@ -379,8 +401,26 @@ redirects to `/login` once `setup-pending` is gone). Everything else — the pan
 included — needs either the `awg_session` cookie or an `Authorization: Basic`
 header. The cookie is `HttpOnly`, `SameSite=Strict`, `Secure` according to
 `WEB_UI_SECURE_COOKIE` (unset: the request and `X-Forwarded-Proto`), lives 12
-hours, and is signed with an HMAC keyed from the password hash: a restart keeps
-sessions, changing the password ends them all.
+hours, and is signed with an HMAC keyed from the built-in password hash and the
+optional TOTP secret: a restart keeps sessions, changing the built-in password
+or the secret ends every session, and a managed account's payload also carries
+its account ID and session version so any account edit (password, role,
+permissions, scope, disable) ends that account's cookies and a deleted name
+recreated later cannot reuse them. A managed account's password is never
+part of the cookie key; it is verified against its own hash with the same
+semaphore and credential cache as the built-in account.
+
+Authorization for account requests lives in `httpapi.Authorize(auditLog)`,
+registered in `main` after the guard and CSRF middleware and before the audit
+middleware. It is an allow list keyed by method + route pattern; a missing
+entry is `403`. Server-scoped routes (`/api/servers/:id/...`,
+`?server_id=...`) check the principal's `server_ids` there, and the list,
+traffic, diagnostics and status handlers trim their answers via `scope.go`.
+`users.manage` is reserved to super administrators; `POST /api/servers`,
+`/api/servers/import` and `/api/system/refresh-ip` require an unrestricted
+account; `/debug` requires `users.manage`. Controller-token and link requests
+carry no account principal and remain governed only by the controller route
+table in `instance.go`.
 
 Two optional pieces of hardening sit in front of that. The per-address limiter
 (`internal/auth/limiter.go`) is on by default and `WEB_UI_LOGIN_RATE_LIMIT=false`
@@ -404,10 +444,11 @@ pre-paint theme and dictionary, the login page's theme blocks), and
 `X-Frame-Options: DENY`, `nosniff`, `no-referrer`.
 
 `internal/audit` writes what an operator needs after the fact — login, logout,
-a rejected write, a change through the API — to `/etc/amnezia/audit.log` as one
-JSON object per line: time, address, user, method, route, status. It is off
-unless `WEB_UI_AUDIT_LOG` is set, keeps `WEB_UI_AUDIT_RETENTION_HOURS` (24 by
-default, 720 at most), and never records a body or a query string.
+a rejected write, a permission or scope refusal (`permission-denied`), a change
+through the API — to `/etc/amnezia/audit.log` as one JSON object per line: time,
+address, user, method, route, status. It is off unless `WEB_UI_AUDIT_LOG` is
+set, keeps `WEB_UI_AUDIT_RETENTION_HOURS` (24 by default, 720 at most), and
+never records a body or a query string.
 
 A request carrying neither proof is answered according to what it asked for:
 anything under `/api` or `/debug`, or any request with `Accept:

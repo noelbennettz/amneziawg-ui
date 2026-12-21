@@ -207,3 +207,73 @@ func TestBackupCarriesTheAdminCredential(t *testing.T) {
 		t.Errorf("the restored login name is %q", restoredUser)
 	}
 }
+
+// The additional account table travels with the backup too, and a backup made
+// before it existed restores to a panel with only the built-in administrator
+// rather than leaving accounts the older backup never knew about.
+func TestBackupCarriesTheAccountTable(t *testing.T) {
+	m, _ := newTestManager(t)
+	dir := t.TempDir()
+	m.settings.UsersFile = filepath.Join(dir, "users.json")
+	users := `{"version":1,"users":[{"id":"11111111-1111-4111-8111-111111111111","username":"alice","password_hash":"$argon2id$v=19$m=8,t=1,p=1$c2FsdHNhbHQ$a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2V5","role":"viewer"}]}` + "\n"
+	if err := os.WriteFile(m.settings.UsersFile, []byte(users), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var buf bytes.Buffer
+	if err := m.WriteBackup(&buf, testPassphrase); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(m.settings.UsersFile); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Restore(bytes.NewReader(buf.Bytes()), testPassphrase); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+	restored, err := os.ReadFile(m.settings.UsersFile)
+	if err != nil {
+		t.Fatalf("users.json did not come back: %v", err)
+	}
+	if string(restored) != users {
+		t.Errorf("restored users.json = %q, want %q", restored, users)
+	}
+
+	// A backup without users.json drops the current account table.
+	old := sealedArchive(t, testPassphrase, map[string]string{
+		"MANIFEST.json":   `{"format":1,"schema_version":8}`,
+		"web_config.json": `{"schema_version":8,"servers":[]}`,
+	})
+	if _, err := m.Restore(bytes.NewReader(old), testPassphrase); err != nil {
+		t.Fatalf("restoring an older backup: %v", err)
+	}
+	if _, err := os.Stat(m.settings.UsersFile); !os.IsNotExist(err) {
+		t.Errorf("users.json survived a restore of a backup without one: %v", err)
+	}
+}
+
+// A backup whose users.json cannot be parsed is refused whole, before the
+// existing account file or anything else is replaced.
+func TestRestoreRefusesABrokenAccountTable(t *testing.T) {
+	m, _ := newTestManager(t)
+	dir := t.TempDir()
+	m.settings.UsersFile = filepath.Join(dir, "users.json")
+	current := `{"version":1,"users":[]}` + "\n"
+	if err := os.WriteFile(m.settings.UsersFile, []byte(current), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sealed := sealedArchive(t, testPassphrase, map[string]string{
+		"MANIFEST.json":   `{"format":1,"schema_version":8}`,
+		"web_config.json": `{"schema_version":8,"servers":[]}`,
+		"users.json":      `{"version":1,"users":[{"username":"broken"}]}`,
+	})
+	if _, err := m.Restore(bytes.NewReader(sealed), testPassphrase); !errors.Is(err, ErrInvalid) {
+		t.Errorf("err = %v, want ErrInvalid", err)
+	}
+	got, err := os.ReadFile(m.settings.UsersFile)
+	if err != nil {
+		t.Fatalf("the existing account file disappeared: %v", err)
+	}
+	if string(got) != current {
+		t.Errorf("existing account file changed to %q", got)
+	}
+}

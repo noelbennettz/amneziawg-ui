@@ -42,7 +42,7 @@ func (h *Handlers) obfuscationParams(c fiber.Ctx) error {
 }
 
 func (h *Handlers) systemStatus(c fiber.Ctx) error {
-	return c.JSON(h.mgr.SystemStatus())
+	return c.JSON(h.scopedStatus(c, h.mgr.SystemStatus()))
 }
 
 // buildInfo answers the running build's identity: the release, the commit it

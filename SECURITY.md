@@ -50,16 +50,32 @@ the hour it lives, and
 
 How the panel addresses that model:
 
-* One credential pair, no user table: a login name and one password. The name
-  is `WEB_UI_USER` when that is set and is otherwise chosen on the first-run
-  page and stored in `admin.user`; the password is kept as an argon2id hash
-  (19 MiB, `t=2`, `p=1`) — in `admin.hash` on the config volume, or in
-  `WEB_UI_PASSWORD` — and compared in constant time. The
-  hash is never the password: with no variable and no file the panel has no
-  password at all, stores a placeholder hash nobody holds the input to, and
-  serves one page — `/setup` — until the token it printed at startup is
-  exchanged for a password the operator chooses. That token is 256 bits, stored
-  only as a digest, single use, and expires an hour after it is printed.
+* A built-in first administrator plus optional managed accounts. The built-in
+  account's name is `WEB_UI_USER` when that is set and is otherwise chosen on
+  the first-run page and stored in `admin.user`; its password is kept as an
+  argon2id hash (19 MiB, `t=2`, `p=1`) — in `admin.hash` on the config volume,
+  or in `WEB_UI_PASSWORD` — and compared in constant time. It is always a
+  super administrator. The hash is never the password: with no variable and no
+  file the panel has no password at all, stores a placeholder hash nobody holds
+  the input to, and serves one page — `/setup` — until the token it printed at
+  startup is exchanged for a password the operator chooses. That token is 256
+  bits, stored only as a digest, single use, and expires an hour after it is
+  printed.
+* Managed accounts live in `/etc/amnezia/users.json` (mode `0600`), one argon2id
+  hash per account, with a role, a permission list and an optional server
+  scope. Only a super administrator can create or edit accounts. Every API
+  route is checked against an allow list of method, route pattern, permission
+  and server scope (`internal/httpapi/authz.go`); list, traffic and diagnostics
+  answers are trimmed to the account's servers, and a refused call is `403` and
+  a `permission-denied` audit line when auditing is on. The panel hides
+  controls an account cannot use, but the backend check is the enforcement.
+  `users.manage` cannot be granted to a custom account, and an account cannot
+  disable, delete or change the role of itself; the built-in account is
+  read-only in the account API. Accounts are local password accounts only —
+  there is no OIDC/LDAP, no per-account TOTP secret, no recovery codes, no
+  per-account session list and no password-history policy. A viewer or custom
+  account carrying `server_config.view` or `client_config.view` can read the
+  private keys of its servers, exactly like an operator can.
 
   The base64 of a SHA-256 that earlier releases
   accepted is refused at startup — the format is fast to compute, and therefore
@@ -72,11 +88,12 @@ How the panel addresses that model:
   A blocked address is refused before any derivation runs, so guessing cannot
   spend the server's CPU once the limiter has blocked it.
 * A signed session cookie (`HttpOnly`, `SameSite=Strict`, 12 hours) whose key is
-  derived from the password hash and, when one is configured, the TOTP secret:
-  a restart keeps sessions, and changing either credential — in
-  `WEB_UI_PASSWORD`, with `reset-password`, or by replacing
-  `WEB_UI_TOTP_SECRET` — ends all of them. `Secure` follows
-  `WEB_UI_SECURE_COOKIE`, the request, or `X-Forwarded-Proto`.
+  derived from the built-in password hash and, when one is configured, the TOTP
+  secret; a managed account's cookie also carries its `session_version`. A restart keeps sessions, changing the built-in password
+  or replacing `WEB_UI_TOTP_SECRET` ends every session, and editing or
+  disabling a managed account ends that account's cookies from the next
+  request. `Secure` follows `WEB_UI_SECURE_COOKIE`, the request, or
+  `X-Forwarded-Proto`.
 * A double-submit token on every state-changing request. A request that carries
   an `Authorization` header is exempt — that is not an ambient credential, and
   it is what keeps `curl -u` working.
@@ -126,9 +143,10 @@ Written down rather than left to be discovered:
   makes a code per request the cost of Basic auth with a second factor; a
   session cookie is the alternative for a long-running client. The counter is
   in memory, so a restart forgets it and the first code afterwards is accepted
-  whatever step it falls in. There is no WebAuthn and no recovery codes, and one
-  account, so the secret in the environment (or in the compose file) is the
-  whole of the second factor's storage.
+  whatever step it falls in. There is no WebAuthn and no recovery codes, and the
+  secret is installation-wide: every account (built-in and managed) needs the
+  same authenticator code, so the secret in the environment (or in the compose
+  file) is the whole of the second factor's storage.
 * **The setup token is readable in the container log until it expires.** The
   first start prints `/setup?token=…` once, on stdout, and serves nothing else
   until a password is chosen there. The token is single use and expires an hour
@@ -170,9 +188,9 @@ Written down rather than left to be discovered:
   audit log as a controller call. The risk is worth naming: a panel that holds a
   token can now change a box behind NAT without that box publishing anything, so
   the panel's own credentials are as sensitive as the admin passwords were. The
-  mitigations are the ones already listed: one credential per installation,
-  revoke by deleting it, commands expire, and every command and result is
-  logged.
+  mitigations are the ones already listed: one controller credential per
+  installation (separate from every panel account), revoke by deleting it,
+  commands expire, and every command and result is logged.
 * **Enrolment puts a credential on the config volume, and a join key in the
   environment.** The value in `WEB_UI_CONTROLLER_TOKEN` is a join key: the
   panel exchanges it for a credential on the first beat, and that credential is

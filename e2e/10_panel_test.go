@@ -18,8 +18,8 @@ func TestLoginLandsOnTheOverview(t *testing.T) {
 	if got := app.text(".page-head h2"); got != "Overview" {
 		t.Errorf("the panel opens on %q, not on the overview", got)
 	}
-	if count, err := app.page.Locator("#nav .nav-item").Count(); err != nil || count != 8 {
-		t.Errorf("the sidebar holds %d entries, want 8 (%v)", count, err)
+	if count, err := app.page.Locator("#nav .nav-item").Count(); err != nil || count != 9 {
+		t.Errorf("the sidebar holds %d entries, want 9 (%v)", count, err)
 	}
 	if app.has(".loading") {
 		t.Error("the loading block is still on the page after the view was drawn")

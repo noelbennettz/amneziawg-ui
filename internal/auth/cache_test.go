@@ -155,12 +155,12 @@ func TestRewrittenPasswordIsAdoptedWithoutARestart(t *testing.T) {
 	store, oldPassword, path := fileStore(t)
 	a := New(fixedUser(testUser), store)
 	now := time.Unix(testNow, 0)
-	token := a.issue(now)
+	token := testIssue(a, now)
 
 	if !a.Check(testUser, oldPassword) {
 		t.Fatal("the password the file holds was refused")
 	}
-	if !a.sessionValid(token, now) {
+	if !testSessionValid(a, token, now) {
 		t.Fatal("a session issued under the first password is not valid")
 	}
 
@@ -177,7 +177,7 @@ func TestRewrittenPasswordIsAdoptedWithoutARestart(t *testing.T) {
 	if !a.Check(testUser, newPassword) {
 		t.Error("the new password does not work")
 	}
-	if a.sessionValid(token, now) {
+	if testSessionValid(a, token, now) {
 		t.Error("a session issued under the old password is still valid")
 	}
 }

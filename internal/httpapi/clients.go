@@ -23,7 +23,7 @@ func (h *Handlers) getServerClients(c fiber.Ctx) error {
 }
 
 func (h *Handlers) getAllClients(c fiber.Ctx) error {
-	return c.JSON(redactClients(h.mgr.Clients("")))
+	return c.JSON(filterClients(c, redactClients(h.mgr.Clients(""))))
 }
 
 func (h *Handlers) addClient(c fiber.Ctx) error {
