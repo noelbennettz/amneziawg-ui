@@ -11,11 +11,16 @@ the same `accounts` store):
 - `httpapi` — REST handlers; starts no process, everything goes through the
   exported `manager` API and errors map to status codes in `fail`. Every list,
   status and edit response blanks the private-key fields (`redact.go`); only
-  the config endpoints hand a key out. `authz.go` is the account authorization
-  allow list (method, route pattern, permission, scope); `users.go` is the
-  account API (`/api/me`, `/api/users`); `scope.go` trims lists, traffic,
-  diagnostics and status counts to the account's servers. `instance.go` answers
-  the controller's instance document (see "Controller mode" below)
+  the config endpoints hand a key out. `routes.go` is the one route table:
+  registration, account access rule (permission, all-servers, scope),
+  controller-token scope and the MCP tool attached to the route; `authz.go`
+  enforces the rule and covers `/mcp` too. `mcp.go`/`mcp_dispatch.go` serve
+  `POST /mcp` as a thin JSON-RPC adapter that dispatches each tool call back
+  through the same Fiber app with a signed per-process account link; no
+  handler logic is duplicated there. `users.go` is the account API
+  (`/api/me`, `/api/users`); `scope.go` trims lists, traffic, diagnostics and
+  status counts to the account's servers. `instance.go` answers the
+  controller's instance document (see "Controller mode" below)
 - `auth` — the way into the panel: the credential check against the built-in
   login name (`WEB_UI_USER`, or the one chosen on the first-run page) and its
   password, or against a managed account in `internal/accounts` (both constant
@@ -178,6 +183,45 @@ nonce `main.go` passes through `auth.WithNonce`, read and write the panel's
 works without them. The switch ships `hidden` and the script reveals it, so
 there is no dead control when scripting is off.
 
+## API and MCP
+
+There is one REST API under `/api/*`, and `/mcp` is a transport over it - not a
+second API for AI clients. Do not add `/api/ai/*` routes or implement an
+operation only in the MCP layer.
+
+- Add or change a route in `internal/httpapi/routes.go`: its handler, its
+  `Access` rule (permission, all-servers, scope, query scope), its
+  `ControllerScope` when a controller token may call it, and its `Tool` when it
+  should appear on `/mcp`. That table also registers the route, feeds
+  `Authorize`, and generates `ControllerScopes()`. `mcp_tools.go` holds the
+  JSON Schema for each tool; path/query arguments are mapped in the tool spec
+  and the remaining arguments become the JSON body. Tool `required` entries are
+  enforced before dispatch.
+- `/mcp` is stateless Streamable HTTP: `POST /mcp` with JSON-RPC 2.0
+  (`initialize`, `notifications/initialized`, `ping`, `tools/list`,
+  `tools/call`; batches accepted); `GET`/`DELETE /mcp` answer `405`. It sits
+  behind the same guard and CSRF as `/api/*`, and `auth.Authorize` lets any
+  signed-in account in; each tool call re-enters REST and is authorized there.
+  The controller Bearer token and push link cannot reach it.
+- `tools/call` maps arguments onto the route pattern/query/body and calls
+  `Handlers.dispatchAs`. That signs the outer principal with a per-process
+  secret (`auth.WithAccountLink`, `auth.SignAccountLink`,
+  `auth.AccountLinkHeader`) and sends the request through the same Fiber app,
+  so the guard, CSRF exemption, `Authorize`, audit middleware, handler,
+  redaction and scope trimming all run exactly as for a direct REST call. The
+  outer `/mcp` request sets `audit.SkipLocalKey` so the wrapper is not logged
+  as a change; the inner REST route is logged normally.
+- Deliberately REST-only (no `Tool`): backup/restore, `GET
+  /api/system/audit-log`, the config file downloads, `POST /api/me/password`
+  and `GET /api/instance`. Keep it that way unless the exposure is a deliberate
+  decision recorded in DOCS.md.
+- Existing paths and response shapes are what the panel and the tests call;
+  refactor the table, not the contract silently. `go test ./internal/httpapi`
+  includes `mcp_test.go`, which checks the table is well formed (unique tool
+  names, path/query mappings match schema properties, required fields exist),
+  the MCP protocol envelope, permission/scope refusals, mutation + audit lines
+  and the account-link signature.
+
 ## Controller mode
 
 The panel is built to be read by, and to report to, a central control panel. The
@@ -206,8 +250,9 @@ and "reports go out" separate settings.
   pull mode is on** - `main.controllerToken` leaves the guard without it
   otherwise, so a push-mode installation cannot be called with the string it
   sends out. The guard checks the secret; `httpapi.ControllerAllowed` decides the
-  scope from the route table in `instance.go`, which is an **allow list**: a route
-  added tomorrow is closed to the token until somebody adds it deliberately. The
+  scope from the `ControllerScope` column of `routes.go`, which is an **allow
+  list**: a route added tomorrow is closed to the token until somebody gives
+  its entry a scope deliberately. The
   scopes are `instance`, `servers`, `clients`, `traffic`, `diagnostics`;
   settings, the audit log and backup/restore are outside all of them on purpose. A
   wrong token is `401` and never feeds the login limiter; the right token out of
@@ -420,7 +465,7 @@ traffic, diagnostics and status handlers trim their answers via `scope.go`.
 `/api/servers/import` and `/api/system/refresh-ip` require an unrestricted
 account; `/debug` requires `users.manage`. Controller-token and link requests
 carry no account principal and remain governed only by the controller route
-table in `instance.go`.
+table in `routes.go`.
 
 Two optional pieces of hardening sit in front of that. The per-address limiter
 (`internal/auth/limiter.go`) is on by default and `WEB_UI_LOGIN_RATE_LIMIT=false`

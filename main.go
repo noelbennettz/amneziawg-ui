@@ -184,6 +184,9 @@ func main() {
 	// deliberately not an inbound credential in push mode, and this is not a
 	// second one - it never leaves the process.
 	linkSecret := controllerlink.NewSecret()
+	// The secret the MCP endpoint signs its in-process calls with. It never
+	// leaves the process and is separate from the controller link's secret.
+	accountLinkSecret := controllerlink.NewSecret()
 
 	guard := auth.New(users, password,
 		auth.WithAccounts(accountStore),
@@ -206,6 +209,9 @@ func main() {
 		// of the panel, with the same scope the token has. Off unless the
 		// channel is running.
 		auth.WithControllerLink(linkSecret, httpapi.ControllerAllowed),
+		// The MCP dispatcher runs a tool against this app as the signed-in
+		// account, with the same REST authorization the browser gets.
+		auth.WithAccountLink(accountLinkSecret),
 		// An address blocked after five wrong passwords is an attack in
 		// progress; the operator hears about it through the same webhook as
 		// everything else rather than finding it in the audit log later.
@@ -236,7 +242,7 @@ func main() {
 	// REST routes first, so the asset catch-all cannot shadow them; the panel's
 	// page and its assets next, and the old canvas bundle last while the two
 	// front ends live side by side.
-	httpapi.New(mgr, httpapi.WithAccounts(accountStore), httpapi.WithAuth(guard)).RegisterRoutes(app)
+	httpapi.New(mgr, httpapi.WithAccounts(accountStore), httpapi.WithAuth(guard), httpapi.WithApp(app), httpapi.WithAccountLink(accountLinkSecret)).RegisterRoutes(app)
 	page.Register(app)
 
 	// The push-mode channel: a long-poll beat that carries what this

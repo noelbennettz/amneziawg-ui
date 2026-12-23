@@ -13,6 +13,10 @@ import (
 const (
 	UserLocalKey = "audit.user"
 	IPLocalKey   = "audit.ip"
+	// SkipLocalKey tells the middleware that a POST is a protocol or read
+	// message rather than a change - the outer /mcp JSON-RPC request, whose
+	// inner REST call is recorded on its own route.
+	SkipLocalKey = "audit.skip"
 )
 
 // Middleware records every change that reached the API: the method, the route,
@@ -34,9 +38,15 @@ func Middleware(log *Log) fiber.Handler {
 		default:
 			return err
 		}
-		// Only the API. The login, the logout and a rejected write are
-		// recorded where they are decided, with the reason attached.
-		if !strings.HasPrefix(c.Path(), "/api/") {
+		// Only the API and the MCP endpoint. The login, the logout and a
+		// rejected write are recorded where they are decided, with the
+		// reason attached.
+		if !strings.HasPrefix(c.Path(), "/api/") && c.Path() != "/mcp" {
+			return err
+		}
+		// AI reads and MCP protocol messages travel as POSTs; the AI handler
+		// marks them so they do not turn the change log into a poll log.
+		if skip, _ := c.Locals(SkipLocalKey).(bool); skip {
 			return err
 		}
 

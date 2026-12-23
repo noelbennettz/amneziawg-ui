@@ -48,6 +48,12 @@ func (a *Auth) CSRF() fiber.Handler {
 		if a.linkValid(c) {
 			return c.Next()
 		}
+		// An MCP tool call is an in-process request signed with a secret no
+		// browser page has, and it carries the same principal as the outer
+		// request that already passed CSRF.
+		if linked, _ := c.Locals(accountLinkLocalKey).(bool); linked {
+			return c.Next()
+		}
 		if c.Get(fiber.HeaderAuthorization) != "" {
 			return c.Next()
 		}

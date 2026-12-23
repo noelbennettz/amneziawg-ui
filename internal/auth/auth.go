@@ -134,6 +134,9 @@ type Auth struct {
 	// linkAllow answers whether such a request may be made, from the same
 	// route table the token uses.
 	linkAllow func(method, path string) bool
+	// accountLinkSecret authenticates the MCP dispatcher's in-process calls
+	// as the already signed-in account (see accountlink.go).
+	accountLinkSecret string
 	// totpMu guards the last step a code was accepted for. A code is single
 	// use: the step it belonged to is remembered, and any code at or before
 	// that step is refused afterwards, so a code somebody watched go past -
@@ -432,6 +435,11 @@ func (a *Auth) Middleware() fiber.Handler {
 		if a.linkValid(c) {
 			return a.linkGranted(c)
 		}
+		// The MCP dispatcher runs a tool by sending the request back to this
+		// app with the account principal signed by the per-process secret.
+		if payload, ok := a.accountLink(c); ok {
+			return a.accountLinkGranted(c, payload)
+		}
 		identity, result := a.authenticate(c)
 		if result == granted {
 			// A page that is about to write needs the token that goes with
@@ -652,7 +660,7 @@ func public(path string) bool {
 // browser that renders whatever it gets.
 func wantsJSON(c fiber.Ctx) bool {
 	path := c.Path()
-	if strings.HasPrefix(path, "/api") || strings.HasPrefix(path, "/debug") {
+	if strings.HasPrefix(path, "/api") || path == "/mcp" || strings.HasPrefix(path, "/debug") {
 		return true
 	}
 	return strings.Contains(c.Get(fiber.HeaderAccept), fiber.MIMEApplicationJSON)

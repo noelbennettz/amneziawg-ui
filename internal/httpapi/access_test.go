@@ -34,6 +34,8 @@ const (
 	accViewerS1    = "viewer-s1"
 	accPassword    = "an account password"
 	accAdminPass   = "the built-in password"
+
+	testAccountLinkSecret = "test-account-link-secret"
 )
 
 type accessFixture struct {
@@ -138,6 +140,7 @@ func newAccessApp(t *testing.T, auditPath string) *accessFixture {
 	guard := auth.New(primaryUsers, primaryPW,
 		auth.WithAccounts(store),
 		auth.WithAudit(auditLog),
+		auth.WithAccountLink(testAccountLinkSecret),
 	)
 
 	app := fiber.New(FiberConfig())
@@ -146,7 +149,7 @@ func newAccessApp(t *testing.T, auditPath string) *accessFixture {
 	app.Use(Authorize(auditLog))
 	app.Use(audit.Middleware(auditLog))
 	guard.Register(app)
-	New(mgr, WithAccounts(store), WithAuth(guard)).RegisterRoutes(app)
+	New(mgr, WithAccounts(store), WithAuth(guard), WithApp(app), WithAccountLink(testAccountLinkSecret)).RegisterRoutes(app)
 
 	return &accessFixture{app: app, mgr: mgr, store: store, guard: guard, byName: byName}
 }

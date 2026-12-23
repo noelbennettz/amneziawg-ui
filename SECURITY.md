@@ -64,11 +64,17 @@ How the panel addresses that model:
 * Managed accounts live in `/etc/amnezia/users.json` (mode `0600`), one argon2id
   hash per account, with a role, a permission list and an optional server
   scope. Only a super administrator can create or edit accounts. Every API
-  route is checked against an allow list of method, route pattern, permission
-  and server scope (`internal/httpapi/authz.go`); list, traffic and diagnostics
-  answers are trimmed to the account's servers, and a refused call is `403` and
-  a `permission-denied` audit line when auditing is on. The panel hides
-  controls an account cannot use, but the backend check is the enforcement.
+  route is checked against the allow list in `internal/httpapi/routes.go`
+  (method, route pattern, permission and server scope; `authz.go` enforces it);
+  list, traffic and diagnostics answers are trimmed to the account's servers,
+  and a refused call is `403` and a `permission-denied` audit line when
+  auditing is on. The panel hides controls an account cannot use, but the
+  backend check is the enforcement. The MCP endpoint `POST /mcp` sits behind
+  the same login and CSRF rule, and every tool call runs the matching REST
+  route as the signed-in account through a one-process, HMAC-signed account
+  link; the controller Bearer token and the push-mode link cannot reach it.
+  Backup/restore, the audit log download, the config downloads, the
+  own-password change and `/api/instance` are not MCP tools.
   `users.manage` cannot be granted to a custom account, and an account cannot
   disable, delete or change the role of itself; the built-in account is
   read-only in the account API. Accounts are local password accounts only —

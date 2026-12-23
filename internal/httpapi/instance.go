@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"net/http"
 	"strings"
 	"time"
 
@@ -12,62 +11,25 @@ import (
 	"amneziawg-web-ui/internal/version"
 )
 
-// controllerRoute is one thing a controller token may call: the method, the
-// route as fiber spells it, and the name of the area it belongs to. The names
-// are what the instance document reports, so a controller can plan before it
-// calls anything.
+// The controller token's route table is the ControllerScope column of
+// apiRoutes: one declaration per route, so the token's scope, the account
+// access rule, Fiber registration and the MCP tool are kept in step by
+// construction. A route with an empty ControllerScope is closed to the token.
 //
-// The table is the whole of the token's scope, and it is kept by hand next to
-// RegisterRoutes on purpose: a route added tomorrow is closed to the token
-// until somebody deliberately opens it here. A controller token is a second
-// administrator for the tunnels, not for the installation - the panel's own
-// settings, its audit log and backup/restore are not on this list, and no route
-// that carries them ever should be without a decision recorded in DOCS.md.
-var controllerRoutes = []struct {
-	method  string
-	pattern string
-	scope   string
-}{
-	{http.MethodGet, "/api/instance", "instance"},
-
-	{http.MethodGet, "/api/servers", "servers"},
-	{http.MethodPost, "/api/servers", "servers"},
-	{http.MethodPost, "/api/servers/import", "servers"},
-	{http.MethodPut, "/api/servers/:id", "servers"},
-	{http.MethodDelete, "/api/servers/:id", "servers"},
-	{http.MethodPost, "/api/servers/:id/start", "servers"},
-	{http.MethodPost, "/api/servers/:id/stop", "servers"},
-	{http.MethodGet, "/api/servers/:id/info", "servers"},
-	{http.MethodGet, "/api/servers/:id/config", "servers"},
-	{http.MethodGet, "/api/servers/:id/config/download", "servers"},
-
-	{http.MethodGet, "/api/clients", "clients"},
-	{http.MethodGet, "/api/servers/:id/clients", "clients"},
-	{http.MethodPost, "/api/servers/:id/clients", "clients"},
-	{http.MethodPut, "/api/servers/:id/clients/:clientId", "clients"},
-	{http.MethodDelete, "/api/servers/:id/clients/:clientId", "clients"},
-	{http.MethodPut, "/api/servers/:id/clients/:clientId/allowed-ips", "clients"},
-	{http.MethodPut, "/api/servers/:id/clients/:clientId/i-settings", "clients"},
-	{http.MethodGet, "/api/servers/:id/clients/:clientId/config", "clients"},
-	{http.MethodGet, "/api/servers/:id/clients/:clientId/config-both", "clients"},
-	{http.MethodGet, "/api/servers/:id/clients/:clientId/link", "clients"},
-	{http.MethodPost, "/api/servers/:id/clients/:clientId/suspend", "clients"},
-	{http.MethodPost, "/api/servers/:id/clients/:clientId/activate", "clients"},
-	{http.MethodPost, "/api/servers/:id/clients/:clientId/reset-traffic", "clients"},
-	{http.MethodPut, "/api/servers/:id/clients/:clientId/suspend-time", "clients"},
-
-	{http.MethodGet, "/api/traffic", "traffic"},
-
-	{http.MethodGet, "/api/system/status", "diagnostics"},
-	{http.MethodGet, "/api/system/diagnostics", "diagnostics"},
-}
+// A controller token is a second administrator for the tunnels, not for the
+// installation - the panel's own settings, its audit log and backup/restore
+// are not on the list and no route that carries them should get a scope
+// without a decision recorded in DOCS.md.
 
 // ControllerAllowed reports whether a controller token may make this request.
 // main hands it to the guard, which is where the token is checked; the answer
 // here is scope only, never identity.
 func ControllerAllowed(method, path string) bool {
-	for _, route := range controllerRoutes {
-		if route.method == method && routePatternMatches(route.pattern, path) {
+	for _, route := range apiRoutes() {
+		if route.ControllerScope == "" {
+			continue
+		}
+		if route.Method == method && routePatternMatches(route.Pattern, path) {
 			return true
 		}
 	}
@@ -77,14 +39,14 @@ func ControllerAllowed(method, path string) bool {
 // ControllerScopes names the areas a controller token may use, in the order the
 // table lists them and without repeats.
 func ControllerScopes() []string {
-	seen := make(map[string]bool, len(controllerRoutes))
-	scopes := make([]string, 0, len(controllerRoutes))
-	for _, route := range controllerRoutes {
-		if seen[route.scope] {
+	seen := make(map[string]bool, len(apiRoutes()))
+	scopes := make([]string, 0, len(apiRoutes()))
+	for _, route := range apiRoutes() {
+		if route.ControllerScope == "" || seen[route.ControllerScope] {
 			continue
 		}
-		seen[route.scope] = true
-		scopes = append(scopes, route.scope)
+		seen[route.ControllerScope] = true
+		scopes = append(scopes, route.ControllerScope)
 	}
 	return scopes
 }

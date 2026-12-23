@@ -394,15 +394,20 @@ exchange — and `Options.MaxConcurrent` (Go API) moves the line.
     Fiber app, the login guard (`internal/auth`), the REST routes and the
     panel (`internal/panel`), listens on `WEB_UI_PORT`
 *   `internal/httpapi` — REST API route handlers: request decoding and turning
-    the manager's typed errors into status codes. `authz.go` is the allow-list
-    authorization table for account sessions (method, route pattern,
-    permission, server scope); `users.go` is the account API (`/api/me`,
-    `/api/users`); `scope.go` trims server, client, traffic and diagnostics
-    lists to the caller's server scope. It starts no process; the
-    files it reads are the audit log, `/proc` for the uptime and the TLS
-    pair's timestamps. `app.go` also builds the Fiber config and the listener from
-    the TLS settings, and `tls.go` holds the certificate loader that follows
-    the files on disk
+    the manager's typed errors into status codes. `routes.go` is the single
+    route table: it registers every `/api/*` route, carries its account access
+    rule (permission, all-servers and scope), its controller-token scope and
+    its MCP tool metadata; `authz.go` enforces that access rule, and
+    `instance.go` reads the controller scope from the same table. `mcp.go` and
+    `mcp_dispatch.go` serve `POST /mcp`; a tool call is dispatched back through
+    the same Fiber app as the signed-in account (signed by `auth` with a
+    per-process secret), so there is no second implementation of any
+    operation. `users.go` is the account API (`/api/me`, `/api/users`);
+    `scope.go` trims server, client, traffic and diagnostics lists to the
+    caller's server scope. It starts no process; the files it reads are the
+    audit log, `/proc` for the uptime and the TLS pair's timestamps. `app.go`
+    also builds the Fiber config and the listener from the TLS settings, and
+    `tls.go` holds the certificate loader that follows the files on disk
 *   `internal/manager` — business logic: the server and client lifecycle,
     suspension, quota, DNS, backup, import, interface status and a watchdog.
     The only owner of the config lock; one file per subject under
@@ -438,7 +443,10 @@ exchange — and `Options.MaxConcurrent` (Go API) moves the line.
     and answers everything else — see [Security](#security). It attaches the
     authenticated account's principal (role, permissions, server scope) for
     `internal/httpapi` to authorize; controller-token and link requests carry
-    no account principal and stay under the controller route table.
+    no account principal and stay under the controller route table. The
+    in-process MCP account link (`accountlink.go`) is accepted only with an
+    HMAC signed by a per-process secret, and attaches a principal the same
+    way a session does.
 *   `internal/adminpw` — the admin credential: the argon2id hash format, the
     `admin.hash` file on the config volume, the login name and its `admin.user`
     file, the one-time setup token a first start prints (its digest in
@@ -661,6 +669,33 @@ scope a route needs is answered with `403` and an error sentence; controller
 tokens and the push-mode link keep their own allow-list instead of an account's
 permissions.
 
+### API conventions
+
+- Every REST route lives under `/api`, and `internal/httpapi/routes.go` is the
+  single table where it is declared: handler, account access rule, optional
+  controller-token scope and optional MCP tool. The JSON shapes below are the
+  contract; `Cache-Control: no-store` is set on every `/api` response.
+- Request bodies are JSON (`Content-Type: application/json`). Answers are JSON
+  except the file-download routes (`text/plain` `.conf`, `application/octet-stream`
+  backup), which carry `Content-Disposition`. Exported configs and links are
+  the only answers that contain private keys; list, status and edit responses
+  blank `server_private_key` and `client_private_key` (the preshared key stays
+  in a client object, as the REST contract has always carried it).
+- Errors use one shape, `{"error": "sentence naming the problem"}`, with
+  `400` for malformed values or bodies, `401` for missing or wrong credentials,
+  `403` for a permission, server scope or CSRF refusal, `404` for a missing
+  server, client or account, `409` for a state conflict (duplicate port/subnet,
+  interface running, no private key, duplicate account), and `503` for a host
+  capability that is unavailable. Refused account calls add a
+  `permission-denied` audit line when auditing is on.
+- Authentication and CSRF are the same for every route: a session cookie
+  (`awg_session`) with the double-submit token in `X-CSRF-Token` for browser
+  calls, or `Authorization: Basic` for scripts, which is CSRF-exempt. Full
+  roles, permissions and server scope are in the next section.
+- AI agents can reach the same operations as MCP tools at `POST /mcp`; see
+  [MCP endpoint (`/mcp`)](#mcp-endpoint-mcp). MCP is a thin adapter over these
+  routes rather than a second API.
+
 ### Accounts and permissions
 
 The built-in first administrator (the name and password in
@@ -706,11 +741,12 @@ in `/api/system/status` count only those servers. Creating or importing a server
 (`POST /api/servers`, `/api/servers/import`) and refreshing the public IP
 (`POST /api/system/refresh-ip`) require an unrestricted account, because a new
 server is not in any existing scope and the detected address is installation
-wide. The route table in `internal/httpapi/authz.go` is an allow list: a route
-added to the API without an entry is refused to every account until its
-permission is recorded. The panel's `/panel` pages are documents; the data they
-draw is still refused by these API checks, and a page the account's role leaves
-out renders a *No access* page.
+wide. The route table in `internal/httpapi/routes.go` is an allow list: every
+`/api/*` route is declared there with its permission, all-servers flag, scope
+rule, controller scope and MCP tool, so a route cannot be added without saying
+who may call it. The panel's `/panel` pages are documents; the data they draw
+is still refused by these API checks, and a page the account's role leaves out
+renders a *No access* page.
 
 `GET /api/servers/{id}/config`, `/api/servers/{id}/clients/{clientId}/config`
 and config-both/link routes hand out private keys and are separately gated by
@@ -1446,8 +1482,8 @@ ends `then stays quiet`: the registration goes out and nothing follows.
 `Authorization: Bearer <token>` on any call, in pull mode. It is a second
 credential, not a second account: it reaches the same manager through the same
 handlers, the audit log names it `controller` so a change it made is told apart
-from the operator's, and it reaches exactly the routes in the table in
-`internal/httpapi/instance.go` — nothing else.
+from the operator's, and it reaches exactly the routes with a controller scope
+in `internal/httpapi/routes.go` — nothing else.
 
 In push mode nothing sent is ever accepted back: the credential goes out with
 each beat and no route takes it, so a `curl` of this installation with it
@@ -1812,6 +1848,54 @@ with a `passphrase` field and a `file` part, and answers `{"restored": true,
 "servers": n, "clients": n}`. Both are POSTs because both carry the passphrase,
 and the restore refuses with `409` while any interface is up. See
 [Backup and restore](#backup-and-restore) for the archive itself.
+
+### MCP endpoint (`/mcp`)
+
+`POST /mcp` speaks the Model Context Protocol over Streamable HTTP (JSON-RPC
+2.0). It is a transport over the REST API, not a second API: every tool is
+attached to a route in `internal/httpapi/routes.go`, and `tools/call` maps its
+arguments to that route's method, path, query string and JSON body, then
+dispatches the request through the same Fiber app as the signed-in account.
+The route's own guard, authorization, server scope, validation, key redaction
+and audit lines apply unchanged. A route changed or added in the table
+changes the tool with it; no handler logic is duplicated on `/mcp`.
+
+`POST /mcp` serves the tool registry:
+
+*   `tools/list` returns the tools with their JSON Schemas. The set covers
+    servers, clients, traffic, diagnostics, settings, users and system/build
+    information. `initialize`, `notifications/initialized`, `ping` and
+    `tools/call` are supported; JSON-RPC batches are accepted. The endpoint is
+    stateless: no `Mcp-Session-Id` is issued and no SSE stream is offered
+    (`GET` and `DELETE` answer `405`). Protocol revisions served are
+    `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`.
+*   `tools/call` returns the REST response body as text content. A JSON object
+    answer is also placed in `structuredContent`; a non-2xx REST answer becomes
+    `isError: true` with the REST error body as text. An unknown tool, a
+    missing schema-required argument or an unexpected argument is JSON-RPC
+    `-32602`; a REST permission or scope refusal stays the route's `403` JSON.
+*   Authentication is the REST API's: an `Authorization: Basic` header (exempt
+    from CSRF) or a session cookie plus the `awg_csrf` cookie echoed in
+    `X-CSRF-Token`. The
+    controller Bearer token and the push-mode link cannot reach `/mcp`; its
+    in-process account link is signed with a secret generated at startup and
+    never leaves the process. With `WEB_UI_TOTP_SECRET` set, a Basic MCP client
+    must send a fresh `X-TOTP-Code` on every request because each code is
+    single-use; use a session cookie plus the CSRF header for a long-running
+    agent, or leave TOTP unset for a static-header client.
+*   Backup/restore, the security log download, the server/client file
+    downloads, the own-password change and the instance document remain REST
+    only.
+
+```bash
+curl -s -u admin:password -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' \
+  http://localhost:54845/mcp
+
+curl -s -u admin:password -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_servers","arguments":{}}}' \
+  http://localhost:54845/mcp
+```
 
 ## Profiling
 
@@ -2659,9 +2743,9 @@ needs the token printed at startup, and is the only place a password can be set
 ([The admin password and login name](#the-admin-password-and-login-name)). Everything else, the panel's own page
 and its assets included, needs a session cookie or an `Authorization: Basic`
 header. A signed-in account additionally needs the permission and server scope
-the route requires (`internal/httpapi/authz.go`: an allow list of method, route
-pattern, permission and scope); every refusal is a `403` and, when auditing is
-on, a `permission-denied` line in the audit log.
+the route requires (`internal/httpapi/routes.go` is the allow list of method,
+route pattern, permission and scope; `authz.go` enforces it); every refusal is
+a `403` and, when auditing is on, a `permission-denied` line in the audit log.
 
 ## The login page
 
@@ -2977,13 +3061,13 @@ The full permission table and REST API are under [Accounts and
 permissions](#accounts-and-permissions). Three implementation details matter
 when auditing it:
 
-*   Authorization is an allow list in `internal/httpapi/authz.go`: every API
-    route has an entry naming the permission it needs and whether it is
-    restricted by server scope. A route added to the API without an entry is
-    refused (`403`) to every non-controller account until its permission is
-    recorded. Controller tokens and the push-mode link keep the separate route
-    table in `internal/httpapi/instance.go`; they do not become account
-    principals.
+*   Authorization is an allow list in `internal/httpapi/routes.go`: every API
+    route has one entry naming its handler, the permission it needs, whether
+    all servers are required, its server scope rule, and (where applicable)
+    the controller-token scope and MCP tool. A route cannot be registered
+    without that entry, and `authz.go` enforces it. Controller tokens and the
+    push-mode link keep their scope in the same table
+    (`ControllerScope`); they do not become account principals.
 *   Scope is checked twice: the middleware refuses a named route for another
     server (`/api/servers/{id}/…` and `?server_id=…`), and the list handlers
     trim `/api/servers`, `/api/clients`, `/api/traffic`, `/api/system/status`
