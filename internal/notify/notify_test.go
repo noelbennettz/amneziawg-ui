@@ -8,12 +8,20 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"amneziawg-web-ui/internal/api"
 )
+
+// allowLoopback is the test-only opt-in to httptest receivers on 127.0.0.1;
+// the production constructor always builds the guarded client.
+func allowLoopback(n *Notifier) *Notifier {
+	n.client = newWebhookClient(timeout, true)
+	return n
+}
 
 // receiver is a webhook endpoint that records what it was sent and answers
 // with a status the test chooses.
@@ -67,7 +75,7 @@ func testEvent() api.Event {
 
 func TestSendPostsTheEventAndSignsIt(t *testing.T) {
 	rec := newReceiver(t, http.StatusOK)
-	n := New(func() Config { return Config{} })
+	n := allowLoopback(New(func() Config { return Config{} }))
 	n.retryDelay = 0
 
 	delivery := n.Send(Config{Enabled: true, URL: rec.srv.URL, Secret: "s3cret"}, testEvent())
@@ -100,7 +108,7 @@ func TestSendPostsTheEventAndSignsIt(t *testing.T) {
 // A 5xx is retried once: the receiver may have been restarting.
 func TestSendRetriesOnceOn5xx(t *testing.T) {
 	rec := newReceiver(t, http.StatusInternalServerError)
-	n := New(func() Config { return Config{} })
+	n := allowLoopback(New(func() Config { return Config{} }))
 	n.retryDelay = 0
 
 	n.Send(Config{URL: rec.srv.URL}, testEvent())
@@ -112,7 +120,7 @@ func TestSendRetriesOnceOn5xx(t *testing.T) {
 // A 4xx is final: the request is wrong and sending it again is noise.
 func TestSendDoesNotRetryOn4xx(t *testing.T) {
 	rec := newReceiver(t, http.StatusForbidden)
-	n := New(func() Config { return Config{} })
+	n := allowLoopback(New(func() Config { return Config{} }))
 	n.retryDelay = 0
 
 	n.Send(Config{URL: rec.srv.URL}, testEvent())
@@ -127,22 +135,25 @@ func TestHandleFiltersByConfigAndCooldown(t *testing.T) {
 	rec := newReceiver(t, http.StatusOK)
 	now := time.Unix(1796000000, 0)
 	cfg := Config{}
+	var mu sync.Mutex
+	setCfg := func(c Config) { mu.Lock(); cfg = c; mu.Unlock() }
+	setNow := func(t time.Time) { mu.Lock(); now = t; mu.Unlock() }
 
-	n := New(func() Config { return cfg })
+	n := allowLoopback(New(func() Config { mu.Lock(); defer mu.Unlock(); return cfg }))
 	n.retryDelay = 0
-	n.now = func() time.Time { return now }
+	n.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
 	go n.Run()
 	defer close(n.queue)
 
 	// Disabled: nothing leaves.
 	n.Handle(testEvent())
 	// Only client.quota_reached wanted: an expiry is not for us.
-	cfg = Config{Enabled: true, URL: rec.srv.URL, Kinds: []string{"client.quota_reached"}}
+	setCfg(Config{Enabled: true, URL: rec.srv.URL, Kinds: []string{"client.quota_reached"}})
 	n.Handle(testEvent())
 	// Wanted now, and then the same subject again a second later.
-	cfg = Config{Enabled: true, URL: rec.srv.URL}
+	setCfg(Config{Enabled: true, URL: rec.srv.URL})
 	n.Handle(testEvent())
-	now = now.Add(time.Second)
+	setNow(now.Add(time.Second))
 	n.Handle(testEvent())
 
 	deadline := time.Now().Add(2 * time.Second)
@@ -155,7 +166,7 @@ func TestHandleFiltersByConfigAndCooldown(t *testing.T) {
 	}
 
 	// Ten minutes later the same subject is news again.
-	now = now.Add(cooldown)
+	setNow(now.Add(cooldown))
 	n.Handle(testEvent())
 	deadline = time.Now().Add(2 * time.Second)
 	for rec.calls() < 2 && time.Now().Before(deadline) {
@@ -182,7 +193,7 @@ func TestHandleDropsWhenTheQueueIsFull(t *testing.T) {
 
 func TestDeliveriesAreNewestFirstAndBounded(t *testing.T) {
 	rec := newReceiver(t, http.StatusOK)
-	n := New(func() Config { return Config{} })
+	n := allowLoopback(New(func() Config { return Config{} }))
 	n.retryDelay = 0
 
 	for i := 0; i < deliveryLimit+5; i++ {
@@ -196,6 +207,36 @@ func TestDeliveriesAreNewestFirstAndBounded(t *testing.T) {
 		if d.Status != 200 || d.Kind != "client.expired" {
 			t.Fatalf("delivery = %+v", d)
 		}
+	}
+}
+
+func TestSendRefusesPrivateAndLoopbackDestinations(t *testing.T) {
+	rec := newReceiver(t, http.StatusOK)
+	n := New(func() Config { return Config{} })
+	n.retryDelay = 0
+
+	d := n.Send(Config{URL: rec.srv.URL + "/secret-token"}, testEvent())
+	if d.Status != 0 || d.Error == "" {
+		t.Fatalf("a loopback webhook was allowed: %+v", d)
+	}
+	if rec.calls() != 0 {
+		t.Fatal("the loopback receiver was called")
+	}
+	if strings.Contains(d.Error, "secret-token") {
+		t.Errorf("the refusal leaked the URL path: %q", d.Error)
+	}
+}
+
+func TestSendFailureDoesNotLeakWebhookURLToken(t *testing.T) {
+	n := allowLoopback(New(func() Config { return Config{} }))
+	n.retryDelay = 0
+
+	d := n.Send(Config{URL: "http://127.0.0.1:1/secret-topic-token?token=abc"}, testEvent())
+	if d.Status != 0 || d.Error == "" {
+		t.Fatalf("delivery = %+v, want a transport failure", d)
+	}
+	if strings.Contains(d.Error, "secret-topic-token") || strings.Contains(d.Error, "token=abc") {
+		t.Errorf("delivery error leaked the webhook URL: %q", d.Error)
 	}
 }
 

@@ -76,6 +76,11 @@ func New(mgr *manager.Manager, opts ...Option) *Handlers {
 // without it would not exercise what production does.
 func FiberConfig() fiber.Config {
 	return fiber.Config{
+		// Fiber routes case-insensitively unless CaseSensitive is set, while
+		// every path rule in auth/authz/audit compares the literal lower-case
+		// route. Keep routing case-sensitive so a request cannot match a
+		// handler under a spelling the authorization layer never sees.
+		CaseSensitive: true,
 		// A panel request is a JSON body or a form: a few kilobytes, sent by
 		// a browser that is already talking to us. Anything that takes
 		// longer than this to arrive is a client that is not sending - and
@@ -84,6 +89,13 @@ func FiberConfig() fiber.Config {
 		// tens of megabytes and a slow phone is allowed to finish.
 		ReadTimeout: 30 * time.Second,
 		IdleTimeout: 120 * time.Second,
+
+		// A backup restore accepts archives up to 32 MiB (manager/backup.go);
+		// Fiber's 4 MiB default would reject a larger backup at the multipart
+		// boundary before the handler could read it. Leave room for the form
+		// fields around the file. This raises the ceiling for every route;
+		// handlers still validate the shapes they accept.
+		BodyLimit: 34 << 20,
 
 		// c.Params() hands back a string pointing into the request buffer,
 		// which fiber recycles as soon as the handler returns. Anything the

@@ -10,6 +10,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
+	"amneziawg-web-ui/internal/adminpw"
 	"amneziawg-web-ui/internal/audit"
 )
 
@@ -118,6 +119,26 @@ func (a *Auth) submitLogin(c fiber.Ctx) error {
 	}
 
 	user := c.FormValue("username")
+	if len(user) > adminpw.MaxUserLength {
+		// Bound both the verification and the audit entry: the form body can
+		// be megabytes, and an unbounded name would grow audit.log without
+		// limit on every failed attempt.
+		user = user[:adminpw.MaxUserLength]
+		a.noteFailure(c)
+		a.audit.Record(audit.Event{
+			Event:  audit.EventLoginFailed,
+			User:   user,
+			IP:     a.clientIP(c),
+			Method: c.Method(),
+			Path:   c.Path(),
+			Status: fiber.StatusUnauthorized,
+		})
+		return a.render(c, fiber.StatusUnauthorized, pageData{
+			Next:   next,
+			CSRF:   a.csrfToken(c),
+			Failed: true,
+		})
+	}
 
 	// A blocked address is told to wait before the password is looked at.
 	// The point of the limit is to make a guess expensive, not to answer one

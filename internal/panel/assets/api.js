@@ -104,6 +104,22 @@ export async function upload(path, formData) {
 // download fetches a file the panel produces - a .conf, the audit log, a
 // backup - and hands it to the browser as a download. The passphrase of a
 // backup travels in the body, which is why this is a fetch and not a link.
+// blob fetches binary (the QR PNG) with the same session handling.
+export async function blob(path) {
+	const response = await fetch(path, { credentials: "same-origin" });
+	if (response.status === 401) {
+		const next = encodeURIComponent(window.location.pathname + window.location.search);
+		window.location.assign(`/login?next=${next}`);
+		throw new ApiError(t("authentication required"), 401);
+	}
+	if (!response.ok) {
+		const text = await response.text();
+		const payload = parse(text);
+		throw new ApiError((payload && payload.error) || text || `HTTP ${response.status}`, response.status);
+	}
+	return response.blob();
+}
+
 export async function download(path, { method = "GET", body, filename } = {}) {
 	const headers = {};
 	if (body !== undefined) {

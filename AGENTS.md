@@ -78,8 +78,10 @@ sticky top bar, a page head, cards and data tables, in a dark theme and a light
 one.
 
 - `internal/panel` is the page. `panel.go` renders it (`page.html`), serves the
-  renderer beside it and draws a client config as a QR code at
-  `GET /panel/qr.png?data=…`. Everything under `GET /panel` - including the view
+  renderer beside it, and exposes the QR renderer used by
+  `GET /api/servers/:id/clients/:clientId/qr.png` (behind
+  `client_config.view`; the client's private key never travels in a URL query).
+  Everything under `GET /panel` - including the view
   paths - answers with the same document, which is what makes a view a link.
   Every asset is read and hashed once at startup, so a response sends those
   bytes instead of copying the file again.
@@ -434,7 +436,8 @@ attempt and a script re-sends its header with every request: at most two
 verifications run at once (a semaphore), and a verified Basic credential is
 cached in memory for five minutes, keyed by an HMAC under a random per-process
 key. Both live in `internal/auth`. The cache and the sessions are tied to the
-password: the session key is an HMAC over the hash in force, so a rewritten
+password: the session key mixes the random `/etc/amnezia/session.key` secret
+with the hash in force (and the TOTP tag), so a rewritten
 `admin.hash` — which the store re-reads at most once a second, so
 `reset-password` needs no restart — ends every session and empties the cache.
 
@@ -446,14 +449,16 @@ redirects to `/login` once `setup-pending` is gone). Everything else — the pan
 included — needs either the `awg_session` cookie or an `Authorization: Basic`
 header. The cookie is `HttpOnly`, `SameSite=Strict`, `Secure` according to
 `WEB_UI_SECURE_COOKIE` (unset: the request and `X-Forwarded-Proto`), lives 12
-hours, and is signed with an HMAC keyed from the built-in password hash and the
-optional TOTP secret: a restart keeps sessions, changing the built-in password
-or the secret ends every session, and a managed account's payload also carries
-its account ID and session version so any account edit (password, role,
-permissions, scope, disable) ends that account's cookies and a deleted name
-recreated later cannot reuse them. A managed account's password is never
-part of the cookie key; it is verified against its own hash with the same
-semaphore and credential cache as the built-in account.
+hours, and is signed with an HMAC keyed from the random
+`/etc/amnezia/session.key` secret, the built-in password hash and the optional
+TOTP secret: a restart keeps sessions, changing the built-in password or the
+secret ends every session, a backup restore rotates `session.key`, and a
+managed account's payload also carries its account ID and session version so
+any account edit (password, role, permissions, scope, disable) ends that
+account's cookies and a deleted name recreated later cannot reuse them. A
+managed account's password is never part of the cookie key; it is verified
+against its own hash with the same semaphore and credential cache as the
+built-in account.
 
 Authorization for account requests lives in `httpapi.Authorize(auditLog)`,
 registered in `main` after the guard and CSRF middleware and before the audit
@@ -461,11 +466,13 @@ middleware. It is an allow list keyed by method + route pattern; a missing
 entry is `403`. Server-scoped routes (`/api/servers/:id/...`,
 `?server_id=...`) check the principal's `server_ids` there, and the list,
 traffic, diagnostics and status handlers trim their answers via `scope.go`.
-`users.manage` is reserved to super administrators; `POST /api/servers`,
-`/api/servers/import` and `/api/system/refresh-ip` require an unrestricted
-account; `/debug` requires `users.manage`. Controller-token and link requests
-carry no account principal and remain governed only by the controller route
-table in `routes.go`.
+`users.manage` (account management) and `backup.create`/`backup.restore` are
+reserved to super administrators; `POST /api/servers`,
+`/api/servers/import`, `/api/system/refresh-ip`, `/api/settings`,
+`/api/system/audit-log`, `/api/backup` and `/api/backup/restore` require an
+unrestricted account; `/debug` requires `users.manage`. Controller-token and
+link requests carry no account principal and remain governed only by the
+controller route table in `routes.go`.
 
 Two optional pieces of hardening sit in front of that. The per-address limiter
 (`internal/auth/limiter.go`) is on by default and `WEB_UI_LOGIN_RATE_LIMIT=false`

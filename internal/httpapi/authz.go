@@ -29,7 +29,12 @@ import (
 func Authorize(log *audit.Log) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		path := c.Path()
-		if !strings.HasPrefix(path, "/api/") && path != "/mcp" && !strings.HasPrefix(path, "/debug") {
+		// The surface check is case-folded so a differently-cased spelling
+		// of /api/ cannot fall through as "not an API path"; the route match
+		// below stays exact and fails closed (403) on a spelling no table
+		// entry has.
+		surface := strings.ToLower(path)
+		if !strings.HasPrefix(surface, "/api/") && surface != "/mcp" && !strings.HasPrefix(surface, "/debug") {
 			return c.Next()
 		}
 		principal, ok := auth.Principal(c)
@@ -39,7 +44,7 @@ func Authorize(log *audit.Log) fiber.Handler {
 		// The profiler dumps stack traces and command lines; it stays with
 		// the accounts that manage the installation rather than every
 		// signed-in viewer.
-		if strings.HasPrefix(path, "/debug") {
+		if strings.HasPrefix(surface, "/debug") {
 			if !principal.Has(accounts.PermUsersManage) {
 				return denyAccess(c, log, principal, "this account may not reach the profiler")
 			}
@@ -47,7 +52,8 @@ func Authorize(log *audit.Log) fiber.Handler {
 		}
 		// /mcp is a protocol endpoint: any signed-in account reaches the
 		// dispatcher, and every tool call it makes goes through this same
-		// middleware on the REST route behind the tool.
+		// middleware on the REST route behind the tool. A different spelling
+		// (/MCP) falls through to the allow-list match and is refused.
 		if path == "/mcp" {
 			return c.Next()
 		}

@@ -25,6 +25,12 @@ import (
 // the "|" the fields are separated with.
 const sessionV2 = "v2|"
 
+// sessionV1 prefixes a built-in administrator payload whose username contains
+// the "|" the legacy user|expiry|nonce format uses as its delimiter. The name is
+// base64url-encoded so such a login works instead of producing a cookie the
+// parser rejects.
+const sessionV1 = "v1|"
+
 // issueFor returns the token a login at now is worth for the principal.
 //
 // The payload carries a random nonce as well as the user and the expiry: two
@@ -36,6 +42,10 @@ func (a *Auth) issueFor(principal accounts.Principal, now time.Time) string {
 	expiry := strconv.FormatInt(now.Add(SessionTTL).Unix(), 10)
 	nonce := newToken()
 	payload := principal.Username + "|" + expiry + "|" + nonce
+	if principal.Builtin && !principal.Controller && strings.Contains(principal.Username, "|") {
+		payload = sessionV1 + base64.RawURLEncoding.EncodeToString([]byte(principal.Username)) +
+			"|" + expiry + "|" + nonce
+	}
 	if !principal.Builtin && !principal.Controller {
 		payload = sessionV2 + base64.RawURLEncoding.EncodeToString([]byte(principal.Username)) +
 			"|" + expiry + "|" + nonce + "|" + strconv.FormatUint(principal.SessionVersion, 10) +
@@ -71,6 +81,17 @@ func (a *Auth) sessionPrincipal(token string, now time.Time) (accounts.Principal
 	}
 
 	raw := string(payload)
+	if strings.HasPrefix(raw, sessionV1) {
+		parts := strings.Split(raw, "|")
+		if len(parts) == 4 {
+			userBytes, userErr := base64.RawURLEncoding.DecodeString(parts[1])
+			expires, expiryErr := strconv.ParseInt(parts[2], 10, 64)
+			if userErr == nil && expiryErr == nil && now.Before(time.Unix(expires, 0)) && string(userBytes) == a.users.User() {
+				return accounts.BuiltinPrincipal(string(userBytes)), true
+			}
+		}
+		return accounts.Principal{}, false
+	}
 	if strings.HasPrefix(raw, sessionV2) && a.accounts != nil {
 		// v2|base64url(user)|expiry|nonce|version|account-id for a managed
 		// account. The id binds the cookie to the account itself, so a

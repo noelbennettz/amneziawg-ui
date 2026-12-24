@@ -155,27 +155,26 @@ func TestAssetsAreCachedByTheirVersion(t *testing.T) {
 	}
 }
 
-// The QR route draws a payload the page already holds. It is a renderer, so the
-// only thing it has to refuse is a payload no QR code can carry.
+// The QR renderer draws a payload as a PNG. The client config itself is read
+// by the API route behind client_config.view, not passed in a URL query.
 func TestQRDrawsARefusalBeyondTheFormat(t *testing.T) {
-	p := testPanel(t)
-
-	status, contentType, body := fetch(t, p, qrPath+"?data=hello", nil)
-	if status != 200 {
-		t.Fatalf("status %d", status)
-	}
-	if contentType != "image/png" {
-		t.Errorf("content type %q", contentType)
+	body, err := QRPNG("hello")
+	if err != nil {
+		t.Fatalf("QRPNG: %v", err)
 	}
 	if !bytes.HasPrefix(body, []byte("\x89PNG\r\n\x1a\n")) {
 		t.Error("the answer is not a PNG")
 	}
 
-	if status, _, _ := fetch(t, p, qrPath+"?data="+strings.Repeat("a", qrMaxBytes+1), nil); status != 413 {
-		t.Errorf("an oversized payload answered %d", status)
+	if _, err := QRPNG(strings.Repeat("a", MaxQRBytes+1)); err == nil {
+		t.Error("an oversized payload was drawn")
+	} else if fe, ok := err.(*fiber.Error); !ok || fe.Code != 413 {
+		t.Errorf("oversized error = %v, want a 413 fiber error", err)
 	}
-	if status, _, _ := fetch(t, p, qrPath, nil); status != 400 {
-		t.Errorf("a missing payload answered %d", status)
+	if _, err := QRPNG(""); err == nil {
+		t.Error("a missing payload was drawn")
+	} else if fe, ok := err.(*fiber.Error); !ok || fe.Code != 400 {
+		t.Errorf("empty error = %v, want a 400 fiber error", err)
 	}
 }
 
@@ -184,16 +183,11 @@ func TestQRDrawsARefusalBeyondTheFormat(t *testing.T) {
 // answered 400 for a config the page had been told fits - the browser showed a
 // broken image instead of a code.
 func TestQRDrawsTheFullPayloadRange(t *testing.T) {
-	p := testPanel(t)
-
-	for _, size := range []int{2331, 2332, qrMaxBytes} {
-		status, contentType, body := fetch(t, p, qrPath+"?data="+strings.Repeat("a", size), nil)
-		if status != 200 {
-			t.Errorf("a %d-byte payload answered %d", size, status)
+	for _, size := range []int{2331, 2332, MaxQRBytes} {
+		body, err := QRPNG(strings.Repeat("a", size))
+		if err != nil {
+			t.Errorf("a %d-byte payload was refused: %v", size, err)
 			continue
-		}
-		if contentType != "image/png" {
-			t.Errorf("a %d-byte payload answered %q", size, contentType)
 		}
 		if !bytes.HasPrefix(body, []byte("\x89PNG\r\n\x1a\n")) {
 			t.Errorf("the answer to a %d-byte payload is not a PNG", size)

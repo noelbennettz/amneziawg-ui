@@ -175,13 +175,22 @@ func PermissionsFor(role string, custom []string) []string {
 	}
 }
 
+// reservedPermission reports whether p must not be granted to a custom
+// account. Managing accounts and handling backups are installation-wide
+// powers: a restore can replace admin.hash/users.json and every server config,
+// and a backup archive carries every private key and password hash, so a
+// feature account with either would be able to take over the installation.
+func reservedPermission(p string) bool {
+	return p == PermUsersManage || p == PermBackupCreate || p == PermBackupRestore
+}
+
 // normalize removes unknown permissions, adds the prerequisites a UI flow
 // needs (a client editor cannot be used without seeing the server list), and
 // returns the list in catalogue order.
 func normalize(in []string) []string {
 	set := make(map[string]bool, len(in))
 	for _, p := range in {
-		if p == PermUsersManage || !ValidPermission(p) {
+		if reservedPermission(p) || !ValidPermission(p) {
 			continue
 		}
 		set[p] = true
@@ -209,7 +218,7 @@ func normalize(in []string) []string {
 
 	out := make([]string, 0, len(set))
 	for _, p := range allPermissions {
-		if set[p] && p != PermUsersManage {
+		if set[p] && !reservedPermission(p) {
 			out = append(out, p)
 		}
 	}
@@ -498,11 +507,16 @@ func validateStored(u *User) error {
 		u.Permissions = nil
 		u.ServerIDs = nil
 	} else if u.Role == RoleFeature {
-		perms, err := validateCustomPermissions(RoleFeature, u.Permissions)
-		if err != nil {
-			return err
+		// users.manage was never valid on a stored custom account; refuse the
+		// file as before. Backup permissions were grantable in earlier
+		// releases, so drop them silently instead of bricking an existing
+		// installation at startup: the account keeps its remaining grants.
+		for _, p := range u.Permissions {
+			if p == PermUsersManage {
+				return fmt.Errorf("%w: managing accounts is reserved for super administrators", ErrInvalid)
+			}
 		}
-		u.Permissions = perms
+		u.Permissions = normalize(u.Permissions)
 	} else {
 		u.Permissions = nil
 	}
@@ -822,8 +836,8 @@ func validateCustomPermissions(role string, in []string) ([]string, error) {
 	clean := make([]string, 0, len(in))
 	seen := make(map[string]bool, len(in))
 	for _, p := range in {
-		if p == PermUsersManage {
-			return nil, fmt.Errorf("%w: managing accounts is reserved for super administrators", ErrInvalid)
+		if reservedPermission(p) {
+			return nil, fmt.Errorf("%w: account management and backups are reserved for super administrators", ErrInvalid)
 		}
 		if !ValidPermission(p) {
 			return nil, fmt.Errorf("%w: unknown permission %q", ErrInvalid, p)

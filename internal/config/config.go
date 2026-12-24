@@ -35,6 +35,11 @@ const (
 	// On the same volume as the rest of the state, so a restart of the
 	// container neither forgets nor duplicates it.
 	SetupTokenFile = "/etc/amnezia/setup-pending"
+	// SessionKeyFile is the random secret the session cookie HMAC is keyed
+	// with. It is deliberately not part of a backup: a backup already carries
+	// admin.hash, and with the old derivation that hash alone was enough to
+	// forge the built-in administrator's cookie.
+	SessionKeyFile = "/etc/amnezia/session.key"
 	// AuditFile is where the security log is appended when it is switched on.
 	// It lives on the same volume as the config, so it survives a restart of
 	// the container and is the operator's to read.
@@ -154,6 +159,11 @@ type Settings struct {
 	// this file. Tests point both at a temp directory.
 	SetupTokenFile string
 
+	// SessionKeyFile is where the random session signing secret lives. It is
+	// on the config volume so a restart keeps sessions, and is not written
+	// into a backup archive.
+	SessionKeyFile string
+
 	// ConfigFile is where web_config.json lives. Tests point it at a temp
 	// file so they never touch /etc.
 	ConfigFile string
@@ -199,6 +209,7 @@ func FromEnv() Settings {
 		AdminUserFile:      AdminUserFile,
 		UsersFile:          UsersFile,
 		SetupTokenFile:     SetupTokenFile,
+		SessionKeyFile:     SessionKeyFile,
 		ConfigFile:         ConfigFile,
 		WireguardConfigDir: WireguardConfigDir,
 		TLS:                tlsFromEnv(),

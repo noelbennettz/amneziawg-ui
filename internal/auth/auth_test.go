@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -1192,6 +1193,73 @@ func TestForwardedAddressIsIgnoredWithoutTrustProxy(t *testing.T) {
 	}
 	if resp := attempt("198.51.100.9", testPassword); resp.StatusCode != fiber.StatusTooManyRequests {
 		t.Errorf("a new header per attempt walked past the limiter: %d, want 429", resp.StatusCode)
+	}
+}
+
+// A spoofed leading entry in an appended X-Forwarded-For must not give the
+// guesser a fresh limiter bucket: only a single forwarded address is trusted.
+func TestTrustProxyIgnoresMultipleForwardedEntries(t *testing.T) {
+	app := newTestApp(t, WithLoginRateLimit(true), WithTrustProxy(true))
+
+	attempt := func(forwarded, password string) *http.Response {
+		t.Helper()
+		token, cookie := csrfToken(t, app)
+		form := url.Values{"username": {testUser}, "password": {password}, "next": {"/"}, "csrf": {token}}
+		req := httptest.NewRequest(http.MethodPost, LoginPath, strings.NewReader(form.Encode()))
+		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationForm)
+		if forwarded != "" {
+			req.Header.Set(fiber.HeaderXForwardedFor, forwarded)
+		}
+		req.AddCookie(cookie)
+		return do(t, app, req)
+	}
+	for i := range 5 {
+		if resp := attempt("203.0.113.7, 198.51.100.9", "wrong"+strconv.Itoa(i)); resp.StatusCode != fiber.StatusUnauthorized {
+			t.Fatalf("attempt %d = %d, want 401", i+1, resp.StatusCode)
+		}
+	}
+	if resp := attempt("", testPassword); resp.StatusCode != fiber.StatusTooManyRequests {
+		t.Errorf("multi-entry header walked past the limiter: %d, want 429", resp.StatusCode)
+	}
+}
+
+// A built-in login name containing "|" gets the encoded v1 payload instead of
+// the legacy delimiter format, so admin choice does not lock the operator out
+// of every session.
+func TestBuiltinNameWithPipeKeepsSession(t *testing.T) {
+	a := New(fixedUser("pipe|admin"), testStore(testHash))
+	now := time.Unix(testNow, 0)
+	token := testIssue(a, now)
+	principal, ok := a.sessionPrincipal(token, now)
+	if !ok || !principal.Builtin || principal.Username != "pipe|admin" {
+		t.Fatalf("session for a built-in name with a pipe = %+v, ok=%v", principal, ok)
+	}
+}
+
+// An overlong username is refused before verification and only a bounded form
+// reaches the audit log.
+func TestOverlongLoginUsernameIsBounded(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.log")
+	app := newTestApp(t, WithAudit(audit.New(true, path, 0)))
+	token, cookie := csrfToken(t, app)
+	long := strings.Repeat("x", 4096)
+	form := url.Values{"username": {long}, "password": {"wrong"}, "next": {"/"}, "csrf": {token}}
+	req := httptest.NewRequest(http.MethodPost, LoginPath, strings.NewReader(form.Encode()))
+	req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationForm)
+	req.AddCookie(cookie)
+	if resp := do(t, app, req); resp.StatusCode != fiber.StatusUnauthorized {
+		t.Errorf("overlong username status = %d, want 401", resp.StatusCode)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var event audit.Event
+	if err := json.Unmarshal(bytes.TrimSpace(data), &event); err != nil {
+		t.Fatalf("audit line: %v (%s)", err, data)
+	}
+	if len(event.User) > adminpw.MaxUserLength {
+		t.Errorf("audit recorded %d username bytes, want at most %d", len(event.User), adminpw.MaxUserLength)
 	}
 }
 

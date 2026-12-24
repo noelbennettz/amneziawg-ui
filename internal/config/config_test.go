@@ -142,6 +142,8 @@ func TestControllerValidate(t *testing.T) {
 		{"token too short, push", Controller{Push: true, Token: "short", URL: url}, true},
 		{"URL is not a URL", Controller{Push: true, Token: long, URL: "panel.example.com"}, true},
 		{"URL is not http", Controller{Push: true, Token: long, URL: "ftp://panel.example.com/beat"}, true},
+		{"plain http to a remote host", Controller{Push: true, Token: long, URL: "http://panel.example.com/beat"}, true},
+		{"plain http to loopback", Controller{Push: true, Token: long, URL: "http://127.0.0.1:9000/beat"}, false},
 	}
 	for _, tc := range cases {
 		if err := tc.controller.Validate(); (err != nil) != tc.wantErr {

@@ -14,8 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/awg"
 	"amneziawg-web-ui/internal/netutil"
@@ -107,7 +105,7 @@ func (m *Manager) ImportServer(req api.ImportServerRequest) (*api.Server, error)
 		}
 	}
 
-	serverID := uuid.New().String()[:6]
+	serverID := m.nextServerIDLocked()
 	ifaceName := "wg-" + serverID
 	configPath := filepath.Join(m.settings.WireguardConfigDir, ifaceName+".conf")
 

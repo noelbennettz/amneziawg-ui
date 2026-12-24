@@ -2,7 +2,7 @@
 // and the dialogs a row opens. Every one of them is the REST route the canvas
 // page called, in the same order: act, say what happened, reload the list.
 
-import { api, download } from "./api.js";
+import { api, blob, download } from "./api.js";
 import { el, button, dialog, confirm, menu } from "./dom.js";
 import { t } from "./i18n.js";
 import { bytes, parseSize } from "./format.js";
@@ -214,13 +214,20 @@ async function showClientConfig(app, server, client) {
 
 	const qrBox = el("div", { style: "display:flex;justify-content:center" });
 	if (configs.clean_length <= 2953) {
-		qrBox.append(el("img", {
-			class: "qr",
-			alt: t("Scan with the AmneziaWG / AmneziaVPN app"),
-			src: `/panel/qr.png?data=${encodeURIComponent(configs.clean_config)}`,
-			width: "320",
-			height: "320",
-		}));
+		try {
+			const picture = await blob(`/api/servers/${server.id}/clients/${client.id}/qr.png`);
+			const url = URL.createObjectURL(picture);
+			window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+			qrBox.append(el("img", {
+				class: "qr",
+				alt: t("Scan with the AmneziaWG / AmneziaVPN app"),
+				src: url,
+				width: "320",
+				height: "320",
+			}));
+		} catch (err) {
+			app.fail(err);
+		}
 	} else {
 		qrBox.append(el("p", { class: "message", text: t("config is too large for a QR code: {{.Length}} characters (max {{.Max}}). Use \"Download .conf\" instead", { Length: configs.clean_length, Max: 2953 }) }));
 	}

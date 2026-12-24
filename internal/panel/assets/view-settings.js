@@ -3,7 +3,7 @@
 // canvas; here each one is a page with a URL, which is where an operator expects
 // to find it.
 
-import { api, download, upload } from "./api.js";
+import { api, blob, download, upload } from "./api.js";
 import { el, button } from "./dom.js";
 import { badge } from "./tables.js";
 import { t } from "./i18n.js";
@@ -218,10 +218,8 @@ export async function renderDownloads(app) {
 					files.push({ name: `${prefix}.vpn.txt`, data: link.vpn_url || "" });
 				}
 				if (qr.checked && config.clean_length <= 2953) {
-					const response = await fetch(`/panel/qr.png?data=${encodeURIComponent(config.clean_config)}`, { credentials: "same-origin" });
-					if (response.ok) {
-						files.push({ name: `${prefix}-qr.png`, data: await response.arrayBuffer() });
-					}
+					const picture = await blob(`/api/servers/${server.id}/clients/${client.id}/qr.png`);
+					files.push({ name: `${prefix}-qr.png`, data: await picture.arrayBuffer() });
 				}
 
 				rows.push([
@@ -263,9 +261,12 @@ function safeName(name) {
 	return String(name || "client").replace(/[\\/:*?"<>|\s]+/g, "-").replace(/^-+|-+$/g, "") || "client";
 }
 
-// cell quotes one CSV field.
+// cell quotes one CSV field and neutralises spreadsheet formulas: a cell
+// starting with = + - @ (or tab/CR) is prefixed with an apostrophe so a client
+// name cannot execute when an operator opens the bundle in Excel/LibreOffice.
 function cell(value) {
-	const text = String(value == null ? "" : value);
+	let text = String(value == null ? "" : value);
+	if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
 	return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 

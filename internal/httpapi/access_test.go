@@ -360,6 +360,27 @@ func TestScopedConfigEditorOnlyTouchesAssignedServer(t *testing.T) {
 	}
 }
 
+func TestUppercaseAPIPathCannotBypassAuthorization(t *testing.T) {
+	f := newAccessApp(t, "")
+
+	// Fiber used to route case-insensitively while Authorize checked the
+	// lower-case /api/ prefix: a viewer sending /API/... skipped every rule.
+	for _, tc := range []struct{ method, path, body string }{
+		{"PUT", "/API/servers/s1", `{"auto_start":true}`},
+		{"GET", "/API/servers/s1/config", ""},
+		{"POST", "/API/users", `{"username":"pwned","password":"long enough password","role":"super_admin"}`},
+		{"POST", "/Api/servers/s1/start", ""},
+		{"POST", "/MCP", `{"jsonrpc":"2.0","id":1,"method":"initialize"}`},
+	} {
+		if got, body := f.call(t, tc.method, tc.path, tc.body, accViewer); got != 403 {
+			t.Errorf("%s %s as viewer: status %d, want 403 (body: %s)", tc.method, tc.path, got, body)
+		}
+	}
+	if _, ok := f.store.Find("pwned"); ok {
+		t.Error("the uppercase user-create call created an account")
+	}
+}
+
 func TestFeatureAccountUsesOnlyChosenFunctions(t *testing.T) {
 	f := newAccessApp(t, "")
 	user := accFeatureS2
@@ -380,6 +401,9 @@ func TestFeatureAccountUsesOnlyChosenFunctions(t *testing.T) {
 	}
 
 	added := decodeJSON[api.ClientResult](t, f.wantStatus(t, "POST", "/api/servers/s2/clients", `{"name":"feature-client"}`, user, 200))
+	if strings.Contains(added.Config, "PrivateKey") {
+		t.Fatalf("a clients.create account without client_config.view received the new private key: %s", added.Config)
+	}
 	clientID := added.Client.ID
 	f.wantStatus(t, "POST", "/api/servers/s2/clients/"+clientID+"/suspend", "", user, 200)
 	f.wantStatus(t, "POST", "/api/servers/s2/clients/"+clientID+"/activate", "", user, 200)
@@ -398,6 +422,58 @@ func TestFeatureAccountUsesOnlyChosenFunctions(t *testing.T) {
 		{"GET", "/api/servers/s1/info", ""},
 	} {
 		f.wantStatus(t, w.method, w.path, w.body, user, 403)
+	}
+}
+
+func TestClientUpdateCannotReadKeyOrResetTrafficWithoutItsPermission(t *testing.T) {
+	f := newAccessApp(t, "")
+	added := decodeJSON[api.ClientResult](t, f.wantStatus(t, "POST", "/api/servers/s2/clients",
+		`{"name":"victim","traffic_limit":1000,"traffic_used":500}`, "admin", 200))
+	if !strings.Contains(added.Config, "PrivateKey") {
+		t.Fatal("the test setup did not render the new client's config")
+	}
+	id := added.Client.ID
+	f.wantStatus(t, "PUT", "/api/servers/s2/clients/"+id, `{"traffic_used":500}`, "admin", 200)
+
+	// A feature account with clients.update only: no client_config.view and
+	// no clients.state.
+	u := f.byName[accFeatureS2]
+	perms := []string{accounts.PermClientsUpdate}
+	if _, err := f.store.Update(u.ID, accounts.UpdateInput{Permissions: &perms}); err != nil {
+		t.Fatal(err)
+	}
+	me := decodeJSON[api.PrincipalView](t, f.wantStatus(t, "GET", "/api/me", "", accFeatureS2, 200))
+	if contains(me.Permissions, accounts.PermClientConfigView) || contains(me.Permissions, accounts.PermClientsState) {
+		t.Fatalf("the test feature account has extra permissions: %v", me.Permissions)
+	}
+
+	check := func(path, body string) {
+		t.Helper()
+		raw := f.wantStatus(t, "PUT", path, body, accFeatureS2, 200)
+		if strings.Contains(string(raw), "PrivateKey") || strings.Contains(string(raw), "PresharedKey") {
+			t.Errorf("clients.update response carried key material: %s", raw)
+		}
+	}
+	base := "/api/servers/s2/clients/" + id
+	check(base, `{}`)
+	check(base+"/allowed-ips", `{"allowed_ips":"0.0.0.0/0"}`)
+	check(base+"/i-settings", `{"apply_i_settings":false}`)
+
+	if got, _ := f.call(t, "PUT", "/api/servers/s2/clients/"+id, `{"traffic_used":0}`, accFeatureS2); got != 403 {
+		t.Errorf("clients.update without clients.state changed traffic_used: status %d, want 403", got)
+	}
+	if before, _ := f.mgr.Client("s2", id); before.TrafficUsed != 500 {
+		t.Errorf("traffic_used = %d after the refused write, want 500", before.TrafficUsed)
+	}
+
+	// Adding clients.state lets the same account use the counter.
+	perms = []string{accounts.PermClientsUpdate, accounts.PermClientsState}
+	if _, err := f.store.Update(u.ID, accounts.UpdateInput{Permissions: &perms}); err != nil {
+		t.Fatal(err)
+	}
+	f.wantStatus(t, "PUT", "/api/servers/s2/clients/"+id, `{"traffic_used":0}`, accFeatureS2, 200)
+	if after, _ := f.mgr.Client("s2", id); after.TrafficUsed != 0 {
+		t.Errorf("traffic_used = %d after clients.state reset, want 0", after.TrafficUsed)
 	}
 }
 
@@ -433,6 +509,20 @@ func TestServerAdminManagesServersButNotPanelWideSettings(t *testing.T) {
 	}
 }
 
+func TestClientQRIsGatedByClientConfigView(t *testing.T) {
+	f := newAccessApp(t, "")
+	added := decodeJSON[api.ClientResult](t, f.wantStatus(t, "POST", "/api/servers/s2/clients", `{"name":"qr-client"}`, "admin", 200))
+	id := added.Client.ID
+
+	code, body := f.call(t, "GET", "/api/servers/s2/clients/"+id+"/qr.png", "", "admin")
+	if code != 200 || len(body) < 8 || string(body[:8]) != "\x89PNG\r\n\x1a\n" {
+		t.Fatalf("admin QR = status %d, %d bytes", code, len(body))
+	}
+	// accFeatureS2 can see clients and create/state them, but has no
+	// client_config.view.
+	f.wantStatus(t, "GET", "/api/servers/s2/clients/"+id+"/qr.png", "", accFeatureS2, 403)
+}
+
 func TestScopedViewerIsTrimmedToItsServer(t *testing.T) {
 	f := newAccessApp(t, "")
 	user := accViewerS1
@@ -448,6 +538,9 @@ func TestScopedViewerIsTrimmedToItsServer(t *testing.T) {
 	if len(report.Servers) != 1 || report.Servers[0].ID != "s1" {
 		t.Errorf("scoped viewer diagnostics = %+v, want only s1", report.Servers)
 	}
+	// Installation-wide read surfaces refuse a server-scoped viewer.
+	f.wantStatus(t, "GET", "/api/settings", "", user, 403)
+	f.wantStatus(t, "GET", "/api/system/audit-log", "", user, 403)
 }
 
 func TestSuperAdminsManageAccounts(t *testing.T) {
@@ -540,6 +633,8 @@ func TestSuperAdminsManageAccounts(t *testing.T) {
 		{`{"username":"admin","password":"long enough","role":"viewer"}`, 409},
 		{`{"username":"VIEWER","password":"long enough","role":"viewer"}`, 409},
 		{`{"username":"x1","password":"long enough","role":"feature","permissions":["users.manage"]}`, 400},
+		{`{"username":"x7","password":"long enough","role":"feature","permissions":["backup.restore"]}`, 400},
+		{`{"username":"x8","password":"long enough","role":"feature","permissions":["backup.create"]}`, 400},
 		{`{"username":"x2","password":"long enough","role":"feature","permissions":[]}`, 400},
 		{`{"username":"x3","password":"long enough","role":"server_config"}`, 400},
 		{`{"username":"x4","password":"long enough","role":"viewer","server_ids":["missing"]}`, 400},

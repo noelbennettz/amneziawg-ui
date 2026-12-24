@@ -84,12 +84,15 @@ services:
       # the client address, or everyone looks like one address.
       # WEB_UI_LOGIN_RATE_LIMIT: "false"
       # The other way out: take the address from X-Forwarded-For. Only behind a
-      # proxy that appends it.
+      # proxy that overwrites it with the address it saw (a multi-entry header
+      # is ignored).
       # WEB_UI_TRUST_PROXY: "true"
       # Optional second factor: the base32 secret an authenticator app is given.
       # Adds an authentication-code field to the login form, and X-TOTP-Code to
-      # Basic credentials.
-      # WEB_UI_TOTP_SECRET: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+      # Basic credentials. Replace the placeholder with your own secret, e.g.
+      #   head -c 20 /dev/urandom | base32
+      # Never copy a public/example secret into a real deployment.
+      # WEB_UI_TOTP_SECRET: "<base32-secret>"
       # Profiler at /debug/pprof, behind the same login.
       # WEB_UI_PPROF: "true"
       # A central control panel, two directions with a switch each. Pull: a panel

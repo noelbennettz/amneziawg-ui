@@ -40,8 +40,10 @@ func Middleware(log *Log) fiber.Handler {
 		}
 		// Only the API and the MCP endpoint. The login, the logout and a
 		// rejected write are recorded where they are decided, with the
-		// reason attached.
-		if !strings.HasPrefix(c.Path(), "/api/") && c.Path() != "/mcp" {
+		// reason attached. Case-fold the surface check so a differently
+		// cased spelling is still recorded rather than silently skipped.
+		surface := strings.ToLower(c.Path())
+		if !strings.HasPrefix(surface, "/api/") && surface != "/mcp" {
 			return err
 		}
 		// AI reads and MCP protocol messages travel as POSTs; the AI handler

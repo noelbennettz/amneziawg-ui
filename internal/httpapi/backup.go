@@ -67,5 +67,12 @@ func (h *Handlers) restoreBackup(c fiber.Ctx) error {
 			return fail(c, fmt.Errorf("the backup was restored, but its account table could not be loaded: %w", err))
 		}
 	}
+	// A restore may bring back an old admin.hash or users.json; rotating the
+	// session signing secret ends every cookie issued before it.
+	if h.guard != nil {
+		if err := h.guard.RotateSessionKey(); err != nil {
+			return fail(c, fmt.Errorf("the backup was restored, but the session key could not be rotated: %w", err))
+		}
+	}
 	return c.JSON(result)
 }

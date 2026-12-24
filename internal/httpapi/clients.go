@@ -6,10 +6,26 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
+	"amneziawg-web-ui/internal/accounts"
 	"amneziawg-web-ui/internal/api"
+	"amneziawg-web-ui/internal/auth"
 	"amneziawg-web-ui/internal/manager"
+	"amneziawg-web-ui/internal/panel"
 	"amneziawg-web-ui/internal/wgconf"
 )
+
+// includeClientConfig says whether a response may hand out the rendered
+// client .conf (and therefore its private key). That is a read permission of
+// its own: a write permission alone must not become a way around it. Controller
+// token/link requests have no account principal and keep their route-table
+// scope, and unrestricted accounts with client_config.view keep the old shape.
+func includeClientConfig(c fiber.Ctx) bool {
+	principal, ok := auth.Principal(c)
+	if !ok {
+		return true
+	}
+	return principal.Has(accounts.PermClientConfigView)
+}
 
 func (h *Handlers) getServerClients(c fiber.Ctx) error {
 	id := c.Params("id")
@@ -40,6 +56,9 @@ func (h *Handlers) addClient(c fiber.Ctx) error {
 	if err != nil {
 		return fail(c, err)
 	}
+	if !includeClientConfig(c) {
+		configContent = ""
+	}
 	return c.JSON(api.ClientResult{Client: redactClientPtr(client), Config: configContent})
 }
 
@@ -63,6 +82,9 @@ func (h *Handlers) updateClientAllowedIPs(c fiber.Ctx) error {
 	if err != nil {
 		return fail(c, err)
 	}
+	if !includeClientConfig(c) {
+		cfg = ""
+	}
 	return c.JSON(api.ClientResult{Client: redactClientPtr(client), Config: cfg})
 }
 
@@ -76,6 +98,9 @@ func (h *Handlers) updateClientISettings(c fiber.Ctx) error {
 	client, cfg, err := h.mgr.UpdateClientISettings(id, clientID, req.ApplyISettings, req.ISettings)
 	if err != nil {
 		return fail(c, err)
+	}
+	if !includeClientConfig(c) {
+		cfg = ""
 	}
 	return c.JSON(api.ClientResult{Client: redactClientPtr(client), Config: cfg})
 }
@@ -99,6 +124,23 @@ func (h *Handlers) downloadClientConfig(c fiber.Ctx) error {
 	c.Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
 	c.Set("Content-Type", "text/plain; charset=utf-8")
 	return c.SendString(configContent)
+}
+
+// downloadClientQR renders the client's clean config as a QR code PNG. The
+// client is looked up by ID under client_config.view, so the private key
+// stays out of the request URL and out of reverse-proxy access logs.
+func (h *Handlers) downloadClientQR(c fiber.Ctx) error {
+	configContent, err := h.mgr.ClientConfig(c.Params("id"), c.Params("clientId"), false)
+	if err != nil {
+		return fail(c, err)
+	}
+	png, err := panel.QRPNG(configContent)
+	if err != nil {
+		return err
+	}
+	c.Set(fiber.HeaderContentType, "image/png")
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	return c.Send(png)
 }
 
 func (h *Handlers) getClientAmneziaLink(c fiber.Ctx) error {
@@ -155,9 +197,23 @@ func (h *Handlers) updateClient(c fiber.Ctx) error {
 	if err := decode(c, &req); err != nil {
 		return fail(c, err)
 	}
+	// Resetting the accounting counter is the clients.state operation
+	// (reset-traffic), not a field of an ordinary edit; without this check a
+	// clients.update account could zero or inflate traffic_used and suspend
+	// or unsuspend a client by quota.
+	if req.TrafficUsed != nil {
+		if principal, ok := auth.Principal(c); ok && !principal.Has(accounts.PermClientsState) {
+			return respond(c, fiber.StatusForbidden, api.ErrorResponse{
+				Error: "this account may not change a client's traffic counter without clients.state",
+			})
+		}
+	}
 	client, cfg, err := h.mgr.UpdateClient(id, clientID, req)
 	if err != nil {
 		return fail(c, err)
+	}
+	if !includeClientConfig(c) {
+		cfg = ""
 	}
 	return c.JSON(api.ClientResult{Client: redactClientPtr(client), Config: cfg})
 }

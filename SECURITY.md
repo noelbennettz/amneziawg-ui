@@ -75,7 +75,9 @@ How the panel addresses that model:
   link; the controller Bearer token and the push-mode link cannot reach it.
   Backup/restore, the audit log download, the config downloads, the
   own-password change and `/api/instance` are not MCP tools.
-  `users.manage` cannot be granted to a custom account, and an account cannot
+  `users.manage` cannot be granted to a custom account, nor can
+  `backup.create` or `backup.restore` (a backup carries every key, the password
+  hash and the account table; a restore replaces them), and an account cannot
   disable, delete or change the role of itself; the built-in account is
   read-only in the account API. Accounts are local password accounts only —
   there is no OIDC/LDAP, no per-account TOTP secret, no recovery codes, no
@@ -93,13 +95,16 @@ How the panel addresses that model:
   cache, because every entry carries the generation it was written under.
   A blocked address is refused before any derivation runs, so guessing cannot
   spend the server's CPU once the limiter has blocked it.
-* A signed session cookie (`HttpOnly`, `SameSite=Strict`, 12 hours) whose key is
-  derived from the built-in password hash and, when one is configured, the TOTP
-  secret; a managed account's cookie also carries its `session_version`. A restart keeps sessions, changing the built-in password
-  or replacing `WEB_UI_TOTP_SECRET` ends every session, and editing or
-  disabling a managed account ends that account's cookies from the next
-  request. `Secure` follows `WEB_UI_SECURE_COOKIE`, the request, or
-  `X-Forwarded-Proto`.
+* A signed session cookie (`HttpOnly`, `SameSite=Strict`, 12 hours) whose HMAC
+  key mixes a random installation secret (`/etc/amnezia/session.key`, not part
+  of backups), the built-in password hash and, when one is configured, the TOTP
+  secret; a managed account's cookie also carries its `session_version`. A
+  restart keeps sessions, changing the built-in password or replacing
+  `WEB_UI_TOTP_SECRET` ends every session, a backup restore rotates the secret,
+  and editing or disabling a managed account ends that account's cookies from
+  the next request. `Secure` follows `WEB_UI_SECURE_COOKIE`, the request, or
+  `X-Forwarded-Proto`. A backup archive therefore cannot be turned into a
+  forged administrator cookie from `admin.hash` alone.
 * A double-submit token on every state-changing request. A request that carries
   an `Authorization` header is exempt — that is not an ambient credential, and
   it is what keeps `curl -u` working.
@@ -136,8 +141,10 @@ Written down rather than left to be discovered:
   a proxy that does not forward the client address — every request there looks
   like the proxy's address, and the limiter would lock the operator out along
   with whoever is guessing. `WEB_UI_TRUST_PROXY=true` is the other way out: the
-  client address is then read from `X-Forwarded-For`, which is only safe when
-  every request really does arrive through a proxy.
+  client address is then read from `X-Forwarded-For` only when it carries a
+  single IP entry (configure the proxy to overwrite the header); a multi-entry
+  header is ignored and falls back to the proxy's address, so a client cannot
+  prepend a fake address and walk past the limiter.
   It is per-address only: five guesses from five addresses are not slowed down
   at all.
 * **The second factor is optional and time-based.** `WEB_UI_TOTP_SECRET` turns on

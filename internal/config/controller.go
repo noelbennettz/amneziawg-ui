@@ -34,6 +34,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -155,6 +156,17 @@ func (c Controller) Validate() error {
 		parsed, err := url.Parse(c.URL)
 		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 			return fmt.Errorf("WEB_UI_CONTROLLER_URL must be an http:// or https:// URL, not %q", c.URL)
+		}
+		// The beat carries the panel credential in Authorization and executes
+		// commands in the reply; plain HTTP lets an on-path attacker read the
+		// credential and inject work. Only loopback HTTP is allowed for local
+		// development and tests.
+		if parsed.Scheme == "http" {
+			host := parsed.Hostname()
+			ip := net.ParseIP(host)
+			if host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+				return fmt.Errorf("WEB_UI_CONTROLLER_URL must use https:// (plain http is only allowed for a loopback address), not %q", c.URL)
+			}
 		}
 	}
 

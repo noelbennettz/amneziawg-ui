@@ -470,11 +470,14 @@ exchange — and `Options.MaxConcurrent` (Go API) moves the line.
 *   `internal/panel` — the panel as a browser sees it: one HTML document per
     request, rendered in the language the request asks for, the stylesheet and
     the ES modules beside it (all compiled into the binary with `go:embed`),
-    and `GET /panel/qr.png?data=…` drawing a client config as a QR code (a
-    payload up to 2953 bytes — the largest version at the lowest error
+    and the API route `GET /api/servers/{id}/clients/{clientId}/qr.png`
+    (behind `client_config.view`) drawing that client's config as a QR code
+    (a payload up to 2953 bytes — the largest version at the lowest error
     correction — because Medium stops at 2331 and a full config outgrows it;
-    anything longer is handed out as a file). Every
-    view path answers with the same document, so a URL can be shared and the
+    anything longer is handed out as a file). The config text never travels
+    in a URL query string, so reverse-proxy access logs cannot capture the
+    private key. Every view path answers with the same document, so a URL can
+    be shared and the
     back button works. Content hashes of the embedded files are both ETag
     validators and URL versions: the page names every asset as `?v=<hash>`,
     those answers are immutable for a year, and the bare names stay `no-cache`
@@ -709,7 +712,7 @@ always a super administrator. Additional accounts live in `/etc/amnezia/users.js
 | `GET /api/me` | The signed-in account: username, role, effective `permissions`, `server_ids` (empty = all servers), `all_servers`, `builtin` |
 | `POST /api/me/password` | `{"current_password":"…","new_password":"…"}` for a managed account. Advances its session version, so every cookie it had (including the current one) stops working; the built-in administrator uses `reset-password` or `WEB_UI_PASSWORD` instead |
 | `GET /api/users` | All accounts: the built-in administrator first, then managed accounts. Password hashes never appear; `permissions` is the effective list |
-| `POST /api/users` | `{"username","password","role","permissions":[…],"server_ids":[…],"disabled":false}`. Password at least 8 characters; usernames are case-insensitively unique, including against the built-in name |
+| `POST /api/users` | `{"username","password","role","permissions":[…],"server_ids":[…],"disabled":false}`. Password at least 8 characters; usernames are case-insensitively unique, including against the built-in name. `users.manage`, `backup.create` and `backup.restore` are refused for a `feature` account |
 | `PUT /api/users/{id}` | Change any of `username`, `password`, `role`, `permissions`, `server_ids`, `disabled`. Omitted fields stay; an omitted/empty `password` keeps the current hash. Every update advances the session version. An account cannot disable, delete or change the role of itself; the built-in `primary` row is read-only here |
 | `DELETE /api/users/{id}` | Remove an account. Its cookies and Basic credential stop working at once |
 
@@ -718,31 +721,35 @@ Roles (`role`) and their fixed effective permissions:
 | Role | What it may do | Default scope |
 |---|---|---|
 | `super_admin` | Everything, including `users.manage`, panel settings, backups and the audit log — the same permissions as the built-in first administrator | All servers |
-| `feature` | Exactly the custom `permissions` list (every permission below except `users.manage`), with read prerequisites added automatically | All servers, or `server_ids` |
+| `feature` | Exactly the custom `permissions` list (every permission below except `users.manage`, `backup.create` and `backup.restore`), with read prerequisites added automatically | All servers, or `server_ids` |
 | `server_admin` | Create, edit, start, stop and delete servers; manage clients and view/download configs; diagnostics; refresh public IP; traffic | All servers, or `server_ids` |
 | `server_config` | Edit server settings, start/stop and manage clients and configs, on the selected servers only. Cannot create or delete servers, change panel settings, restore backups, read the audit log or manage accounts | **Must** name at least one server in `server_ids` |
-| `viewer` | Read everything: servers, clients, server and client configs, traffic, diagnostics, masked settings and the audit log. No write, no backup, no accounts | All servers, or `server_ids` |
+| `viewer` | Read everything: servers, clients, server and client configs, traffic, diagnostics, masked settings and the audit log. No write, no backup, no accounts. Settings and the audit log are installation-wide, so a server-scoped viewer is refused those two routes | All servers, or `server_ids` |
 
 The custom permission names are `servers.view`, `servers.create`,
 `servers.update`, `servers.delete`, `servers.start_stop`, `server_config.view`,
 `clients.view`, `clients.create`, `clients.update`, `clients.delete`,
 `clients.state`, `client_config.view`, `traffic.view`, `diagnostics.view`,
 `system.refresh_ip`, `settings.view`, `settings.update`, `audit.view`,
-`backup.create`, `backup.restore` and `users.manage` (the last is never
-grantable to `feature`). A feature account gets the read permissions its chosen
-functions need — for example `clients.create` also carries `clients.view` and
-`servers.view` — so a permission that depends on a page list is never a
-broken half-state.
+`backup.create`, `backup.restore` and `users.manage`: the last three are
+reserved to super administrators and never grantable to `feature`. Backups are
+installation-wide (an archive carries every private key, the admin password
+hash and `users.json`; a restore replaces all of them), as are the panel
+settings and the audit log. A feature account gets the read permissions its
+chosen functions need — for example `clients.create` also carries
+`clients.view` and `servers.view` — so a permission that depends on a page list
+is never a broken half-state.
 
 Server scope is applied to every route that names a server
 (`/api/servers/{id}/…` and `/api/system/iptables-test?server_id=…`): another
 server is `403`. `GET /api/servers`, `/api/clients`, `/api/traffic` and
 `/api/system/diagnostics` are trimmed to the account's servers, and the counts
 in `/api/system/status` count only those servers. Creating or importing a server
-(`POST /api/servers`, `/api/servers/import`) and refreshing the public IP
-(`POST /api/system/refresh-ip`) require an unrestricted account, because a new
-server is not in any existing scope and the detected address is installation
-wide. The route table in `internal/httpapi/routes.go` is an allow list: every
+(`POST /api/servers`, `/api/servers/import`), refreshing the public IP
+(`POST /api/system/refresh-ip`), the panel settings (`/api/settings` and the
+webhook test), the audit log and backup/restore are installation-wide routes:
+they require an unrestricted account (`server_ids` empty), so a server-scoped
+account is refused (`403`) there. The route table in `internal/httpapi/routes.go` is an allow list: every
 `/api/*` route is declared there with its permission, all-servers flag, scope
 rule, controller scope and MCP tool, so a route cannot be added without saying
 who may call it. The panel's `/panel` pages are documents; the data they draw
@@ -1245,7 +1252,9 @@ allowance, and a value that fails validation (`allowed_ips`, an I-packet, a
 timestamp) applies none of the request. `traffic_used` sets the counter behind
 the allowance — 0 restarts it — and drops the sample it is differenced against,
 so the first pass after a reset baselines instead of counting the client's
-earlier traffic.
+earlier traffic; changing it requires `clients.state` (the same permission as
+`reset-traffic`), not just `clients.update`. Mutation responses carry the
+rendered `.conf` only when the account also has `client_config.view`.
 
 #### Download a client config as `text/plain` (a .conf file)
 
@@ -1254,6 +1263,14 @@ earlier traffic.
 #### A client config as text and as QR/JSON at once
 
 `GET /api/servers/{server_id}/clients/{client_id}/config-both`
+
+#### A client config as a QR code PNG
+
+`GET /api/servers/{server_id}/clients/{client_id}/qr.png`
+
+The client config is looked up on the server behind `client_config.view`; the
+private key never appears in a URL query string, so reverse-proxy access logs
+cannot capture it.
 
 #### Native AmneziaVPN link (`vpn://…`)
 
@@ -1426,7 +1443,7 @@ it. The startup log says which of the two it is.
 | `WEB_UI_CONTROLLER` | The pull switch. Publishes `GET /api/instance` and makes the token a credential for the routes in [the scope table](#the-token), so a panel can read and change this installation. Off by default: with it off this installation publishes nothing and accepts no token. |
 | `WEB_UI_CONTROLLER_PUSH` | The push switch. Sends this installation to `WEB_UI_CONTROLLER_URL` to register, report, and run the scoped requests the reply carries; publishes nothing, so it needs no reachable address of its own. Off by default. |
 | `WEB_UI_CONTROLLER_TOKEN` | What this installation starts life with, at least 32 characters. Pull mode accepts it on the scoped routes instead of the admin password. Push mode treats it as a **join key**: the panel exchanges it for a credential on the first beat, that credential is stored on the config volume, and it is what every later beat carries. |
-| `WEB_UI_CONTROLLER_URL` | The panel's registration endpoint, `http://` or `https://`, as a complete URL. Required by push mode. |
+| `WEB_UI_CONTROLLER_URL` | The panel's registration endpoint, an `https://` URL (plain `http://` is accepted only for a loopback address), as a complete URL. Required by push mode. |
 | `WEB_UI_CONTROLLER_HEARTBEAT_SECONDS` | How often a beat goes out after the one that registers. A minute by default, `0` stops the repetition while leaving the registration in place, ten seconds at the least and a day at most. Independent of both switches. |
 
 A configuration that cannot work stops the container at startup instead of being
@@ -1821,13 +1838,20 @@ the address, a `secret` key that is absent keeps the stored one and `""` removes
 it, and an `events` list that is absent keeps the set. An enabled webhook needs
 an address and an address must be `http://` or `https://`; a kind that the
 panel does not publish is refused. An empty `events` list means every kind.
+The destination must be a public address: loopback, private, link-local
+(including cloud metadata), CGNAT/tailnet, multicast and documentation ranges
+are refused at connect time, and redirects are not followed. This keeps a
+`settings.update` account from using the webhook as an SSRF probe of the
+panel's internal network.
 
 #### Send a test notification
 
 `POST /api/settings/webhook/test` — the same body, and `url`/`secret` here are
 what the dialog has on screen rather than what is stored, so a webhook can be
 tried before it is saved. The answer is the delivery: status, how long it took,
-and the error when there was one.
+and the error when there was one. Transport failures are reported as a short
+category, never as a raw URL, so the receiver token cannot leak through the
+delivery log.
 
 #### Diagnostics
 
@@ -2062,13 +2086,13 @@ the two failures that happen before anything is logged by the panel itself.
 | `WEB_UI_AUDIT_LOG` | `false` | Append logins, logouts and every change made through the API to `/etc/amnezia/audit.log`: time, address, user, route, status. Off by default — it records who reached the panel |
 | `WEB_UI_AUDIT_RETENTION_HOURS` | `24` | How long an entry stays in that file: a value below `1` is raised to `1`, one above `720` (30 days) is lowered to `720`, and anything that is not a number falls back to `24`. The file is swept on startup, on an hourly timer and after an event at most once an hour, and rewritten atomically only when something has aged out |
 | `WEB_UI_LOGIN_RATE_LIMIT` | `true` | Five failed logins from one address block it for 15 minutes; the second block lasts 30, and each one after that doubles, up to 24 hours. A blocked address gets `429` and `Retry-After` on the login form, on the API and on a basic-auth header alike, and is refused **before** any password hash is computed — guessing cannot spend the server's CPU once it is blocked. On by default; `false` turns it off, which is the right setting only behind a proxy that does not forward the client address — every request then looks like one address, and the limiter would lock the operator out along with the attacker. Any value other than `false`/`0`/`no`/`off` leaves it on |
-| `WEB_UI_TOTP_SECRET` | *unset* | Optional second factor: the base32 secret an authenticator app is given (grouping spaces and dashes are accepted). When set, every account (built-in and managed) needs the code: the login form draws an authentication-code field, and a Basic credential has to carry the six digits in `X-TOTP-Code`. A code is accepted in its own 30-second step and one step either side, and **only once**: the panel remembers the last accepted step and refuses anything at or before it, so a script that sends one code twice gets `401` the second time — log in for a session cookie instead. The counter is in memory and a restart forgets it. Adding or replacing the secret ends every existing session, because the session key is derived from it as well as from the password. A secret that is not valid base32, or shorter than 80 bits, stops the container at startup |
-| `WEB_UI_TRUST_PROXY` | `false` | Take the client address from `X-Forwarded-For` instead of the connection: the left-most entry, and only when it parses as an IP. It feeds the limiter and the audit log. Only turn it on when every request arrives through a proxy that appends the address it saw — a client that can reach the panel directly sets that header itself, and a limiter counting a value the attacker picks is no limiter |
+| `WEB_UI_TOTP_SECRET` | *unset* | Optional second factor: the base32 secret an authenticator app is given (grouping spaces and dashes are accepted). When set, every account (built-in and managed) needs the code: the login form draws an authentication-code field, and a Basic credential has to carry the six digits in `X-TOTP-Code`. A code is accepted in its own 30-second step and one step either side, and **only once**: the panel remembers the last accepted step and refuses anything at or before it, so a script that sends one code twice gets `401` the second time — log in for a session cookie instead. The counter is in memory and a restart forgets it. Adding or replacing the secret ends every existing session, because the session key mixes it with the password hash and the installation's random `session.key`. Generate your own secret; never use the public example/test secret from an old compose file. A secret that is not valid base32, or shorter than 80 bits, stops the container at startup |
+| `WEB_UI_TRUST_PROXY` | `false` | Take the client address from `X-Forwarded-For` instead of the connection, only when the header holds a single IP address (a proxy that overwrites it, or an appending proxy with no client-supplied header). A multi-entry header — such as one a client prepended before an appending proxy added its own address — is ignored and the connection address is used, so a guesser cannot pick a new limiter key per attempt. It feeds the limiter and the audit log. Only turn it on when every request arrives through a proxy; a client that can reach the panel directly sets that header itself |
 | `WEB_UI_PPROF` | `false` | Enables the profiler at `/debug/pprof` (behind the login, for accounts with `users.manage` — super administrators). Parsed as a boolean (`1`, `true`, `t`); anything else is "off" |
 | `WEB_UI_CONTROLLER` | `false` | The pull switch: publishes the instance document at `GET /api/instance` (the stable instance ID, the build, the counts and the capability list) and makes `WEB_UI_CONTROLLER_TOKEN` a credential, so a panel with the address and the token can read and change this installation. Off by default — an installation nobody opted in answers `403` naming this variable and accepts no token. Parsed as a boolean (`1`, `true`, `t`); anything else is "off" |
 | `WEB_UI_CONTROLLER_PUSH` | `false` | The push switch: this installation calls `WEB_UI_CONTROLLER_URL`, registers with the panel under its `instance_id` and then reports. Publishes nothing and accepts no token, so a batch deployed this way needs no forwarded port. It needs both the URL and the token, and it does not need this switch for pull mode. Parsed as a boolean |
 | `WEB_UI_CONTROLLER_TOKEN` | *unset* | What this installation starts life with, at least 32 characters. With `WEB_UI_CONTROLLER` it is accepted instead of the admin password on the instance, server, client, traffic and diagnostics routes and nothing else; the audit log names it `controller`; a wrong token is refused without touching the login limiter. With `WEB_UI_CONTROLLER_PUSH` it is a join key: the panel answers the first beat with a credential, which is stored in `controller_state.json` on the config volume and sent instead of this value from then on - see [Enrolment](#enrolment). Unset means only the admin credential reaches the API |
-| `WEB_UI_CONTROLLER_URL` | *unset* | The panel's registration endpoint, a complete `http://` or `https://` URL, required by `WEB_UI_CONTROLLER_PUSH`. The installation POSTs the instance document and its inventory there at startup and then every interval, with the token in `Authorization: Bearer`. A beat that fails is a line in the container log; the next beat is the retry. Setting it without the push switch stops the start |
+| `WEB_UI_CONTROLLER_URL` | *unset* | The panel's registration endpoint, a complete `https://` URL (loopback `http://` is allowed for local development), required by `WEB_UI_CONTROLLER_PUSH`. The installation POSTs the instance document and its inventory there at startup and then every interval, with the token in `Authorization: Bearer`. A beat that fails is a line in the container log; the next beat is the retry. Setting it without the push switch stops the start, and a plain-HTTP URL to a remote host is refused at startup |
 | `WEB_UI_CONTROLLER_HEARTBEAT_SECONDS` | `60` | How often a beat goes out after the one that registers, independently of either switch. `0` stops the repetition and keeps the registration; a value below `10` is raised to `10` and one above `86400` (a day) is lowered; anything that is not a number falls back to `60` |
 | `AUTO_START_SERVERS` | `true` | Bring servers up automatically: on container start, and for a server created in the panel — the form's "Start this server automatically" switch defaults to it |
 | `DEFAULT_MTU` | `1280` | Default MTU for new servers: what the panel's form defaults to, and what an API request that omits `mtu` gets. With obfuscation enabled an MTU above 1428 has no legal padding left under a 1500-byte path |
@@ -2088,7 +2112,7 @@ spelled out and the optional ones commented. What each key does:
 | `image` | The image to run. `${IMAGE:-ghcr.io/noelbennettz/amneziawg-ui:latest}` lets `make run` and `make deploy` substitute their own build; only the newest build is kept, so `docker save` the image locally if an upgrade has to wait |
 | `ports` | `"host address:host port:container port"`. Naming the host address (`127.0.0.1:54845:54845/tcp`) binds that address only — the usual setup behind a local TLS proxy. A UDP range (`54844-54864:54844-54864/udp`) publishes several servers at once: each server keeps a port of its own, a second one walks up to the next free port, and a port the host does not publish answers nothing from outside. The create form says so whenever the port it holds is not `DEFAULT_PORT` |
 | `environment` / `env_file` | The variables from the table above. `.env` is optional (`required: false`) because every one of them has a default; when no password is set, the first start prints a one-time `/setup` link in the log |
-| `volumes` | `/etc/amnezia` holds `web_config.json` and `audit.log`, plus the servers' `.conf` files under `amneziawg/`, `suspended/` included, `admin.hash`, `admin.user` once a login name is chosen, and `setup-pending` until the first password is chosen. A named volume or a host directory both work; this is the only state to back up |
+| `volumes` | `/etc/amnezia` holds `web_config.json` and `audit.log`, plus the servers' `.conf` files under `amneziawg/`, `suspended/` included, `admin.hash`, `admin.user` once a login name is chosen, `session.key` (the random session signing key, not included in backups), and `setup-pending` until the first password is chosen. A named volume or a host directory both work; this is the only state to back up |
 | `cap_add: NET_ADMIN` | Needed to write iptables rules, create the interface and manage routes inside the container's network namespace |
 | `devices: /dev/net/tun` | The TUN device the userspace engine attaches to. No kernel module, so no `SYS_MODULE` |
 | `sysctls` | Forwarding for the tunnel. With `network_mode: host` Docker refuses them; `docker-compose.host.yml` drops them and they belong on the host |
@@ -2565,7 +2589,8 @@ The archive is a tar.gz of:
 | `MANIFEST.json` | the format version, when it was made, the panel's commit, and the server and client counts |
 
 It deliberately does **not** contain `setup-pending` (the pending first run),
-`audit.log` (it can be large and it is personal
+the random `session.key` that signs session cookies, `audit.log` (it can be
+large and it is personal
 data), or anything outside the volume. `WEB_UI_PASSWORD` and
 `WEB_UI_TOTP_SECRET` are environment variables rather than volume state, so a
 restore into a new container keeps that container's credentials — the archive
@@ -2608,12 +2633,18 @@ Restoring replaces the volume's state and rebuilds the running panel from it:
   symbolic links, no entry larger than 1 MB, nothing that is not one of the
   paths above — and a manifest that names a newer schema than this panel
   understands is refused rather than half-read. A `users.json` entry must parse
-  as a valid account table (valid role, password hash and scope) before any of
-  the old volume is replaced; a broken one refuses the whole restore.
+  as a valid account table (valid role, password hash and scope), `admin.hash`
+  must be a valid argon2id hash (and not `changeme`), `admin.user` must be a
+  valid login name, and `web_config.json` must carry safe server interface
+  names, config paths inside the wireguard config directory, valid subnets and
+  ports, and a valid webhook setting, before any of the old volume is replaced;
+  a broken entry refuses the whole restore.
 - The tree it replaces is moved aside to `restore-<unix time>/` beside the
-  volume and moved back if anything fails while the new one is written; if even
-  that fails, it is left where it is and the error names the path. After a
-  successful restore the directory is removed — the previous keys go with it.
+  volume and moved back if anything fails while the new one is written or
+  reloaded; if even that fails, it is left where it is and the error names the
+  path. After a successful restore the directory is removed — the previous keys
+  go with it. The session signing key is rotated on success, so every cookie
+  issued before the restore stops working.
 - On success the panel reloads `web_config.json`, runs the same reconciliation a
   start does and brings the auto-start servers up, without restarting the
   container.
@@ -2670,7 +2701,7 @@ What each command removes:
 | --- | --- | --- |
 | `docker compose stop` | the running container (process) | container, volume, image, `.env` |
 | `docker compose down` | the container and the compose network | the `data` volume, the image, `.env`, `docker-compose.yml` |
-| `docker compose down -v` | the above **and the `data` volume**: every server, every client, every private key and obfuscation parameter, `web_config.json` and `audit.log`, plus the ACME certificate cache under `acme/` and a `setup-pending` that a first run left behind | the image, `.env`, the compose file |
+| `docker compose down -v` | the above **and the `data` volume**: every server, every client, every private key and obfuscation parameter, `web_config.json` and `audit.log`, `session.key`, plus the ACME certificate cache under `acme/` and a `setup-pending` that a first run left behind | the image, `.env`, the compose file |
 | `docker image rm ghcr.io/noelbennettz/amneziawg-ui:latest` | the downloaded image only | — |
 
 `down -v` cannot be undone: the client private keys are not stored anywhere
@@ -2838,8 +2869,9 @@ working session cannot be locked out by somebody sharing its address.
 behind a proxy that does not forward the client address, where every request
 looks like one address and the limiter would lock the operator out along with
 the attacker. `WEB_UI_TRUST_PROXY=true` is the other way out: with it the
-address is read from `X-Forwarded-For`, which is only safe when a proxy in
-front of the panel appends it.
+address is read from `X-Forwarded-For`, but only when the header carries a
+single IP address; a multi-entry header is ignored in favour of the connection
+address. Configure the proxy to overwrite the header with the address it saw.
 
 ## The session cookie
 
@@ -2851,13 +2883,16 @@ never, unset when the request itself arrived over TLS or a proxy said
 `X-Forwarded-Proto: https`. Behind a TLS-terminating proxy the container sees
 plain HTTP, which is why setting the variable is the normal deployment. Its
 value is the username, the expiry and a random nonce, signed with an HMAC whose
-key is derived from the built-in password hash and, when a second factor is
-configured, the TOTP secret. A managed account's cookie also carries its
-session version, so editing that account — password, role, permissions or
+key mixes the random installation secret `/etc/amnezia/session.key` (0600, not
+included in backups), the built-in password hash in force and, when a second
+factor is configured, the TOTP secret. A managed account's cookie also carries
+its session version, so editing that account — password, role, permissions or
 scope — ends its cookies at once. Nothing else is kept on the server: a
-container restart keeps everyone logged in, and changing the built-in password
-or the TOTP secret — in `WEB_UI_PASSWORD`, through `reset-password`, or by
-replacing `WEB_UI_TOTP_SECRET` — ends every session, managed accounts included.
+container restart keeps everyone logged in because the secret persists on the
+volume, while changing the built-in password or the TOTP secret ends every
+session, managed accounts included. A backup restore rotates `session.key`, so
+cookies issued before a restore stop working; a backup archive cannot forge
+cookies from `admin.hash` alone.
 
 ## The CSRF token
 
@@ -3044,9 +3079,11 @@ Five roles cover the common shapes:
 *   **Super administrator** (`super_admin`) — every permission, including
     `users.manage`, settings, backups, the audit log and the profiler. This is
     a managed account with the same powers as the built-in first administrator.
-*   **Selected functions** (`feature`) — exactly the non-user-management
-    permissions ticked in the dialog, optionally restricted to selected servers.
-    The read permissions a function depends on are added automatically.
+*   **Selected functions** (`feature`) — exactly the custom permissions ticked
+    in the dialog, optionally restricted to selected servers. The read
+    permissions a function depends on are added automatically. Account
+    management and backups are reserved to super administrators, and the
+    installation-wide settings/audit routes require an unrestricted account.
 *   **Server administrator** (`server_admin`) — create, import, edit, start,
     stop and delete servers and manage their clients and configs, on all
     servers or the selected ones. No panel settings, backups, audit log or
@@ -3057,7 +3094,8 @@ Five roles cover the common shapes:
     read the audit log or manage accounts. At least one server must be selected.
 *   **View only** (`viewer`) — every read route the panel has (servers, clients,
     configs, traffic, diagnostics, masked settings, audit log); no write, no
-    backup and no accounts.
+    backup and no accounts. On a server-scoped viewer, the installation-wide
+    settings and audit-log routes are refused.
 
 The full permission table and REST API are under [Accounts and
 permissions](#accounts-and-permissions). Three implementation details matter
@@ -3074,8 +3112,8 @@ when auditing it:
     server (`/api/servers/{id}/…` and `?server_id=…`), and the list handlers
     trim `/api/servers`, `/api/clients`, `/api/traffic`, `/api/system/status`
     and `/api/system/diagnostics` to the account's servers. Creating or
-    importing a server and refreshing the public IP require an unrestricted
-    account.
+    importing a server, refreshing the public IP, panel settings, the audit log
+    and backup/restore require an unrestricted account (`server_ids` empty).
 *   Edits are immediate: authorization reads the account's current role,
     permissions and scope on every request, and any update to the account (by an
     administrator or its own password change) advances `session_version`, so

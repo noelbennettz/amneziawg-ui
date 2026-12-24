@@ -40,14 +40,12 @@ const (
 	Path = "/panel"
 
 	staticPath = Path + "/static"
-	qrPath     = Path + "/qr.png"
 
-	// qrMaxBytes is the longest payload this route draws: 2953 bytes is what
-	// a QR code holds in byte mode at the lowest error correction, in its
-	// largest version. A client config that has outgrown that is handed out
-	// as a file instead - the page says so, and the route refuses with a
-	// clear refusal rather than a broken image.
-	qrMaxBytes = 2953
+	// MaxQRBytes is the longest payload a QR code can hold in byte mode at
+	// the lowest error correction, in its largest version. A client config
+	// that has outgrown that is handed out as a file instead - the page says
+	// so, and QRPNG refuses with a clear error rather than a broken image.
+	MaxQRBytes = 2953
 )
 
 // Panel is the page, its assets and the dictionary they are drawn in.
@@ -99,7 +97,6 @@ func (p *Panel) Register(app *fiber.App) {
 	app.Get(Path, p.showPage)
 	app.Get(Path+"/", p.showPage)
 	app.Get(staticPath+"/*", p.showAsset)
-	app.Get(qrPath, p.showQR)
 	app.Get(Path+"/*", p.showPage)
 }
 
@@ -218,17 +215,17 @@ func (p *Panel) showAsset(c fiber.Ctx) error {
 	return c.Send(p.files[name])
 }
 
-// showQR draws a payload - a client's config - as a QR code. The page already
-// holds the text it asks to be drawn, so the route is a renderer and not a
-// second way to read a config: it takes the text, draws it, and keeps nothing.
-func (p *Panel) showQR(c fiber.Ctx) error {
-	text := c.Query("data")
+// QRPNG draws a client config as a QR code PNG. It is called by the API route
+// that looks the client up by ID behind client_config.view; the config text
+// never travels in a URL query string, where a reverse proxy's access log
+// would capture the private key.
+func QRPNG(text string) ([]byte, error) {
 	if text == "" {
-		return fiber.NewError(fiber.StatusBadRequest, "data is required")
+		return nil, fiber.NewError(fiber.StatusBadRequest, "data is required")
 	}
-	if len(text) > qrMaxBytes {
-		return fiber.NewError(fiber.StatusRequestEntityTooLarge,
-			fmt.Sprintf("data is %d bytes, a QR code holds %d", len(text), qrMaxBytes))
+	if len(text) > MaxQRBytes {
+		return nil, fiber.NewError(fiber.StatusRequestEntityTooLarge,
+			fmt.Sprintf("data is %d bytes, a QR code holds %d", len(text), MaxQRBytes))
 	}
 
 	// Medium error correction holds 2331 bytes, not the 2953 the largest
@@ -241,12 +238,9 @@ func (p *Panel) showQR(c fiber.Ctx) error {
 		png, err = qrcode.Encode(text, qrcode.Low, 640)
 	}
 	if err != nil {
-		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+		return nil, fiber.NewError(fiber.StatusBadRequest, err.Error())
 	}
-
-	c.Set(fiber.HeaderContentType, "image/png")
-	c.Set(fiber.HeaderCacheControl, "no-store")
-	return c.Send(png)
+	return png, nil
 }
 
 // assetTag is the validator an asset is served with: the digest of its bytes,

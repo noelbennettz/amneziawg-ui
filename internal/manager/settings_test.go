@@ -1,7 +1,6 @@
 package manager
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -64,20 +63,13 @@ func TestEnablingAWebhookNeedsAnAddress(t *testing.T) {
 }
 
 // The Test button posts to the address on the dialog, before it is saved, and
-// answers with what the receiver said.
-func TestTestWebhookUsesTheOverrides(t *testing.T) {
+// answers with what the receiver said. A loopback destination is refused
+// before any request is sent (the success path lives in the notify tests).
+func TestTestWebhookRefusesLoopbackDestination(t *testing.T) {
 	m, _ := newTestManager(t)
-	var got api.Event
-	mu := make(chan struct{}, 1)
-
+	called := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Event string `json:"event"`
-			Text  string `json:"text"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		mu <- struct{}{}
-		got = api.Event{Kind: body.Event, Text: body.Text}
+		called = true
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer srv.Close()
@@ -87,12 +79,11 @@ func TestTestWebhookUsesTheOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if delivery.Status != http.StatusNoContent {
-		t.Errorf("delivery = %+v, want 204", delivery)
+	if delivery.Status != 0 || delivery.Error == "" {
+		t.Errorf("delivery = %+v, want a refusal", delivery)
 	}
-	<-mu
-	if got.Kind != "test" || got.Text == "" {
-		t.Errorf("the receiver got %+v", got)
+	if called {
+		t.Error("the loopback receiver was called")
 	}
 
 	// Nothing stored, nothing to test.

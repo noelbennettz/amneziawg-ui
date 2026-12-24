@@ -251,6 +251,33 @@ func TestBackupCarriesTheAccountTable(t *testing.T) {
 	}
 }
 
+func TestRestoreRefusesUnsafeConfigFields(t *testing.T) {
+	m, _ := newTestManager(t)
+	cases := map[string]string{
+		"shell interface":     `{"schema_version":8,"servers":[{"id":"s1","interface":"wg-1;touch /tmp/pwn","config_path":"` + filepath.Join(m.settings.WireguardConfigDir, "wg-s1.conf") + `"}]}`,
+		"path outside volume": `{"schema_version":8,"servers":[{"id":"s1","interface":"wg-1","config_path":"` + filepath.Join(m.settings.WireguardConfigDir, "..", "escape.conf") + `"}]}`,
+		"unsafe server id":    `{"schema_version":8,"servers":[{"id":"s1;id","interface":"wg-1","config_path":"` + filepath.Join(m.settings.WireguardConfigDir, "wg-s1.conf") + `"}]}`,
+		"invalid subnet":      `{"schema_version":8,"servers":[{"id":"s1","interface":"wg-1","subnet":"10.0.0.0/0","config_path":"` + filepath.Join(m.settings.WireguardConfigDir, "wg-s1.conf") + `"}]}`,
+	}
+	for name, config := range cases {
+		sealed := sealedArchive(t, testPassphrase, map[string]string{
+			"MANIFEST.json":   `{"format":1,"schema_version":8}`,
+			"web_config.json": config,
+		})
+		if _, err := m.Restore(bytes.NewReader(sealed), testPassphrase); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: err = %v, want ErrInvalid", name, err)
+		}
+	}
+	sealed := sealedArchive(t, testPassphrase, map[string]string{
+		"MANIFEST.json":   `{"format":1,"schema_version":8}`,
+		"web_config.json": `{"schema_version":8,"servers":[]}`,
+		"admin.hash":      "not-a-hash\n",
+	})
+	if _, err := m.Restore(bytes.NewReader(sealed), testPassphrase); !errors.Is(err, ErrInvalid) {
+		t.Errorf("broken admin.hash: err = %v, want ErrInvalid", err)
+	}
+}
+
 // A backup whose users.json cannot be parsed is refused whole, before the
 // existing account file or anything else is replaced.
 func TestRestoreRefusesABrokenAccountTable(t *testing.T) {

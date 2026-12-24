@@ -17,6 +17,7 @@ import (
 	"golang.org/x/crypto/scrypt"
 
 	"amneziawg-web-ui/internal/accounts"
+	"amneziawg-web-ui/internal/adminpw"
 	"amneziawg-web-ui/internal/api"
 	"amneziawg-web-ui/internal/atomicfile"
 	"amneziawg-web-ui/internal/events"
@@ -232,13 +233,13 @@ func (m *Manager) Restore(r io.Reader, passphrase string) (api.BackupResult, err
 	if manifest.SchemaVersion > store.SchemaVersion {
 		return api.BackupResult{}, fmt.Errorf("%w: this backup comes from a newer panel (schema %d, this one %d)", ErrConflict, manifest.SchemaVersion, store.SchemaVersion)
 	}
-	// A backup that carries an account table this build cannot load is
-	// refused before the old volume is touched, like every other malformed
-	// entry: a restore must not be able to leave a panel that cannot start.
-	if data, ok := files[usersEntry]; ok {
-		if err := accounts.Validate(data); err != nil {
-			return api.BackupResult{}, fmt.Errorf("%w: %v", ErrInvalid, err)
-		}
+	// Validate every file that can carry security-sensitive state before the
+	// old volume is touched: an account table this build cannot load, a
+	// malformed admin hash/name, or a web_config.json whose interface/path
+	// fields would reach a shell or leave the volume must not leave a panel
+	// that cannot start or that executes an injected command.
+	if err := m.validateRestoreFiles(files); err != nil {
+		return api.BackupResult{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 
 	// Refuse under a running tunnel. The status cache is not enough here: the
@@ -251,6 +252,11 @@ func (m *Manager) Restore(r io.Reader, passphrase string) (api.BackupResult, err
 
 	st, err := m.stashState()
 	if err != nil {
+		// stashState may have moved some entries before failing; put those
+		// back instead of leaving the live volume without them.
+		if backErr := m.unstashState(st); backErr != nil {
+			return api.BackupResult{}, fmt.Errorf("%w (and putting the previous state back failed: %v; it is kept in %s)", err, backErr, st.root)
+		}
 		return api.BackupResult{}, err
 	}
 	if err := m.applyBackup(files); err != nil {
@@ -261,11 +267,20 @@ func (m *Manager) Restore(r io.Reader, passphrase string) (api.BackupResult, err
 		}
 		return api.BackupResult{}, err
 	}
-	os.RemoveAll(st.root)
-
 	if err := m.reloadAfterRestore(); err != nil {
+		// Keep the old tree until the new one has loaded: a failure here must
+		// also roll back, not leave the volume in the new broken state.
+		if backErr := m.unstashState(st); backErr != nil {
+			return api.BackupResult{}, fmt.Errorf("%w (and putting the previous state back failed: %v; it is kept in %s)", err, backErr, st.root)
+		}
+		if cfg, loadErr := m.store.Load(); loadErr == nil {
+			m.mu.Lock()
+			m.cfg = cfg
+			m.mu.Unlock()
+		}
 		return api.BackupResult{}, err
 	}
+	os.RemoveAll(st.root)
 
 	result := api.BackupResult{
 		Restored: true,
@@ -301,6 +316,135 @@ func (m *Manager) reloadAfterRestore() error {
 		m.autoStartServers()
 	}
 	return nil
+}
+
+// validateRestoreFiles checks the security-sensitive entries of an archive
+// before anything on disk changes.
+func (m *Manager) validateRestoreFiles(files map[string][]byte) error {
+	if data, ok := files[usersEntry]; ok {
+		if err := accounts.Validate(data); err != nil {
+			return err
+		}
+	}
+	if data, ok := files[adminEntry]; ok {
+		hash, err := adminpw.Parse(string(data))
+		if err != nil {
+			return fmt.Errorf("admin.hash: %w", err)
+		}
+		if hash.Verify("changeme") {
+			return fmt.Errorf("admin.hash: refusing the old default password")
+		}
+	}
+	if data, ok := files[userEntry]; ok {
+		if err := adminpw.ValidateUserName(strings.TrimSpace(string(data))); err != nil {
+			return fmt.Errorf("admin.user: %w", err)
+		}
+	}
+	if data, ok := files[configEntry]; ok {
+		if err := m.validateRestoredConfig(data); err != nil {
+			return fmt.Errorf("%s: %w", configEntry, err)
+		}
+	}
+	return nil
+}
+
+// validateRestoredConfig rejects a restored web_config.json that could make a
+// later operation write outside the volume or pass a shell metacharacter to
+// awg-quick/ip/iptables.
+func (m *Manager) validateRestoredConfig(data []byte) error {
+	var cfg store.AppConfig
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return err
+	}
+	w := cfg.Settings.Webhook
+	if _, err := validateWebhookURL(w.URL); err != nil {
+		return err
+	}
+	if w.Enabled && w.URL == "" {
+		return fmt.Errorf("an enabled webhook has no address")
+	}
+	if len(w.Secret) > maxSecret {
+		return fmt.Errorf("the webhook signing secret is too long")
+	}
+	if len(w.Events) > 0 {
+		if _, err := validateKinds(w.Events); err != nil {
+			return err
+		}
+	}
+	configDir := filepath.Clean(m.settings.WireguardConfigDir)
+	for i := range cfg.Servers {
+		srv := &cfg.Servers[i]
+		if !safeRestoreToken(srv.ID, 64) {
+			return fmt.Errorf("server id %q is not a safe identifier", srv.ID)
+		}
+		if !safeInterfaceName(srv.Interface) {
+			return fmt.Errorf("server %q has an unsafe interface name %q", srv.ID, srv.Interface)
+		}
+		if srv.ConfigPath != "" {
+			clean := filepath.Clean(srv.ConfigPath)
+			if !filepath.IsAbs(clean) {
+				return fmt.Errorf("server %q has a relative config path %q", srv.ID, srv.ConfigPath)
+			}
+			rel, err := filepath.Rel(configDir, clean)
+			if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || strings.ContainsRune(rel, filepath.Separator) {
+				return fmt.Errorf("server %q config path %q is outside %s", srv.ID, srv.ConfigPath, configDir)
+			}
+		}
+		if srv.Subnet != "" {
+			if _, err := api.ParseSubnet(srv.Subnet); err != nil {
+				return fmt.Errorf("server %q: %w", srv.ID, err)
+			}
+		}
+		if srv.SubnetV6 != "" {
+			if _, err := api.ParseSubnetV6(srv.SubnetV6); err != nil {
+				return fmt.Errorf("server %q: %w", srv.ID, err)
+			}
+		}
+		if srv.Port != 0 && (srv.Port < api.MinPort || srv.Port > api.MaxPort) {
+			return fmt.Errorf("server %q has port %d outside %d-%d", srv.ID, srv.Port, api.MinPort, api.MaxPort)
+		}
+		if srv.MTU != 0 && (srv.MTU < api.MinMTU || srv.MTU > api.MaxMTU) {
+			return fmt.Errorf("server %q has MTU %d outside %d-%d", srv.ID, srv.MTU, api.MinMTU, api.MaxMTU)
+		}
+		for j := range srv.Clients {
+			if !safeRestoreToken(srv.Clients[j].ID, 64) {
+				return fmt.Errorf("server %q has a client with an unsafe id %q", srv.ID, srv.Clients[j].ID)
+			}
+		}
+	}
+	return nil
+}
+
+// safeInterfaceName allows the names Linux accepts safely in a command line
+// and in a file name: generated interfaces are wg-<6 hex>, but old/test
+// configs may carry letters, digits, underscore, dash or dot. No spaces, no
+// path separators, no shell characters, and at most IFNAMSIZ-1 bytes.
+func safeInterfaceName(name string) bool {
+	if name == "" || len(name) > 15 {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func safeRestoreToken(value string, maxLen int) bool {
+	if value == "" || len(value) > maxLen {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 // stash is the tree a restore moved aside, and where it went.

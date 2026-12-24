@@ -229,10 +229,6 @@ func (m *Manager) CreateServer(req api.CreateServerRequest) (*api.Server, error)
 		}
 	}
 
-	serverID := uuid.New().String()[:6]
-	ifaceName := "wg-" + serverID
-	configPath := filepath.Join(m.settings.WireguardConfigDir, ifaceName+".conf")
-
 	// Key generation shells out to awg three times; it happens before the
 	// lock, so a create does not stall every other request behind it.
 	keys := m.tools.GenerateKeyPair()
@@ -248,6 +244,12 @@ func (m *Manager) CreateServer(req api.CreateServerRequest) (*api.Server, error)
 	// together pass the same check, and the panel then held two servers whose
 	// interfaces could not both bind the port or route the subnet.
 	m.mu.Lock()
+
+	// Pick the ID under the write lock so two creates cannot claim the same
+	// interface/config file.
+	serverID := m.nextServerIDLocked()
+	ifaceName := "wg-" + serverID
+	configPath := filepath.Join(m.settings.WireguardConfigDir, ifaceName+".conf")
 
 	if holder, ok := m.portInUseLocked(port); ok {
 		m.mu.Unlock()
@@ -745,6 +747,21 @@ func (m *Manager) StopServer(serverID string) error {
 
 	fmt.Printf("Server %s stopped\n", srv.Name)
 	return nil
+}
+
+// nextServerIDLocked draws a server ID no existing server or config file
+// already uses. Caller holds mu.
+func (m *Manager) nextServerIDLocked() string {
+	for {
+		id := uuid.New().String()[:6]
+		if m.findServer(id) != nil {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(m.settings.WireguardConfigDir, "wg-"+id+".conf")); err == nil {
+			continue
+		}
+		return id
+	}
 }
 
 // setServerStatus locks and updates the status field of a server.

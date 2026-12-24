@@ -15,15 +15,21 @@ package notify
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"amneziawg-web-ui/internal/api"
@@ -105,13 +111,91 @@ type Notifier struct {
 // New returns a notifier reading its configuration through config.
 func New(config func() Config) *Notifier {
 	return &Notifier{
-		client:     &http.Client{Timeout: timeout},
+		client:     newWebhookClient(timeout, false),
 		config:     config,
 		queue:      make(chan job, queueSize),
 		retryDelay: 2 * time.Second,
 		now:        time.Now,
 		cooldown:   map[string]time.Time{},
 	}
+}
+
+func newWebhookClient(t time.Duration, allowLoopback bool) *http.Client {
+	dialer := &net.Dialer{
+		Timeout: t,
+		Control: func(_, address string, _ syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return err
+			}
+			addr, err := netip.ParseAddr(host)
+			if err != nil {
+				return err
+			}
+			if allowLoopback && addr.Unmap().IsLoopback() {
+				return nil
+			}
+			if blockedWebhookAddr(addr) {
+				return fmt.Errorf("webhook destination %s is not a public address", addr)
+			}
+			return nil
+		},
+	}
+	transport := &http.Transport{
+		Proxy: nil,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return dialer.DialContext(ctx, network, addr)
+		},
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          4,
+		IdleConnTimeout:       30 * time.Second,
+		TLSHandshakeTimeout:   5 * time.Second,
+		ResponseHeaderTimeout: t,
+	}
+	return &http.Client{
+		Timeout:   t,
+		Transport: transport,
+		// A webhook that redirects is a webhook pointing somewhere else; do not
+		// follow it, so a public receiver cannot bounce the request to an
+		// internal address after the dial-time guard was satisfied.
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+// blockedWebhookAddr rejects every non-public destination: loopback, RFC1918
+// and IPv6 ULA, link-local (cloud metadata), multicast, unspecified, CGNAT /
+// tailnet, and the reserved/documentation blocks.
+func blockedWebhookAddr(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	if !addr.IsValid() {
+		return true
+	}
+	if addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() ||
+		addr.IsMulticast() || addr.IsUnspecified() || addr.IsInterfaceLocalMulticast() {
+		return true
+	}
+	for _, prefix := range blockedWebhookPrefixes {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+var blockedWebhookPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("::/128"),
+	netip.MustParsePrefix("100::/64"),
+	netip.MustParsePrefix("2001:db8::/32"),
 }
 
 // Run sends queued events until the process ends.
@@ -229,7 +313,8 @@ func (n *Notifier) deliver(e api.Event, cfg Config) api.Delivery {
 func (n *Notifier) post(kind string, cfg Config, body []byte) (int, string) {
 	req, err := http.NewRequest(http.MethodPost, cfg.URL, bytes.NewReader(body))
 	if err != nil {
-		return 0, trimError(err.Error())
+		// Do not echo the URL: it carries the receiver's token.
+		return 0, "invalid webhook URL"
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "amneziawg-ui")
@@ -242,7 +327,10 @@ func (n *Notifier) post(kind string, cfg Config, body []byte) (int, string) {
 
 	resp, err := n.client.Do(req)
 	if err != nil {
-		return 0, trimError(err.Error())
+		// net/http's *url.Error includes the full URL (and therefore the
+		// receiver token) in its Error() text. Do not echo any raw error text
+		// into Diagnostics: classify it instead.
+		return 0, trimError(safeWebhookError(err))
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, bodyLimit))
@@ -287,4 +375,31 @@ func trimError(s string) string {
 		s = s[:300] + "…"
 	}
 	return s
+}
+
+// safeWebhookError turns a transport failure into a short category that never
+// contains the URL, the host name or a receiver token.
+func safeWebhookError(err error) string {
+	var uerr *url.Error
+	if errors.As(err, &uerr) && uerr.Err != nil {
+		err = uerr.Err
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "the request timed out"
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return "the request timed out"
+	}
+	text := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(text, "connection refused"):
+		return "connection refused"
+	case strings.Contains(text, "no such host"):
+		return "host could not be resolved"
+	case strings.Contains(text, "certificate"):
+		return "TLS certificate verification failed"
+	default:
+		return "the webhook request failed"
+	}
 }

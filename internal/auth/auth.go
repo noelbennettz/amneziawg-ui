@@ -137,6 +137,12 @@ type Auth struct {
 	// accountLinkSecret authenticates the MCP dispatcher's in-process calls
 	// as the already signed-in account (see accountlink.go).
 	accountLinkSecret string
+	// sessionKey is the random installation secret the session cookie HMAC is
+	// keyed with; empty falls back to a process-random key. sessionKeyPath is
+	// where a rotation writes it, so a restore can end every session.
+	sessionKeyMu   sync.Mutex
+	sessionKey     []byte
+	sessionKeyPath string
 	// totpMu guards the last step a code was accepted for. A code is single
 	// use: the step it belonged to is remembered, and any code at or before
 	// that step is refused afterwards, so a code somebody watched go past -
@@ -260,14 +266,20 @@ func (a *Auth) noteFailure(c fiber.Ctx) {
 //
 // Behind a proxy every request arrives from the proxy, so the forwarded
 // address is the only one that means anything - and it is read only when the
-// operator said a proxy is in front. The left-most entry is the client: a
-// proxy appends what it saw, so anything further right was written by
-// somebody else.
+// operator said a proxy is in front. Only a single forwarded address is
+// trusted; a multi-entry header is ignored so a client cannot prepend a fake
+// left-most value before an appending proxy adds the real one.
 func (a *Auth) clientIP(c fiber.Ctx) string {
 	if a.trustProxy {
-		if first, _, _ := strings.Cut(c.Get(fiber.HeaderXForwardedFor), ","); strings.TrimSpace(first) != "" {
-			if addr := strings.TrimSpace(first); net.ParseIP(addr) != nil {
-				return addr
+		// Accept only a single forwarded address. A proxy that appends to an
+		// existing X-Forwarded-For turns a client-supplied leading entry into
+		// "fake, real"; taking the left-most value there would let a guesser
+		// choose a new limiter key per attempt. With one entry (an overwriting
+		// proxy, or an appending proxy with no client header) it is the
+		// address the proxy saw; otherwise fall back to the connection.
+		if forwarded := strings.TrimSpace(c.Get(fiber.HeaderXForwardedFor)); forwarded != "" && !strings.Contains(forwarded, ",") {
+			if addr := net.ParseIP(forwarded); addr != nil {
+				return addr.String()
 			}
 		}
 	}
@@ -303,16 +315,19 @@ func (a *Auth) cookieSecure(c fiber.Ctx) bool {
 	}
 }
 
-// key is the signing key for the session cookie, derived from the credentials
-// in force: the password hash and the second factor's secret. Nothing random is
-// generated and no extra environment variable is needed, so a restart keeps the
-// sessions, and changing the password - or the TOTP secret, with the password
-// unchanged - ends every one of them.
+// key is the signing key for the session cookie, derived from the random
+// installation secret and the credentials in force: the password hash and the
+// second factor's secret. The password hash is mixed in so changing the
+// password still ends every session, while the random secret keeps the hash
+// alone (which every backup archive carries) from being enough to forge a
+// cookie. Nothing is generated per process when a key is configured, so a
+// restart keeps the sessions.
 func (a *Auth) key() [sha256.Size]byte {
 	hash, _ := a.store.Hash()
 
-	mac := hmac.New(sha256.New, []byte(hash.String()))
+	mac := hmac.New(sha256.New, a.signingKeyMaterial())
 	mac.Write([]byte(keyContext))
+	mac.Write([]byte(hash.String()))
 	mac.Write([]byte(a.users.User()))
 	if a.totp != nil {
 		tag := a.totp.Tag()
@@ -344,6 +359,9 @@ func (a *Auth) Check(user, password string) bool {
 // runs the hash verification, so it costs the same as an active one, and is
 // then refused.
 func (a *Auth) verifyUser(user, password string) (accounts.Principal, bool) {
+	if len(user) > adminpw.MaxUserLength {
+		return accounts.Principal{}, false
+	}
 	if subtle.ConstantTimeCompare([]byte(user), []byte(a.users.User())) == 1 {
 		hash, generation := a.store.Hash()
 		if !a.verifyPassword(user, password, hash.Verify, generation) {
@@ -659,7 +677,7 @@ func public(path string) bool {
 // profiler are asked by clients that parse a body, everything else by a
 // browser that renders whatever it gets.
 func wantsJSON(c fiber.Ctx) bool {
-	path := c.Path()
+	path := strings.ToLower(c.Path())
 	if strings.HasPrefix(path, "/api") || path == "/mcp" || strings.HasPrefix(path, "/debug") {
 		return true
 	}

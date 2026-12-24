@@ -13,8 +13,8 @@ func TestPermissionPresetsAndPrerequisites(t *testing.T) {
 	if !slices.Contains(all, PermUsersManage) || !slices.Contains(all, PermBackupRestore) {
 		t.Fatalf("catalogue is missing permissions: %v", all)
 	}
-	if feature := PermissionsFor(RoleFeature, AllPermissions()); slices.Contains(feature, PermUsersManage) {
-		t.Fatalf("a custom account can be offered users.manage: %v", feature)
+	if feature := PermissionsFor(RoleFeature, AllPermissions()); slices.Contains(feature, PermUsersManage) || slices.Contains(feature, PermBackupCreate) || slices.Contains(feature, PermBackupRestore) {
+		t.Fatalf("a custom account can be offered a reserved permission: %v", feature)
 	}
 
 	// A named role has its fixed set and ignores a custom list.
@@ -38,7 +38,7 @@ func TestPermissionPresetsAndPrerequisites(t *testing.T) {
 			t.Errorf("normalised feature permissions %v lack %q", got, want)
 		}
 	}
-	if slices.Contains(got, PermUsersManage) || slices.Contains(got, "nonsense") {
+	if slices.Contains(got, PermUsersManage) || slices.Contains(got, PermBackupCreate) || slices.Contains(got, PermBackupRestore) || slices.Contains(got, "nonsense") {
 		t.Errorf("normalised feature permissions kept a forbidden name: %v", got)
 	}
 	// Catalogue order is stable.
@@ -121,7 +121,7 @@ func TestStoreCreateVerifyUpdateAndReload(t *testing.T) {
 	}
 
 	// Feature accounts must ask for at least one grantable permission.
-	for _, perms := range [][]string{nil, {PermUsersManage}, {"made.up"}, {PermUsersManage, PermServersView}} {
+	for _, perms := range [][]string{nil, {PermUsersManage}, {"made.up"}, {PermUsersManage, PermServersView}, {PermBackupCreate}, {PermBackupRestore}} {
 		if _, err := store.Create(CreateInput{Username: "bad-" + strings.Join(perms, "-"), Password: "another password", Role: RoleFeature, Permissions: perms}); err == nil {
 			t.Errorf("feature account with permissions %v was accepted", perms)
 		}

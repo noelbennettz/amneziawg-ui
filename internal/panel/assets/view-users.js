@@ -59,13 +59,6 @@ const PERMISSION_GROUPS = [
 			["audit.view", "Download the audit log"],
 		],
 	},
-	{
-		label: "Backups",
-		items: [
-			["backup.create", "Download backups"],
-			["backup.restore", "Restore backups"],
-		],
-	},
 ];
 
 function roleLabel(role) {

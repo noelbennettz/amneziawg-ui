@@ -74,6 +74,15 @@ func main() {
 
 	settings := config.FromEnv()
 	settings.EnsureDirectories()
+
+	// The random installation secret the session cookie HMAC is keyed with.
+	// It stays out of backups, and a backup restore rotates it so every old
+	// cookie stops working.
+	sessionKey, err := auth.LoadOrCreateSessionKey(settings.SessionKeyFile)
+	if err != nil {
+		log.Fatalf("session key: %v", err)
+	}
+
 	if err := settings.TLS.Validate(); err != nil {
 		log.Fatalf("TLS: %v", err)
 	}
@@ -199,6 +208,10 @@ func main() {
 		// The login page's inline theme block carries the same nonce as the
 		// panel's document, so one CSP covers both pages.
 		auth.WithNonce(nonce),
+		// Random installation secret for the session cookie HMAC, persisted
+		// outside backups, and its path so a restore can rotate it.
+		auth.WithSessionKey(sessionKey),
+		auth.WithSessionKeyPath(settings.SessionKeyFile),
 		// The token a central control panel uses instead of the admin
 		// password. The guard checks the secret; httpapi.ControllerAllowed
 		// decides which routes it reaches, so the scope lives next to the
