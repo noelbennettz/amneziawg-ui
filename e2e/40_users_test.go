@@ -63,8 +63,11 @@ func TestUsersPageCreatesAViewerWhoSeesNoWrites(t *testing.T) {
 	}
 	admin.noPageErrors()
 
-	// The new account signs in through the same form.
+	// The new account signs in through the same form, and the sidebar names it.
 	viewer := loginAs(t, viewerName, viewerSecret)
+	if got := viewer.text(".sidebar-foot .who"); got != viewerName {
+		t.Errorf("the viewer's sidebar names %q, want %q", got, viewerName)
+	}
 	if count, err := viewer.page.Locator("#nav .nav-item").Count(); err != nil || count != 7 {
 		t.Errorf("the viewer's sidebar holds %d entries, want 7 (%v)", count, err)
 	}

@@ -530,8 +530,9 @@ targets in the `Makefile` needed no change. The e2e suite shows both halves —
 `e2e/main_test.go`), and the raw HTTP helpers in the same file keep
 `req.SetBasicAuth(user, password)`.
 
-The sidebar ends with a *Sign out* entry that follows `/logout` in the browser
-rather than calling the API, so the login page is what renders next.
+The sidebar foot shows the signed-in account's username above *Sign out*; the
+entry follows `/logout` in the browser rather than calling the API, so the login
+page is what renders next.
 
 Anything that reaches the backend says so while it runs: the control that
 started it goes out of reach and the answer arrives as a snackbar (`app.notify`

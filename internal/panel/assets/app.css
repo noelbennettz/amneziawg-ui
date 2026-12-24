@@ -216,6 +216,7 @@ hr.sep {
 	padding-top: var(--space-3);
 	border-top: 1px solid var(--border);
 }
+.sidebar-foot .who { font-size: var(--size-sm); color: var(--fg-muted); padding: 0 var(--space-2); }
 
 .content { display: flex; flex-direction: column; min-width: 0; }
 

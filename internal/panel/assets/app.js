@@ -33,10 +33,10 @@ const app = {
 	status: null,
 	traffic: null,
 	current: null,
-	// me is the signed-in account's role, permissions and server scope from
-	// /api/me. The page reads it to hide controls it would be refused; the
-	// backend still checks every call.
-	me: { permissions: [], role: "", all_servers: false, builtin: false },
+	// me is the signed-in account's username, role, permissions and server
+	// scope from /api/me. The page reads it to hide controls it would be
+	// refused; the backend still checks every call.
+	me: { username: "", permissions: [], role: "", all_servers: false, builtin: false },
 	// defaults is the I1-I5 set a new client falls back to; it arrives with the
 	// first load and stays empty on a deployment that has none.
 	defaults: {},
@@ -146,8 +146,18 @@ async function loadMe() {
 		app.me = await api("/api/me");
 	} catch (err) {
 		app.fail(err);
-		app.me = { permissions: [], role: "", all_servers: false, builtin: false };
+		app.me = { username: "", permissions: [], role: "", all_servers: false, builtin: false };
 	}
+	renderWho();
+}
+
+// renderWho names the signed-in account in the sidebar foot, above Sign out.
+function renderWho() {
+	const who = document.getElementById("who");
+	if (!who) return;
+	const name = app.me.username || "";
+	who.textContent = name;
+	who.hidden = !name;
 }
 
 // loadDefaults is the I1-I5 set a new client starts from: the deployment's own

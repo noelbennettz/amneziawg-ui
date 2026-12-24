@@ -507,9 +507,10 @@ exchange — and `Options.MaxConcurrent` (Go API) moves the line.
     with the server and client counts beside Servers and Clients; pages the
     account's role or scope does not include are left out), a sticky top
     bar carrying the view's name and a theme switch, and a phone layout that
-    folds the sidebar behind a hamburger and a scrim. The sidebar foot holds
-    *Sign out* and no connection light: a line reading *backend unreachable*
-    appears there only while the panel cannot reach the backend. Dark and light
+    folds the sidebar behind a hamburger and a scrim. The sidebar foot shows
+    the signed-in account's username above *Sign out* and no connection light:
+    a line reading *backend unreachable* appears there only while the panel
+    cannot reach the backend. Dark and light
     are one stylesheet and one attribute on `<html>`; the choice is written
     before the first paint, so a stored light theme never flashes dark
 *   Data as tables: `tables.js` is one component — a filter, sortable headings,
@@ -2871,8 +2872,9 @@ browser attaches one by itself, which is what keeps
 without the token is `403`.
 
 `/logout` — GET or POST — deletes the cookie and redirects to `/login`. The
-sidebar ends with a *Sign out* entry that simply follows `/logout`; there is no
-confirmation step, because there is nothing to lose that is not already on disk.
+sidebar foot shows the signed-in account's username above a *Sign out* entry
+that simply follows `/logout`; there is no confirmation step, because there is
+nothing to lose that is not already on disk.
 
 ## Security headers
 

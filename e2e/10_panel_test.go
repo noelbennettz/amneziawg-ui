@@ -21,6 +21,12 @@ func TestLoginLandsOnTheOverview(t *testing.T) {
 	if count, err := app.page.Locator("#nav .nav-item").Count(); err != nil || count != 9 {
 		t.Errorf("the sidebar holds %d entries, want 9 (%v)", count, err)
 	}
+	if got := app.text(".sidebar-foot .who"); got != user {
+		t.Errorf("the sidebar names the signed-in account %q, want %q", got, user)
+	}
+	if visible, err := app.page.Locator(".sidebar-foot .who").First().IsVisible(); err != nil || !visible {
+		t.Errorf("the signed-in account name is not visible: visible=%v err=%v", visible, err)
+	}
 	if app.has(".loading") {
 		t.Error("the loading block is still on the page after the view was drawn")
 	}
