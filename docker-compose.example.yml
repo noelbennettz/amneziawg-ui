@@ -2,10 +2,9 @@
 #
 #   docker compose -f docker-compose.example.yml up -d
 #
-# Nothing here is required by the panel: `docker compose up -d` with the
-# repository's docker-compose.yml already works, and every value below repeats a
-# default the image carries. The point of this file is to show the parameters in
-# one place. Copy the lines you want into your own compose.yaml.
+# Every value below repeats a default the image carries; `docker compose up -d`
+# with the repository's docker-compose.yml already works. This file shows the
+# parameters in one place. Copy the lines you want into your own compose.yaml.
 #
 # What each key means is in DOCS.md, section "docker compose parameters"; the
 # environment variables are in "Environment variables".
@@ -20,8 +19,8 @@ services:
 
     ports:
       # Format is "host address:host port:container port". Naming the host
-      # address binds that address only, which is what you want for the panel:
-      # a TLS proxy on the same host reaches it, nobody else does. Without a
+      # address binds that address only: a TLS proxy on the same host reaches
+      # the panel, nothing else does. Without a
       # prefix it listens on every address of the host.
       # - "127.0.0.1:54845:54845/tcp"
       - "54845:54845/tcp"          # panel
@@ -56,7 +55,7 @@ services:
       #     ghcr.io/noelbennettz/amneziawg-ui:latest api hash-password
       # The result is a $argon2id$... PHC string, and compose reads $ as the
       # start of a variable: write every $ of the hash as $$ here. Any other
-      # format - the base64(SHA-256) releases before argon2id used included -
+      # format, including the base64(SHA-256) format older releases used,
       # makes the container refuse to start.
       # WEB_UI_PASSWORD: "$$argon2id$$v=19$$m=19456,t=2,p=1$$<salt>$$<hash>"
       # Behind a TLS proxy that does not send X-Forwarded-Proto, say so here or

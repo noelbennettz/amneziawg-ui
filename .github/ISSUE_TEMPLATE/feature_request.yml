@@ -6,10 +6,10 @@ body:
   - type: markdown
     attributes:
       value: |
-        The panel is deliberately one container: a Go binary with a WebAssembly
-        front end, no Node.js, no nginx, no supervisor and no database server
-        beside it, with the tunnel in userspace. A proposal that needs one of
-        those is the wrong shape for this project, not a detail to negotiate.
+        The panel runs as one container: a Go binary with an embedded HTML front
+        end and the tunnel in userspace, with no separate web server, process
+        supervisor or database server. A proposal that requires one of those
+        does not fit this project.
   - type: checkboxes
     id: scope
     attributes:
@@ -20,18 +20,17 @@ body:
         - label: It keeps the tunnel in userspace (amneziawg-go), with no kernel
             module and no SYS_MODULE.
           required: true
-        - label: It is about AmneziaWG. Plain WireGuard, OpenVPN, VLESS and
-            subscription formats are separate products.
+        - label: It is about AmneziaWG; other VPN protocols and subscription
+            formats are out of scope.
           required: true
-        - label: It sends nothing home — no telemetry, no analytics, no phone-home
-            of any kind.
+        - label: It sends no telemetry, analytics or phone-home data.
           required: true
   - type: textarea
     id: problem
     attributes:
       label: What problem does it solve?
-      description: The situation where the panel gets in your way, rather than
-        the feature you already have in mind.
+      description: The situation where the panel gets in the way, rather than a
+        pre-chosen feature.
     validations:
       required: true
   - type: textarea
@@ -44,7 +43,7 @@ body:
     id: alternatives
     attributes:
       label: What did you try or consider?
-      description: A workaround, another panel, or a reason the current behaviour
+      description: A workaround, another approach, or why the current behaviour
         exists.
     validations:
       required: false

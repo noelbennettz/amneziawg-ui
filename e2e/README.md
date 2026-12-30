@@ -4,16 +4,15 @@ End-to-end tests that drive the real panel in Chrome through
 [playwright-go](https://github.com/mxschmitt/playwright-go) and assert against
 the backend's REST API.
 
-The panel is an ordinary document, so a test says what it means: a selector, a
-click, an expectation. Nothing in here carries a coordinate. A card that grows a
-row cannot silently send a click somewhere else, and a table that reorders
-itself cannot make an assertion pass by accident. Screenshots of the walk land in
-`shots/`.
+Tests select elements by selector, click them and assert expectations; no test
+carries a coordinate. A card that adds a row or a table that reorders rows
+therefore cannot change what a click targets or make an assertion pass by
+accident. Screenshots of the walk land in `shots/`.
 
 The overview draws the host's public address in its Public address card, and a
 test instance running in `network_mode: host` draws the real one. Before a
-screenshot of this walk is committed - the README's `screenshot.png` is the
-overview - replace that address with one from a documentation range:
+screenshot of this walk is committed (the README's `screenshot.png` is the
+overview), replace that address with one from a documentation range:
 `192.0.2.0/24`, `198.51.100.0/24` or `203.0.113.0/24`.
 
 ## Authentication
@@ -26,8 +25,8 @@ pressing the submit button. The REST helpers in `main_test.go` send
 
 The page is translated according to the request's `Accept-Language`, so every
 context states the language it works in (`Locale: en-US`) rather than inheriting
-the host's. `TestChinesePanel` opens a `zh-TW` context on purpose and reads the
-translated sidebar and heading straight out of the DOM.
+the host's. `TestChinesePanel` uses a `zh-TW` context and reads the translated
+sidebar and heading from the DOM.
 
 ## Layout
 
@@ -59,16 +58,16 @@ From the repository root:
 make e2e
 ```
 
-That is the whole thing. `make e2e` depends on `make e2e-reset`, which recreates
-the instance from scratch before every run: it removes the test container and its
-volume, rebuilds the image from the working tree, starts it on port 51836, and
-waits for `/status` to answer.
+`make e2e` depends on `make e2e-reset`, which recreates the instance from
+scratch before every run: it removes the test container and its volume, rebuilds
+the image from the working tree, starts it on port 51836, and waits for
+`/status` to answer.
 
 The reset is why the suite gets its own container, volume and port rather than
 the stack `make run` leaves behind: the tests share one backend and build on each
 other's state, so they run in file order, one at a time (never `t.Parallel`), and
-expect to start against an instance with no servers configured. Wiping state
-before a test run must never discard the servers you are working on.
+expect to start against an instance with no servers configured. Resetting state
+before a test run must not discard servers in use.
 
 The instance stays up after the run, so a failed test can be inspected in the
 browser at <http://localhost:51836> (admin / not-the-default-password).
@@ -87,8 +86,8 @@ AWG_URL=http://localhost:54845 go test -count=1 -v .
 `AWG_URL` defaults to `http://localhost:51836`. Whatever it points at needs
 `WEB_UI_USER=admin` and an argon2id hash of `not-the-default-password` in
 `WEB_UI_PASSWORD` - that is the password the tests type into the login form
-(`make e2e` sets exactly that). It is deliberately not `changeme`: the panel
-refuses the old default password at startup.
+(`make e2e` sets exactly that). It is not `changeme`; the panel refuses that
+password at startup.
 
 No Node.js is needed: on the first run `TestMain` installs the Playwright driver
 into `~/.cache/ms-playwright` and reuses the Chrome already on the machine. A

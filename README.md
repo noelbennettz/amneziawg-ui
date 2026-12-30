@@ -12,29 +12,27 @@
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
 **AmneziaWG Web UI** is a web panel for **AmneziaWG**, the obfuscated fork of
-WireGuard that gets past DPI blocks on VPN traffic. One container holds the
-panel and the VPN servers it manages: create servers, add clients, hand out a
-`.conf` file, a QR code or a `vpn://` link for the AmneziaVPN app, and watch
-traffic in the browser.
+WireGuard. One container holds the panel and the VPN servers it manages: create
+servers, add clients, hand out a `.conf` file, a QR code or a `vpn://` link for
+the AmneziaVPN app, and watch traffic in the browser.
 
-A client can carry an expiry and a traffic allowance; either one suspends it
-without anyone watching. A server from somewhere else comes in by pasting its
-`.conf` — keys, addresses and obfuscation parameters kept as they are, so the
-devices already connected keep working.
+A client can carry an expiry and a traffic allowance; when either is reached
+the client is suspended automatically. Paste a server `.conf` from another
+installation to import it: keys, addresses and obfuscation parameters are kept,
+so devices already connected keep working.
 
 More people can sign in beside the first administrator: **Users** creates
 accounts that are super administrators, a chosen set of functions, server
 administrators, editors of selected server configurations, or view-only, each
 optionally limited to chosen servers. Every API call is checked against that
-account's role and scope — see [Additional accounts and
+account's role and scope; see [Additional accounts and
 permissions](DOCS.md#additional-accounts-and-permissions).
 
-It is a single Go binary whose panel is an ordinary web page compiled into it —
-no Node.js, no nginx, no CDN, no supervisor next to it, licensed AGPL-3.0. It
-speaks AmneziaWG 3.1, the current generation of the protocol, with nothing to
-configure by hand: header protection, random trailers and disabled cookies are on
-for every server, and the upstream build behind them is pinned in the
-`Dockerfile`.
+The image contains one Go binary with its panel compiled in; it needs no
+Node.js, web server, CDN or process supervisor. Licensed AGPL-3.0. It
+implements AmneziaWG 3.1, the current generation of the protocol: header
+protection, random trailers and disabled cookies are enabled for every server,
+and the upstream build is pinned in the `Dockerfile`.
 
 <p align="center">
   <img src="screenshot.png" alt="AmneziaWG Web UI in the dark theme: a sidebar with Overview, Servers, Clients, the Users page and the settings pages, and an overview with four figures - servers running, clients, how many need attention and the public address - over a traffic chart"/>
@@ -57,14 +55,14 @@ docker compose logs app | grep -A5 'first start'   # the one-time setup link
 ```
 
 `docker compose up -d` pulls `ghcr.io/noelbennettz/amneziawg-ui:latest` and
-starts it. The first start has no admin password: it prints a one-time link to
-`/setup` in the log — the line naming `/setup?token=…` — and nothing else opens
+starts it. The first start has no admin password. It prints a one-time link to
+`/setup` in the log, in a line naming `/setup?token=…`, and serves nothing else
 until a password is set. Open `http://<server-ip>:54845/setup?token=…`, choose
 the login name and a password (12 characters or more) and sign in with them,
 then **Create server**, open it, press **Add client** and take the `.conf`, the
-QR code or the `vpn://` link. The login-name field is there because this
-compose file sets no `WEB_UI_USER`: set one in `.env` and the page stops
-asking. Update with `docker compose pull && docker compose up -d`.
+QR code or the `vpn://` link. The page asks for a login name because this
+compose file sets no `WEB_UI_USER`; set one in `.env` to skip that field.
+Update with `docker compose pull && docker compose up -d`.
 
 Every published image is signed keylessly with [cosign](https://docs.sigstore.dev/cosign/overview/)
 and carries an SPDX software bill of materials; [Verifying a published
@@ -88,13 +86,13 @@ Check it came up:
 
 > [!IMPORTANT]
 > The setup link works **once**, for an hour, and a restart of the container
-> prints a new one — the log is the only place it appears. Only the argon2id
+> prints a new one; the log is the only place it appears. Only the argon2id
 > hash of the password you choose is stored, in `admin.hash` on the config
 > volume, with the login name next to it in `admin.user`; the password itself is
 > never written anywhere. This first account is the built-in super
-> administrator. Lose its password and the fix is
-> `docker compose exec app api reset-password`, which writes a new one and
-> prints it; further accounts are managed from **Users** in the panel.
+> administrator. If its password is lost, run
+> `docker compose exec app api reset-password` to write a new one and print it.
+> Further accounts are managed from **Users** in the panel.
 
 ### Change it, or set your own
 
@@ -111,7 +109,7 @@ printf '%s' 'your-password' | docker run --rm -i ghcr.io/noelbennettz/amneziawg-
 
 Write every `$` of the result as `$$`, because compose reads `$` as the start of
 a variable. [The admin password and login name](DOCS.md#the-admin-password-and-login-name) covers the
-precedence between the two, and what a change does to open sessions — it is
+precedence between the two and the effect of a change on open sessions. This is
 the built-in first administrator's password; managed accounts change their own
 from **Users**, or a super administrator resets one there.
 
@@ -120,7 +118,7 @@ over TLS-ALPN-01 on its own port, `cert` for a pair you already have) or a
 proxy's; [the FAQ](DOCS.md#do-i-need-https-and-how-do-i-enable-it) has both
 routes.
 
-Removing the panel is `docker compose down`; `docker compose down -v` also
+Use `docker compose down` to remove the panel; `docker compose down -v` also
 deletes the `/etc/amnezia` volume and every key in it.
 [Removing it](DOCS.md#removing-it) lists what each command leaves behind.
 
@@ -139,23 +137,23 @@ deletes the `/etc/amnezia` volume and every key in it.
 The [container package](https://github.com/noelbennettz/amneziawg-ui/pkgs/container/amneziawg-ui)
 keeps one build: `latest`, the date of that build, and the signature that belongs
 to it. Older versions are deleted, so neither an old date nor an old digest stays
-pullable — to go back, rebuild the commit `/api/version` reports. The date tag is
+pullable. To go back, rebuild the commit `/api/version` reports. The date tag is
 not a pin either: a second push on the same day replaces it.
 
 ## Licence
 
 **[AGPL-3.0](LICENSE)**, and section 13 is the operative part: run a modified
 panel as a network service and its users get the source of the version you run.
-Self-hosting, forking and selling support are fine; withholding your changes
-from the people using them is not.
+Self-hosting, forking and selling support are permitted; withholding
+modifications from users is not.
 
 ### Origins
 
 This tree started from
 [mycelium-mesh/amneziawg-ui](https://github.com/mycelium-mesh/amneziawg-ui),
 which is Apache-2.0. The server, the store, the front end, the image build and
-the documentation here have since been rewritten or replaced; the changes are
-substantial, and the repository as a whole is AGPL-3.0. The upstream licence
+the documentation here are rewritten or replaced for this project; the changes
+are substantial, and the repository as a whole is AGPL-3.0. The upstream licence
 text travels with the tree at
 [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt), and its notice requirements
 still apply to whatever part of this code came from there.

@@ -1,18 +1,18 @@
 # Contributing
 
-Bug reports, documentation fixes and patches are all welcome. This is a
-one-person project maintained alongside a full-time job, so a review may take a
-few days — the pull request is the queue, and nothing gets lost in it.
+Bug reports, documentation fixes and patches are welcome. This is a one-person
+project maintained alongside a full-time job, so a review may take a few days;
+the pull request queue is the only queue.
 
 ## Before you write code
 
 Open an issue for anything larger than a documentation fix or an obvious bug.
 The bug form asks for the build identity (`/api/version`), the compose file, the
 iptables check and the first step that failed; without those a report cannot be
-reproduced, and the form is the shortest path to getting it fixed.
-The panel is deliberately small: a feature that pulls in a runtime, a service or
-a JavaScript build step is the wrong shape for it, and it is better to find that
-out before the patch exists.
+reproduced.
+The panel is kept small. A feature that adds a runtime, a service or a
+JavaScript build step does not fit the project; raise it in an issue before
+writing the patch.
 
 Security issues do not belong in an issue or a pull request: [SECURITY.md](SECURITY.md)
 says where to send them.
@@ -33,20 +33,19 @@ make help         # every target, with its description
 ```
 
 `go test ./...` in the repository root runs the backend tests; the packages
-under `internal/` carry the interesting ones. `AGENTS.md` describes how the code
-is laid out and which package owns what — read it before moving anything
-between packages, it is the map the tests assume.
+under `internal/` contain most of them. Read `AGENTS.md` before moving code
+between packages; it describes the layout and which package owns what.
 
 The browser tests in `e2e/` are their own module and drive the real panel
 through playwright-go; `make e2e` provisions the container they need, so Docker
 has to be running. They are the only place a UI change is verified against a
-rendered page, and a control that moves fails them on purpose.
+rendered page; a moved control fails them.
 
 ## Commit messages
 
-English, imperative subject line, and the body explains *why* the change is
-worth making — the diff already says what changed. One logical change per
-commit; a fix and the test that pins it belong together.
+English, imperative subject line, and a body that explains *why* the change is
+needed; the diff already shows what changed. One logical change per commit; a
+fix and its test belong together.
 
 ## Sign-off (DCO)
 
@@ -60,13 +59,13 @@ your git identity:
 Signed-off-by: Your Name <you@example.com>
 ```
 
-The name and address have to be your real ones and have to match the commit's
-author or committer address. Please do not sign off somebody else's work, and do
-not add the trailer to a commit whose authorship is not yours.
+The name and address have to be your real ones and match the commit's author
+or committer address. Do not sign off somebody else's work, and do not add the
+trailer to a commit whose authorship is not yours.
 
 The `DCO` workflow (`.github/workflows/dco.yml`) checks every commit in a pull
 request and skips merge commits and bot commits, which cannot sign anything.
-Fixing a missing trailer is one command on the branch:
+Fixing a missing trailer takes one command on the branch:
 
 ```sh
 git commit -s --amend          # the newest commit
@@ -80,15 +79,15 @@ Five workflows: `docker.yml` (a push to `main` or a manual run: the unit tests,
 image build and push, signing, SBOM), `e2e.yml` (pushes and
 pull requests: the browser suite), `licences.yml` (the same), `lint.yml` (changes
 under `.github/` only: actionlint) and `dco.yml` (pull requests only). Every
-one of them keeps only its own three newest runs — a `prune-runs-before` job at
+one of them keeps only its own three newest runs: a `prune-runs-before` job at
 the top of `jobs:` and a `prune-runs-after` job after the main jobs (`if:
 always()`) call `scripts/prune-runs.sh 3`, which also deletes the logs and
 artifacts of the removed runs. Both authenticate with the automatic
 `github.token` under a job-level `permissions: actions: write` +
 `contents: read`; keep it that way. A pull request from a fork gets a read-only
-token, and the script is written to warn and exit successfully there rather than
-turn the check red. Keep the action pins: every `uses:` is a full commit SHA,
-maintained by `.github/dependabot.yml`.
+token; the script warns and exits successfully there instead of failing the
+check. Keep the action pins: every `uses:` is a full commit SHA, maintained by
+`.github/dependabot.yml`.
 
 ## Pull requests
 
@@ -96,7 +95,7 @@ maintained by `.github/dependabot.yml`.
   so the pull request is the unit of change and its commits arrive as one on
   `main`.
 - Say what behaviour changes, which commands you ran, and what the output was.
-  Tests and lint that were not run are worth naming as not run.
+  Name any tests and lint that were not run.
 - New user-visible text in the panel goes into every file under
   `internal/i18n/translation/` and, for the login page, into
   `internal/auth/i18n.go` — the two lists are the same six languages, and both

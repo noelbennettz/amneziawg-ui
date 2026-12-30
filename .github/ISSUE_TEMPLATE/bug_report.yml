@@ -8,8 +8,8 @@ body:
       value: |
         Read [Debugging commands](https://github.com/noelbennettz/amneziawg-ui/blob/main/DOCS.md#debugging-commands)
         and the [FAQ](https://github.com/noelbennettz/amneziawg-ui/blob/main/DOCS.md#faq)
-        first — "the client says connected and nothing loads" is usually the NAT
-        rules, and the log line names which one is missing.
+        first. "The client says connected and nothing loads" is usually the NAT
+        rules; the log line names the missing rule.
 
         A client `.conf`, its private key, the admin password, the admin hash and
         your public address are not needed to reproduce anything: leave them out.
@@ -24,7 +24,7 @@ body:
             has this problem.
           required: true
         - label: This is not a bug in amneziawg-go or in the AmneziaWG tools
-            themselves — those belong to their own upstream.
+            themselves; those belong to their own upstream.
           required: true
         - label: This issue contains no client config, private key, password,
             admin hash or public address I would rather not publish.
@@ -60,7 +60,7 @@ body:
     id: compose
     attributes:
       label: Compose file
-      description: The command you actually start it with.
+      description: The command used to start it.
       options:
         - docker-compose.yml, unmodified
         - docker-compose.yml plus docker-compose.host.yml (host networking)

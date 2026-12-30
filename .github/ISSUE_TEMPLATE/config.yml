@@ -11,4 +11,4 @@ contact_links:
     about: cosign signature and SPDX bill of materials, checked against the image digest.
   - name: Report a vulnerability
     url: https://github.com/noelbennettz/amneziawg-ui/security/advisories/new
-    about: Private advisory only. Never open a public issue with technical detail.
+    about: Private advisory only. Do not open a public issue with technical detail.

@@ -5,19 +5,17 @@
 > per-version documentation; each image records the commit it was built from
 > ([docs/versions/README.md](docs/versions/README.md)).
 
-A self-hosted web panel for **AmneziaWG**, the obfuscated, DPI-resistant fork
-of WireGuard. It is a single Go/Fiber binary: create several AmneziaWG servers,
-manage their clients and watch traffic from one web interface. It speaks
-**AmneziaWG 3.1**, the current generation of the protocol: the full obfuscation
-parameter set, header protection and both packet-shaping switches included, is
-built in and on for every server. The upstream build behind it is pinned in the
-`Dockerfile`.
+A self-hosted web panel for **AmneziaWG**, the obfuscated fork of WireGuard. It
+is a single Go/Fiber binary: create several AmneziaWG servers, manage their
+clients and watch traffic from one web interface. It implements **AmneziaWG
+3.1**, the current generation of the protocol: the full obfuscation parameter
+set, header protection and both packet-shaping switches are built in and enabled
+for every server. The upstream build is pinned in the `Dockerfile`.
 
 All server configuration happens through the web interface or the REST API.
 The environment variables mostly set *defaults*: a create request can carry its
 own port, subnet, MTU, DNS and obfuscation parameters, and the panel's form
-starts from the same defaults. `WEB_UI_PORT` is the exception — it is fixed when
-the panel starts.
+starts from the same defaults. `WEB_UI_PORT` is fixed when the panel starts.
 
 <p align="center">
   <img src="screenshot.png" alt="AmneziaWG Web UI in the dark theme: a sidebar with Overview, Servers, Clients, the Users page and the settings pages, and an overview with four figures - servers running, clients, how many need attention and the public address - over a traffic chart"/>
@@ -55,7 +53,7 @@ the panel starts.
 
 ## AmneziaWG 3.1 — the essentials
 
-**Every server created here uses the full AmneziaWG 3.1 parameter set** — the
+**Every server created here uses the full AmneziaWG 3.1 parameter set**: the
 current generation of the protocol, header protection and both packet-shaping
 switches included. The upstream build that speaks it is pinned by
 `AWG_GO_VERSION` and `AWG_TOOLS_VERSION` in the `Dockerfile`. There is no
@@ -70,7 +68,7 @@ key (`HeaderProtectionKey`) shared by the server and the client. That removes
 one of the last low-entropy, DPI-friendly signatures that WireGuard-based
 protocols leave on the wire.
 
-What the application does for you automatically:
+What the application does automatically:
 
 *   Generates a fresh random 32-byte `HeaderProtectionKey` for every new server
     (unless you supply your own).
@@ -84,7 +82,7 @@ What the application does for you automatically:
     hand.
 *   Turns on both packet-shaping switches, `RandomTrailers` and `DisableCookies`,
     for every new server and writes them into the matching client configs (see
-    below — these two must agree on both sides).
+    below; `RandomTrailers` must match on both sides).
 *   Exposes the new optional AmneziaWG 3.0 "client-side" timing parameters
     (`ContentPaddingAddition`, `RekeyAfterTime`, `RekeyTimeout`,
     `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`,
@@ -96,8 +94,8 @@ What the application does for you automatically:
 
 ### Header protection, random trailers, cookies
 
-The two switches below arrived in a follow-up to header protection. They sit in
-the `[Interface]` section like the rest; the earlier parameters are unchanged:
+The two switches below sit in the `[Interface]` section with the other
+parameters:
 
 *   **`RandomTrailers`** — appends a random number of bytes to every packet,
     guided by the peer's "UDP window", which the engine derives from traffic
@@ -105,7 +103,7 @@ the `[Interface]` section like the rest; the earlier parameters are unchanged:
     the message; on a transport packet it is zeroes inside the encrypted
     payload. `ContentPaddingAddition`, when set, takes priority for transport
     packets, so the trailer is then added to handshake packets only. Handshake
-    messages carry no constant size on the wire; in 3.0 their length was fixed,
+    messages have no constant size on the wire; in 3.0 their length was fixed
     and therefore fingerprintable.
 *   **`DisableCookies`** — the interface never answers with a cookie reply and
     skips the whole under-load branch on the receiving side: the MAC2 check, the
@@ -115,17 +113,17 @@ the `[Interface]` section like the rest; the earlier parameters are unchanged:
 
 **`RandomTrailers` is the one obfuscation setting that must match on both
 sides.** The receiver accepts an oversized handshake only when the flag is on
-for it as well, so a mismatch makes every handshake fail — silently, because
-the packet simply fits no known shape and is dropped without a log line.
+for it as well, so a mismatch makes every handshake fail silently: the packet
+fits no known shape and is dropped without a log line.
 `DisableCookies`, although it sits next to it, is purely local: the engine
-reads it in exactly one place — the "under load" branch on the receiving side —
+reads it in exactly one place, the "under load" branch on the receiving side,
 so it can be turned on at the server without touching the clients.
 
 The application writes both flags from the same stored values into the server
 config, into every client `.conf` and into the `vpn://` link, so they stay
-consistent — but a client built against an AmneziaWG older than these two
-switches does not know the keys at all. Clear both checkboxes in the create-server
-form for such clients; a missing key means "off".
+consistent. A client built against an AmneziaWG older than these two
+switches does not know the keys; clear both checkboxes in the create-server
+form for such clients. A missing key means "off" (see above).
 
 ## Features
 
@@ -139,10 +137,10 @@ form for such clients; a missing key means "off".
 *   **Per-client limits**: an expiry, a traffic allowance, or both; the panel
     suspends the client when either runs out — [limits](#expiry-and-traffic-allowance).
 *   **Multiple administrators**: the built-in first administrator can create
-    more accounts with roles and server scopes — super administrator, selected
+    more accounts with roles and server scopes (super administrator, selected
     functions, server administrator, selected server configurations, and view
-    only — from the **Users** page; every API call is checked against the
-    account's permissions and scope — [Additional accounts and
+    only) from the **Users** page; every API call is checked against the
+    account's permissions and scope. See [Additional accounts and
     permissions](#additional-accounts-and-permissions).
 *   **Your own values**: MTU, subnet, port, DNS and endpoint are set per
     server, with the environment supplying the defaults.
@@ -354,7 +352,7 @@ changing the switch.
 A client whose `AllowedIPs` is narrowed so that it does not include the
 server's tunnel address cannot reach the proxy. The default
 `0.0.0.0/0, ::/0` does. With `network_mode: host`, a resolver already listening
-on `0.0.0.0:53` on the host has the port before the panel does; the
+on `0.0.0.0:53` on the host holds the port before the panel does; the
 Diagnostics page reports the missing listener, and the default bridge mode does
 not have this conflict.
 
@@ -371,18 +369,18 @@ the answer is rebuilt around the question the client sent, which keeps the
 
 Questions that arrive while the same question is already in flight wait for
 that one answer instead of asking again, so a page load that resolves the same
-twenty names from two stacks is one exchange each. The cache is per server,
-holds 4096 questions (a few MB at most), and is dropped when the server stops:
-a restarted server asks again rather than handing out addresses it remembered
-from before.
+twenty names from two stacks takes one exchange per name. The cache is per
+server, holds 4096 questions (a few MB at most), and is dropped when the server
+stops: a restarted server asks again rather than handing out addresses it
+remembered from before.
 
 Up to 4096 queries per server are worked on at once. Beyond that a query is
 dropped and the client retries, which costs a retry instead of an unbounded
 pile of goroutines. The ceiling is also a memory ceiling: each query in flight
 holds a goroutine and a 64 KiB answer buffer, so a server with 4096 queries
 stuck on unresponsive upstreams would hold about 290 MB. Ordinary load stays far
-below it — a query finishes in milliseconds, and identical questions share one
-exchange — and `Options.MaxConcurrent` (Go API) moves the line.
+below it, since a query finishes in milliseconds and identical questions share
+one exchange; `Options.MaxConcurrent` (Go API) moves the limit.
 
 ## Architecture
 
@@ -489,7 +487,7 @@ exchange — and `Options.MaxConcurrent` (Go API) moves the line.
 *   `internal/publicip`, `internal/netutil`, `internal/atomicfile` — small
     helper packages: public address detection, subnet arithmetic, atomic file
     writes
-*   No reverse proxy and no supervisor: the single compiled binary
+*   No separate reverse proxy or process supervisor: the single compiled binary
     (`/usr/bin/api` in the container) does everything, and
     [`tini`](https://github.com/krallin/tini) runs as PID 1 only to reap
     orphaned child processes
@@ -533,8 +531,8 @@ exchange — and `Options.MaxConcurrent` (Go API) moves the line.
     obfuscation parameter set, `ValidateCPS` for `I1`-`I5`, `GenerateObfuscation`
     — and the backend applies them before it writes a config, so a value the
     engine would refuse comes back as a `400` instead of an interface that will
-    not come up. The form checks only what it can know on its own — a name, a
-    port, a required field — and the parameter set is checked when it is sent.
+    not come up. The form checks only what it can know on its own (a name, a
+    port, a required field); the parameter set is checked when it is sent.
     The field captions carry the recommended values, the placeholders the
     accepted range
 
@@ -604,32 +602,31 @@ make profile-cpu   # collect a CPU profile (30 s) and open it in go tool pprof
 make deploy        # build the image, save it to proxy.tar and deploy over ssh (the host is asked interactively)
 ```
 
-`make run` is the simplest way to get a fully working container (with the real
-AmneziaWG engine in user space, v3 capable) without installing anything but
-Docker. It tags the result `amneziawg-ui:local`, so a locally built image never
-overwrites the published one. Settings are optional: `.env.example` carries the
-variables a deployment normally sets, with their defaults (the
+`make run` builds a fully working container (with the real AmneziaWG engine in
+user space, v3 capable) without installing anything but Docker. It tags the
+result `amneziawg-ui:local`, so a locally built image never overwrites the
+published one. Settings are optional: `.env.example` carries the variables a
+deployment normally sets, with their defaults (the
 [Environment variables](#environment-variables) table has the full list), and
-`.env` is read when it exists — a clone without one starts on `54845/tcp` for
+`.env` is read when it exists. A clone without one starts on `54845/tcp` for
 the web UI and `54844/udp` for the VPN, with no admin password: the first start
 prints a one-time link to `/setup` in the log (`docker compose logs app |
-grep -A5 'first start'`), where the password is chosen — and, with
+grep -A5 'first start'`), where the password is chosen and, with
 `WEB_UI_USER` unset as well, the login name. The production
-settings (their own ports and `WEB_UI_PASSWORD`) live separately in `deploy/.env`
-— git ignores it, so create it once on the machine you deploy from: `make deploy`
+settings (their own ports and `WEB_UI_PASSWORD`) live separately in `deploy/.env`;
+git ignores it, so create it once on the machine you deploy from. `make deploy`
 builds the image, saves it as `proxy.tar`, copies it together with that file and
 `docker-compose.yml` to the server, and starts it with `IMAGE=proxy:latest`.
 
 ### Browser tests
 
-The panel is an ordinary document, so the tests in `e2e` say what they mean: a
-selector, a click, an expectation. Nothing in the suite carries a coordinate, so
-a row that moves or a menu that grows an entry cannot make a click land
-somewhere else. A screenshot of the walk is saved into `e2e/shots/` at every
-step. `TestPhoneNavigation` opens the panel in a 390-pixel touch context - the
-sidebar folded into its slide-over, the hamburger opening it, a nav entry
-closing it again - and `TestPanelShot` captures the phone layout beside the
-desktop one. They are written in Go on
+The tests in `e2e` use selectors, clicks and expectations. Nothing in the suite
+carries a coordinate, so a row that moves or a menu that grows an entry cannot
+make a click land somewhere else. A screenshot of the walk is saved into
+`e2e/shots/` at every step. `TestPhoneNavigation` opens the panel in a
+390-pixel touch context - the sidebar folded into its slide-over, the hamburger
+opening it, a nav entry closing it again - and `TestPanelShot` captures the
+phone layout beside the desktop one. They are written in Go on
 [playwright-go](https://github.com/mxschmitt/playwright-go) and live in their
 own `e2e` module so the dependency stays out of the main `go.mod`. The tests
 share one backend and build on each other's state, so `go test` runs them in
@@ -644,17 +641,17 @@ make e2e
 
 `make e2e` brings the instance into that state itself: `make e2e-reset` removes
 the test container and its volume, rebuilds the image, starts it and waits for
-`/status` to answer. It is deliberately separate from the one `make run` leaves
-behind — its own container `awgui-test`, volume `awgui-test-data` and port
-`51836` — because wiping state before the tests must not touch the servers you
-are working on. It stays up after the run so a failing test can be inspected;
-`make e2e-down` removes the container together with the volume.
+`/status` to answer. It is separate from the one `make run` leaves behind (its
+own container `awgui-test`, volume `awgui-test-data` and port `51836`), because
+wiping state before the tests must not touch servers in use. It stays up after
+the run so a failing test can be inspected; `make e2e-down` removes the
+container together with the volume.
 
 These are overridden with Makefile variables: `E2E_IMAGE`, `E2E_NAME`,
 `E2E_VOLUME`, `E2E_PORT`, `E2E_URL`, `E2E_PASSWORD`, `E2E_TIMEOUT` and
 `E2E_TEST_TIMEOUT`.
 Running the tests against an instance that is already up, without recreating
-anything, still works directly:
+anything, also works directly:
 
 ```bash
 cd e2e && AWG_URL=http://localhost:54845 go test -count=1 -v .
@@ -684,7 +681,7 @@ permissions.
   backup), which carry `Content-Disposition`. Exported configs and links are
   the only answers that contain private keys; list, status and edit responses
   blank `server_private_key` and `client_private_key` (the preshared key stays
-  in a client object, as the REST contract has always carried it).
+  in a client object, as the REST contract specifies).
 - Errors use one shape, `{"error": "sentence naming the problem"}`, with
   `400` for malformed values or bodies, `401` for missing or wrong credentials,
   `403` for a permission, server scope or CSRF refusal, `404` for a missing
@@ -697,8 +694,8 @@ permissions.
   calls, or `Authorization: Basic` for scripts, which is CSRF-exempt. Full
   roles, permissions and server scope are in the next section.
 - AI agents can reach the same operations as MCP tools at `POST /mcp`; see
-  [MCP endpoint (`/mcp`)](#mcp-endpoint-mcp). MCP is a thin adapter over these
-  routes rather than a second API.
+  [MCP endpoint (`/mcp`)](#mcp-endpoint-mcp). MCP is an adapter over these
+  routes, not a second API.
 
 ### Accounts and permissions
 
@@ -736,9 +733,9 @@ reserved to super administrators and never grantable to `feature`. Backups are
 installation-wide (an archive carries every private key, the admin password
 hash and `users.json`; a restore replaces all of them), as are the panel
 settings and the audit log. A feature account gets the read permissions its
-chosen functions need — for example `clients.create` also carries
-`clients.view` and `servers.view` — so a permission that depends on a page list
-is never a broken half-state.
+chosen functions need (for example, `clients.create` also carries
+`clients.view` and `servers.view`), so a permission that depends on a list view
+is never left half-applied.
 
 Server scope is applied to every route that names a server
 (`/api/servers/{id}/…` and `/api/system/iptables-test?server_id=…`): another
@@ -800,8 +797,8 @@ Content-Type: application/json
 
 `endpoint` and `dns` are optional: without them the detected public IP and
 `DEFAULT_DNS` are used. `dns_via_server` is on by default: the `dns` list is
-then stored but not written into client configs, which receive the server's
-tunnel address instead; set it to `false` to put the list back in the configs.
+stored but not written into client configs, which receive the server's tunnel
+address instead; set it to `false` to put the list back in the configs.
 `dns` accepts either a comma separated string or an
 array of strings, on either stack (`2606:4700:4700::1111` is a resolver like
 any other). `endpoint` is a host on its own — a name, an IPv4 address, or an
@@ -811,8 +808,8 @@ IPv6 literal with or without brackets — and a value carrying a port
 a zone names an interface on the machine that dials, which is the client.
 `port`, `subnet` and `mtu` work differently: an omitted field falls back to
 `DEFAULT_PORT`, `DEFAULT_SUBNET` and `DEFAULT_MTU`, and the panel's form starts
-from those same three plus `DEFAULT_DNS` — which is why they are worth setting
-even when every server is created through the UI. `auto_start` follows the same
+from those same three plus `DEFAULT_DNS`; set them even when every server is
+created through the UI. `auto_start` follows the same
 rule: an omitted field takes `AUTO_START_SERVERS`, and the form's switch starts
 from that value as well, so a server created either way follows it until
 somebody changes it.
@@ -827,9 +824,9 @@ server's subnet answers `409`, a malformed block `400`. The response, like
 `subnet` has bounds for the same reason: it is a route on the host, not just an
 address range. It must be an IPv4 CIDR with a prefix between `/8` and `/30` and
 may not come from `0.0.0.0/8`, `127.0.0.0/8`, `169.254.0.0/16`, `224.0.0.0/4`
-or `240.0.0.0/4`. A wider block — `0.0.0.0/0` above all — would put a route for
+or `240.0.0.0/4`. A wider block (above all `0.0.0.0/0`) would put a route for
 it (for `/0`, the default route) on the interface when the server starts, which
-takes the host itself off the network. `10.0.0.0/8` is still allowed: a large
+takes the host itself off the network. `10.0.0.0/8` is allowed: a large
 private range is a deployment choice, a default route is not.
 
 #### Import a server
@@ -853,13 +850,13 @@ client, with the public key, the preshared key and the address it had; a comment
 directly above a block names that client. `name` is optional and defaults to
 "Imported server", `auto_start` follows `AUTO_START_SERVERS`.
 
-An imported peer carries no private key — a server config never had one — so its
+An imported peer carries no private key (a server config never had one), so its
 own `.conf` and `vpn://` link cannot be produced again (`409`, and the client
 menu leaves those entries out): the device already has that config. Everything
 else about it works: it can be suspended, capped, reset and deleted, and the
 server can be started, stopped and edited like any other.
 
-What cannot be imported faithfully is refused with a `400` that says which line:
+What cannot be imported faithfully is refused with a `400` that names the line:
 `PostUp`/`PostDown`/`PreUp`/`PreDown`/`Table`/`FwMark` (an import cannot keep a
 script that runs as root), keys this panel does not know, two IPv4 addresses on
 one `Address` line, a peer whose `AllowedIPs` route a subnet rather than name
@@ -878,7 +875,7 @@ is no reduced mode to ask for and no `awg2`/`awg3` request flag.
     its 12-byte nonce from the start of that padding); otherwise the server
     rejects the request. A request that omits `obfuscation_params` gets four
     **separate** values that differ from each other, and `H1`-`H4` at 1/2/3/4;
-    the documentation's advice is the other shape — all four equal — and the
+    the documentation's advice is the other shape (all four equal), and the
     create form's *Generate random parameters* button rolls the same four
     separate values the backend would have generated, leaving them in the fields
     for editing. A field omitted from `obfuscation_params` is generated the same
@@ -918,11 +915,11 @@ is no reduced mode to ask for and no `awg2`/`awg3` request flag.
     | `MaxHandshakeAttempts` | 18 | `14-20` |
     | `PersistentKeepalive` | 25 s | `22-30` (from the example in `amneziawg-go`'s own README) |
 
-    The "engine value" column is taken straight from `device/constants.go` in
+    The "engine value" column is taken from `device/constants.go` in
     the upstream `amneziawg-go` source tree (WireGuard's standard timing
     constants).
     An officially documented recommended range exists only for `Jc` (`4-12`)
-    and `PersistentKeepalive` (`22-30`) — the rest of the "recommended range"
+    and `PersistentKeepalive` (`22-30`). The rest of the "recommended range"
     column is conservative jitter around the defaults, not an official
     recommendation: AmneziaWG does not publish one.
 
@@ -965,10 +962,10 @@ Content-Type: application/json
 ```
 
 > [!NOTE]
-> **Bringing an existing server onto these parameters** is a deliberate step.
+> **Bringing an existing server onto these parameters** is a separate step.
 > Nothing rewrites a stored `.conf`: a server keeps the parameters it was
 > created with, and a missing `RandomTrailers` or `DisableCookies` key means
-> "off". To move one, recreate it and hand out the client configs again — an
+> "off". To move one, recreate it and hand out the client configs again; an
 > old config has no matching `HeaderProtectionKey` and cannot connect once the
 > server sends one.
 
@@ -994,8 +991,8 @@ runs with.
 
 Every list, status and edit response — this one, the client lists and the
 `client` object an add/edit returns — carries `server_private_key` and
-`client_private_key` as empty strings. Only the config endpoints above hand a
-key out, because that is what they exist for.
+`client_private_key` as empty strings. Only the config endpoints above return a
+key.
 
 #### Start a server
 
@@ -1119,8 +1116,8 @@ Content-Type: application/json
 
 `allowed_ips` is a comma separated list of CIDRs and is validated before
 anything is stored: an entry the engine cannot parse (`not-a-cidr`, a bare
-address, a stray comma) answers `400`, instead of being written into a client
-config that then refuses to start on the user's machine. An empty value means
+address, a stray comma) answers `400` instead of being written into a client
+config that would then refuse to start on the client's machine. An empty value means
 the full-tunnel default. The keys of `i_settings` are `i1`–`i5`; anything else
 is refused rather than stored and silently dropped.
 
@@ -1195,19 +1192,17 @@ from the next reading rather than charging for traffic that predates it, and
 the whole total survives a restart because the sample is stored with the
 config.
 
-Two consequences are worth knowing. A client can overshoot its allowance by up
-to a minute of traffic, because the pass is the only thing looking. And the
-page follows the backend on a thirty-second poll, so a client the pass suspended
-a moment ago turns into `suspended` on screen within half a minute, with nothing
-clicked.
+Two consequences follow. A client can overshoot its allowance by up to a minute
+of traffic, because the pass is the only thing checking. The page follows the
+backend on a thirty-second poll, so a client the pass suspended a moment ago
+turns into `suspended` on screen within half a minute, with nothing clicked.
 
 A client is a row in a table: its name and addresses, its state, its allowance,
 its deadline and its last handshake. The allowance is two figures and a bar that
-turns amber at four fifths and red at the limit; the deadline is time left
-rather than a date, because `in 3d 4h` is the figure to weigh while a date makes
-the reader do the subtraction. A client that is off, that expires within a week
-or that has used four fifths of its allowance is counted on the overview and
-marked in its row.
+turns amber at four fifths and red at the limit; the deadline shows remaining
+time (`in 3d 4h`) rather than a date. A client that is off, that expires within
+a week or that has used four fifths of its allowance is counted on the overview
+and marked in its row.
 
 Every table has a filter field, and its headings sort: a click on a heading
 sorts by it, a second click reverses it. On a server's own page the filter
@@ -1216,14 +1211,14 @@ phone the columns that carry detail - the endpoint, the traffic, the expiry,
 the handshake, the server a peer belongs to - fold away, and the rest stays a
 table rather than turning into a stack of cards.
 
-A form in a dialog submits on Enter, and Escape closes the top dialog —
-including while a field has focus, which is the case a dialog is opened for.
+A form in a dialog submits on Enter, and Escape closes the top dialog,
+including while a field has focus.
 
 A dialog is a column: a head with the title and the close button, a body that
 scrolls and a footer with the actions, bounded by the screen at every width. The
-long forms - the client editor with its signature packets, a config with a QR
-code and the text behind it - scroll inside that body, so the buttons stay where
-the reader left them, on a desktop and on a phone.
+long forms (the client editor with its signature packets, a config with a QR
+code and the text behind it) scroll inside that body, so the buttons stay in
+view on a desktop and on a phone.
 
 The suspension itself is the ordinary one: the peer block leaves the server's
 live `.conf`, the block is kept under `suspended/`, and the interface is synced,
@@ -1244,8 +1239,8 @@ Content-Type: application/json
 }
 ```
 
-The dialog uses this one: the three narrower updates above are each their own
-write, so a value the second refuses leaves the first applied while the UI
+The dialog uses this endpoint: the three narrower updates above are each their
+own write, so a value the second refuses leaves the first applied while the UI
 reports a failure. Here every field is optional and an omitted one is left
 alone, `"suspend_at": ""` clears the expiry, `traffic_limit` 0 removes the
 allowance, and a value that fails validation (`allowed_ips`, an I-packet, a
@@ -1276,9 +1271,9 @@ cannot capture it.
 
 `GET /api/servers/{server_id}/clients/{client_id}/link`
 
-The plain-`.conf` importer in the official `amnezia-client` app always marks an
-imported AWG config as the outdated `amnezia-awg` container (shown as
-"AmneziaWG 2.0", without header protection) instead of the current
+The plain-`.conf` importer in the official `amnezia-client` app marks an
+imported AWG config as the older `amnezia-awg` container (shown as
+"AmneziaWG 2.0", without header protection) rather than the current
 `amnezia-awg2`. This native link carries the `container` and
 `protocol_version` fields the app uses to recognise the server as AmneziaWG
 3.x. In the UI it is the *AmneziaVPN link* button in the client config dialog.
@@ -1305,8 +1300,9 @@ regenerate them after a refresh that changed the address.
 
 It is a `POST` because it is not a read: it makes outbound requests and can
 rewrite `web_config.json`. When no service answers, the address already in
-force is kept and the request answers `503` — replacing a working address with
-the `YOUR_SERVER_IP` placeholder would break every config generated afterwards.
+force is kept and the request answers `503`, because replacing a working address
+with the `YOUR_SERVER_IP` placeholder would break every config generated
+afterwards.
 A server's endpoint can also be set or cleared directly with the `PUT
 /api/servers/{server_id}` request above.
 
@@ -1335,8 +1331,8 @@ The first three are put into the binary by the linker, so they are the build's
 own, not something the process worked out at startup: the Makefile and the
 workflow take them from git and the clock, the Dockerfile carries the same three
 as image labels (`org.opencontainers.image.version`, `.revision`, `.created`), and
-a binary nobody passed them to answers `dev` / `unknown` — which is also true.
-Behind the login like the rest of the API. See
+a binary nobody passed them to answers `dev` / `unknown`. Behind the login like
+the rest of the API. See
 [docs/versions/README.md](docs/versions/README.md) for what a version means in
 this project, and [Verifying a published image](#verifying-a-published-image)
 for checking a pulled image against the commit it claims.
@@ -1380,7 +1376,7 @@ it — a restore. It is also in `GET /api/system/status` and on the About page.
 not speak. `timestamp` is when the document was composed, which is how a
 receiver tells a live beat from a stale one. `capabilities` names the areas of
 the REST API this build serves; `controller.scopes` names the ones the token
-actually reaches, and the two are not the same list on purpose. `controller.mode`
+actually reaches, and the two are intentionally different lists. `controller.mode`
 is `pull`, `push` or `both` — a receiver reads it before it tries to call back,
 `token_auth` says whether that call would be accepted, and `rpc` says whether
 the reply to a beat is executed.
@@ -1391,11 +1387,11 @@ the reply to a beat is executed.
 
 ### Central control panel
 
-The panel is meant to be one of several: a small fleet whose operator wants one
-place to see which installations are alive and to add a server without opening
-each one. There are two ways to be managed, and each has a switch of its own,
-because they are separate deployments. A session cannot flip either — they are
-compose settings.
+The panel is designed to be one of several: a small fleet whose operator wants
+one place to see which installations are alive and to add a server without
+opening each one. There are two ways to be managed, and each has a switch of
+its own, because they are separate deployments. A session cannot flip either;
+they are compose settings.
 
 | Mode | Switch | Also needs | Who connects | A published port |
 |------|--------|-----------|--------------|------------------|
@@ -1404,10 +1400,10 @@ compose settings.
 
 Both switches on is both: the panel may call in, and the beats also arrive.
 
-"The panel needs no port" is a statement about the panel, not about the box: an
-installation still listens on its own `WEB_UI_PORT` for its operator, and
-publishing that is a decision about who may reach the panel's own UI. A batch
-can leave it unpublished entirely and be run from the central panel.
+"The panel needs no port" refers only to the panel. An installation still
+listens on its own `WEB_UI_PORT` for its operator, and publishing that controls
+who can reach the panel's own UI. A batch can leave it unpublished and be run
+from the central panel.
 
 Pull is one way to be managed: the token opens the tunnel routes, so a panel
 that has the address and the token can read the installation, start a server,
@@ -1415,21 +1411,19 @@ add a client or reset a counter over the same API a browser uses. It needs to
 reach each installation, which for a batch behind NAT means forwarding a port on
 every box.
 
-Push is the other, and it is no longer read-only. The installation calls the
-panel at the address it was given, registers itself with the token the panel
-issued — the panel keeps it under its `instance_id` from the first beat on — and
-then holds the request open. The reply carries work: scoped requests the
-installation runs against its own API and reports on the next beat. So a panel
-can change a server or add a client on a box behind NAT, with no port published
-on that box at all. What it gives up is immediacy at the edges: a command costs
-a round trip, not a breath, and the long poll is what keeps that down to
-seconds.
+Push is the other direction. The installation calls the panel at the address it
+was given, registers itself with the token the panel issued (kept under its
+`instance_id` from the first beat on), and holds the request open. The reply
+carries work: scoped requests the installation runs against its own API and
+reports on the next beat. A panel can therefore change a server or add a client
+on a box behind NAT with no port published on that box. Commands are not
+immediate: one takes at most a round trip through the panel, and the long poll
+keeps that to seconds.
 
-The requests are ordinary API calls — `POST /api/servers/s1/stop`,
-`PUT …/clients/{id}` — executed through the same guard, the same scope table and
-the same audit log a token call goes through. The command vocabulary is the REST
-API, so a route the token may not touch is a route a command may not touch
-either.
+The requests are ordinary API calls (`POST /api/servers/s1/stop`,
+`PUT …/clients/{id}`), executed through the same guard, scope table and audit
+log as a token call. The command vocabulary is the REST API, so a route the
+token may not touch is a route a command may not touch either.
 
 The reports are a third setting, separate from both switches:
 `WEB_UI_CONTROLLER_HEARTBEAT_SECONDS` says how often a beat goes out, and `0`
@@ -1479,11 +1473,11 @@ curl -fsS -H "Authorization: Bearer $TOKEN" http://vpn1.example.com:54845/api/se
 ```
 
 The first answers the document, the second the server list. Asking for
-`/api/settings` with the same token is a `403` — that is the scope working, not
-a broken token.
+`/api/settings` with the same token is a `403`: the scope is working, not a
+broken token.
 
-To check push mode, read the container's own log — the startup summary names the
-mode, the address and the interval, and a receiver that refuses is quoted there:
+To check push mode, read the container's own log. The startup summary names the
+mode, the address and the interval, and quotes a refusal from the receiver:
 
 ```bash
 docker logs vpn1 2>&1 | grep -i 'push mode\|heartbeat'
@@ -1491,8 +1485,8 @@ docker logs vpn1 2>&1 | grep -i 'push mode\|heartbeat'
 
 `Push mode: this installation registers with https://… and reports every 1m0s
 (WEB_UI_CONTROLLER_PUSH)` and `The reply may carry commands: …` at startup, then
-one line per failed beat. A `403` or `401` in that line is the panel's answer,
-and the fault is at that end, not here. With the interval at `0` the first line
+one line per failed beat. A `403` or `401` in that line is the panel's answer;
+the fault is at the panel. With the interval at `0` the first line
 ends `then stays quiet`: the registration goes out and nothing follows.
 
 #### The token
@@ -1505,11 +1499,10 @@ in `internal/httpapi/routes.go` — nothing else.
 
 In push mode nothing sent is ever accepted back: the credential goes out with
 each beat and no route takes it, so a `curl` of this installation with it
-answers `401` even with the panel's address in hand. That is deliberate, and it
-is what makes "no port to publish" a property rather than a hope — a stolen
-credential is one that can impersonate this installation to the panel, not one
-that can open its tunnels. What push mode does accept is work, and only on a
-request it made itself — see [The reply](#the-reply-commands).
+answers `401` even with the panel's address in hand. This is deliberate: a
+stolen credential can impersonate this installation to the panel, but cannot
+open its tunnels. Push mode accepts work only on a request it made itself; see
+[The reply](#the-reply-commands).
 
 | Scope | Calls it opens |
 |-------|----------------|
@@ -1519,32 +1512,29 @@ request it made itself — see [The reply](#the-reply-commands).
 | `traffic` | `GET /api/traffic` |
 | `diagnostics` | `GET /api/system/status` and `GET /api/system/diagnostics` |
 
-Outside every scope, deliberately: `/api/settings` (the webhook and the panel's
-own settings), `/api/backup` and `/api/backup/restore` (the archive of every
-key), `/api/system/audit-log` (who reached the panel), `/api/version`,
-`/api/system/refresh-ip` and `/api/default-i-settings`. A route added in a later
-release also starts out of scope: the table is an allow list, so nobody opens a
-new endpoint to the token by forgetting about it.
+Outside every scope: `/api/settings` (the webhook and the panel's own settings),
+`/api/backup` and `/api/backup/restore` (the archive of every key),
+`/api/system/audit-log` (who reached the panel), `/api/version`,
+`/api/system/refresh-ip` and `/api/default-i-settings`. A route added later also
+starts out of scope: the table is an allow list, so a new endpoint stays closed
+to the token unless it is given a scope.
 
 A correct token on a route outside its scope answers `403` naming the call; a
 wrong token answers `401` like any failed credential, and it does **not** feed
-the login limiter — a typo in a controller's configuration must not be able to
-lock an operator out of the address it shares with the panel.
+the login limiter, so a typo in a controller's configuration cannot lock an
+operator out of the address it shares with the panel.
 
 The credential is one string per installation, with no expiry and no
-per-controller identity, and that is the right size for a team that can count
-its panels — it is also why the scope list above exists instead of roles. In
-pull mode rotating it is changing the variable and restarting. In push mode
-there are two strings and two verbs: the join key is spent after one enrolment,
-and the credential the panel issued is revoked by deleting the installation,
-which the installation cannot undo on its own.
+per-controller identity; the scope list above exists in place of per-controller
+roles. In pull mode rotating it means changing the variable and restarting. In
+push mode there are two strings and two verbs: the join key is spent after one
+enrolment, and the credential the panel issued is revoked by deleting the
+installation, which the installation cannot undo on its own.
 
 #### Enrolment
 
-A batch cannot be enrolled by hand, and a join key that never dies is a password
-shared by the whole fleet. So the value in `WEB_UI_CONTROLLER_TOKEN` is a join
-key: the panel exchanges it for a credential, once, and that credential is what
-this installation sends from then on.
+The value in `WEB_UI_CONTROLLER_TOKEN` is a join key: the panel exchanges it for
+a credential once, and the installation sends that credential from then on.
 
 1. The first beat carries the join key.
 2. A panel that accepts it answers `200` with `{"token": "awgn_…"}`. That value
@@ -1553,28 +1543,25 @@ this installation sends from then on.
 3. Every later beat carries the credential. A restart reads it from the volume
    and never sends the join key again.
 
-The rule is deliberately narrow: **the stored credential wins while
-`WEB_UI_CONTROLLER_TOKEN` is unchanged.** Three consequences worth knowing
-before a batch goes out:
+The rule is narrow: **the stored credential wins while
+`WEB_UI_CONTROLLER_TOKEN` is unchanged.** Three consequences:
 
-- A spent join key can stay in the compose file. It no longer opens anything at
-  the panel, so leaving it there is not a risk and keeps the file readable.
+- A spent join key can stay in the compose file. It opens nothing at the panel,
+  so leaving it there is not a risk and keeps the file readable.
 - **Changing the value is how an installation enrols again.** Put a new join key
   in the compose file and the next beat carries it; if the panel answers with a
   credential, that replaces the stored one. There is no separate switch, and no
   flag that can be left on by accident.
 - **It never falls back to the join key on its own.** A `401` is a credential
   the panel does not accept, and an installation that quietly went back to the
-  join key would undo a revocation within a minute. So it keeps trying with
-  what it has, and says so once every five minutes: the line names the fix,
-  because an installation that keeps being refused otherwise looks exactly like
-  a panel that is down. That is what makes deleting a row at the panel a
-  revocation.
+  join key would undo a revocation within a minute. It keeps trying with the
+  stored credential and logs the refusal once every five minutes, naming the
+  fix; deleting a row at the panel therefore revokes the installation.
 
-`controller_state.json` therefore holds a credential, and it sits on the same
-volume as the admin hash and the servers' private keys. It is the same trust
-boundary, and it is why the file is `0600` and why the log never prints the
-value — see SECURITY.md.
+`controller_state.json` therefore holds a credential on the same volume as the
+admin hash and the servers' private keys. It is within the same trust boundary,
+which is why the file is `0600` and why the log never prints the value; see
+SECURITY.md.
 
 #### The heartbeat
 
@@ -1620,20 +1607,20 @@ results of the last round:
 
 The inventory is what makes push mode useful: a panel that is only ever called
 by beats cannot ask for the list, so the list travels. It carries no private key,
-no preshared key and no config — `InventoryClient` and `InventoryServer` have
-nowhere to put one — which means a receiver never becomes a second copy of the
+no preshared key and no config (`InventoryClient` and `InventoryServer` have
+nowhere to put one), so a receiver never becomes a second copy of the
 credentials. It also grows with the fleet: a server with hundreds of clients is
-hundreds of lines a minute, and the interval is the only dial — raise it on the
+hundreds of lines a minute, and the interval is the only setting; raise it on
 installations that hold the most.
 
 `api_version` is `4` since enrolment was added. Revision 1 to 3 fields are
 unchanged, so a receiver that reads their fields can accept a 4; a controller
-that refuses numbers it does not know has to learn this one first, which is the
-point of the field. `controller.rpc` says whether the reply is read: an older
+that refuses numbers it does not know has to learn this one first, which is why
+the field exists. `controller.rpc` says whether the reply is read: an older
 build answers `false` and is only ever read from.
 
 Any 2xx is a delivered beat, and `204` with no body is a panel with nothing to
-say. Anything else — a refusal, a timeout, a receiver that is not there — is a
+say. Anything else (a refusal, a timeout, a receiver that is not there) is a
 line in the container log, and the next beat is the retry; the results it was
 carrying stay queued, so the panel still learns what happened once it is back.
 `timestamp` is what a receiver uses to tell a live beat from a stale one; the
@@ -1660,10 +1647,10 @@ answering an established installation with a new one on every beat would rotate
 it silently. Send it on the beat that presented a join key, and not again.
 
 Each command is one request for the installation to make against itself: the
-method, the path, a base64 body when the call takes one, and when it stops being
-worth doing. There is no command vocabulary to learn and none to keep in step
-with the API — a route the token may reach is a route a command may reach, and
-settings, the audit log and backup are refused exactly as they are for a token.
+method, the path, a base64 body when the call takes one, and an expiry. There
+is no command vocabulary to learn and none to keep in step with the API: a
+route the token may reach is a route a command may reach, and settings, the
+audit log and backup are refused as they are for a token.
 
 The contract, in order:
 
@@ -1673,7 +1660,7 @@ The contract, in order:
   `controller_state.json` on the config volume, so a restart does not repeat one
   either.
 - `expires` is epoch seconds. A command past it is not run: an installation that
-  was offline for an hour must not execute yesterday's "stop" when it comes back.
+  was offline for an hour does not execute an old "stop" when it comes back.
   The result says `expired` instead of a status.
 - Results go back with the next beat, base64, with the status the handler gave
   and up to 256 KB of body — a `.conf` and a QR fit, and a `truncated` flag says
@@ -1685,17 +1672,16 @@ The contract, in order:
 - Anything but a `2xx` is a failure of the beat itself: nothing runs, and the
   results the beat carried come back next time.
 
-The cost is latency and nothing else: a command is executed after at most one
-round trip through the panel, and a write reaches a box behind NAT without that
-box publishing a port. What a command cannot do is stream — a large download is
-a body in a JSON document, which is why the panel asks for a `.conf` rather than
-a whole archive.
+The only cost is latency: a command is executed after at most one round trip
+through the panel, and a write reaches a box behind NAT without that box
+publishing a port. Commands cannot stream: a large download is a body in a JSON
+document, which is why the panel asks for a `.conf` rather than a whole archive.
 
 #### Connecting a controller
 
-The other half is yours to write: this panel publishes, answers and posts, and
-never asks a controller what to do. Which side of the connection you build
-follows from the switch you set:
+The receiving half is external to this project: this panel publishes, answers
+and posts, and never asks a controller what to do. Which side of the connection
+is built follows from the switch set:
 
 - **Push** — `WEB_UI_CONTROLLER_PUSH=true` with the panel's address and the token
   it issued, on every installation of a batch. The panel is the receiver: it
@@ -1738,10 +1724,10 @@ A panel receiving beats, in order:
    `expires` an installation that was offline cannot ignore.
 
 A receiver that prints what arrives is enough to see the beat and check the
-credential, and it is the first thing to run when a new installation is wired
-up. It accepts a credential and does not enrol: a node pointed at it with a join
-key keeps sending that key, which works for looking and not for a batch —
-enrolment is the two lines of step 2.
+credential, and is the first thing to run when a new installation is wired up.
+It accepts a credential and does not enrol: a node pointed at it with a join
+key keeps sending that key, which is enough to inspect traffic but not to enrol
+a batch; enrolment is the two lines of step 2.
 
 ```python
 #!/usr/bin/env python3
@@ -1778,8 +1764,8 @@ class Panel(http.server.BaseHTTPRequestHandler):
 http.server.HTTPServer(("0.0.0.0", 8099), Panel).serve_forever()
 ```
 
-The loop around the existing API, for the modes that can call in, and where that
-API stops being a batch API:
+The loop around the existing API, for the modes that can call in, and its
+limits:
 
 - Read first: the beat's `api_version`, `controller.mode`, `controller.rpc` and
   `controller.scopes`, then the inventory, or `/api/servers`, `/api/clients` and
@@ -1791,8 +1777,8 @@ API stops being a batch API:
   same state behind.
 - Calls that create or delete are not: there is no idempotency key and no
   `ETag`, so a retried `POST /api/servers` or `POST …/clients` makes a second
-  one. List, compare, then act — and drop a call that timed out instead of
-  repeating it blind.
+  one. List, compare, then act; drop a call that timed out instead of repeating
+  it.
 - `401` means the token is wrong, or that the installation is in push mode and
   accepts no token at all: stop, do not retry, look at the mode. `403` means the
   route is outside the token's scope: fix the call. Both land in the instance's
@@ -1804,13 +1790,11 @@ API stops being a batch API:
   installations can report the same one. Treat the second as a conflict to
   resolve by hand, not as the same machine.
 
-Every write is an ordinary API call: made by the panel when it can reach the
-installation, or executed by the installation when it cannot. Both are decided
+Every write is an ordinary API call, made by the panel when it can reach the
+installation or executed by the installation when it cannot. Both are decided
 by the same scope table, run through the same handlers and recorded in the same
-audit log, which is why that table is the whole of the controller contract —
-and why a route added tomorrow is not something a panel can reach by accident.
-The installation never asks the panel a question and never accepts a command
-over the network: the work arrives on a request it made itself.
+audit log. The installation never asks the panel a question and never accepts a
+command over the network: the work arrives on a request it made itself.
 
 ### Panel settings and diagnostics
 
@@ -1826,7 +1810,7 @@ Content-Type: application/json
 {
   "webhook": {
     "enabled": true,
-    "url": "https://ntfy.sh/my-vpn-topic",
+    "url": "https://example.com/vpn-events",
     "secret": "optional HMAC key",
     "events": ["client.expired", "client.quota_reached"]
   }
@@ -1924,10 +1908,10 @@ curl -s -u admin:password -H 'Content-Type: application/json' \
 
 ## Profiling
 
-The server can serve `net/http/pprof` profiles, but only when started with
-`WEB_UI_PPROF=1`: collecting a CPU profile costs the running server real time,
-and the endpoints themselves hand out goroutine stacks and the process command
-line. The routes are registered **after** the login guard and the account
+The server can serve `net/http/pprof` profiles when started with
+`WEB_UI_PPROF=1`: collecting a CPU profile consumes server CPU time, and the
+endpoints hand out goroutine stacks and the process command line. The routes are
+registered **after** the login guard and the account
 authorization middleware, so `/debug/pprof` also requires an account with
 `users.manage` (a super administrator).
 
@@ -1991,9 +1975,9 @@ CI builds and publishes the image to GitHub Container Registry on every push to
 (`2026.11.11`, the day the build was made) and `latest`, which always points at
 the newest commit on main; a second push on the same day moves that day's tag,
 because the registry holds one image per tag. The package keeps only that newest
-build — an older version and its signature are deleted — so there is nothing to
-pin: to stay on a version, save the image locally (`docker save`) before the next
-build, and to go back, rebuild the commit `/api/version` names. A `v*.*.*` git
+build: older versions and their signatures are deleted. There is nothing to pin,
+so to stay on a version, save the image locally (`docker save`) before the next
+build; to go back, rebuild the commit `/api/version` names. A `v*.*.*` git
 tag starts no build, so no version-named image appears. The image is
 `ghcr.io/<owner>/<repository>`, built with the workflow's built-in
 `GITHUB_TOKEN` — no secret has to be configured. Every build is also signed and
@@ -2005,8 +1989,7 @@ in a trailing comment), and `.github/dependabot.yml` keeps those pins, the three
 Go modules and the Dockerfile's base images moving with weekly pull requests.
 The browser workflow caches its test image in the Actions cache
 (`E2E_BUILD_FLAGS`), prints the Chrome and playwright-go versions it runs with,
-and retries the suite once before failing the run — a flaky browser is worth one
-second attempt, not a red pull request.
+and retries the suite once before failing the run.
 
 Every workflow also keeps its own run list short: a `prune-runs-before` job at
 the top of `jobs:` and a `prune-runs-after` job after the main jobs (`if:
@@ -2022,9 +2005,9 @@ needs no login. To run your own build instead, `make run` or
 `docker compose build` produce the image locally.
 
 The CI job prints the pulled image's compressed size on every build, with a
-warning above 20 MB; the image is 14 MB per platform. No nginx, no supervisor,
-and no language runtime beyond what `awg-quick` itself needs (bash, `ip`,
-`iptables`, `resolvconf`). The bulk of it is the API binary, 17.8 MB with the
+warning above 20 MB; the image is 14 MB per platform. It contains no separate
+web server or process supervisor, and no language runtime beyond what
+`awg-quick` itself needs (bash, `ip`, `iptables`, `resolvconf`). The bulk of it is the API binary, 17.8 MB with the
 panel, the six dictionaries and the QR encoder embedded in it; the AmneziaWG
 engine built from source is 3.4 MB, and the two command-line tools are 125 KB
 together.
@@ -2191,8 +2174,8 @@ docker compose up -d
 ```
 
 Other ports and defaults are set through `environment` with the same variables
-from the table above; when changing `WEB_UI_PORT` or `DEFAULT_PORT`, remember
-to adjust `ports` as well.
+from the table above; when changing `WEB_UI_PORT` or `DEFAULT_PORT`, adjust
+`ports` as well.
 
 The panel can terminate TLS itself instead, with a certificate of your own
 (`WEB_UI_TLS_MODE=cert`) or one from Let's Encrypt (`WEB_UI_TLS_MODE=acme`), and
@@ -2240,9 +2223,8 @@ document does *not* cover (`amneziawg-tools`, and the programs the panel runs) a
 what covers those. The image is a multi-platform
 index; syft follows it to the runner's platform (`linux/amd64`), and the package
 set and its licences are the same on `linux/arm64` apart from the architecture
-suffix apk adds to a few package names. Pinning a deployment to the
-digest instead of `latest` is the other half: a tag can be moved, the digest
-cannot.
+suffix apk adds to a few package names. Pinning a deployment to the digest
+instead of `latest` prevents the tag from moving.
 
 ## Obfuscation parameters
 
@@ -2263,10 +2245,8 @@ is in the placeholder.
 Two rows of the table are conditional. The `H1`-`H4` advice belongs to header
 protection, which is always on in this application, so it holds
 unconditionally. The advice to set all four `S` values equal belongs to
-`RandomTrailers` — a checkbox that is on by default — but it is *advice*, not a
-rule, and this application deliberately ships the other shape: `S1`-`S4` are
-rolled separately, so a new server gets four different numbers unless the
-operator clears that switch.
+`RandomTrailers` (on by default), but it is advice, not a rule; this application
+rolls `S1`-`S4` separately, so a new server gets four different numbers.
 
 | Parameter | Accepted | Recommended | Description |
 | --- | --- | --- | --- |
@@ -2309,13 +2289,13 @@ Two recommendations are specific to the header-protection mode and explain the
     it. The *Generate random parameters* button in the create dialog rolls the
     four separately, which is what this application ships.
 
-    The default here is the other way round for a reason the documentation does
-    not mention. With equal `S` values the gap between the minimum sizes of the
-    message types stays exactly WireGuard's own (148/92/64/32), and an observer
-    who collects the minimums recovers that structure; different `S` values mask
-    it, at the price of more padding on the wire and less margin for the
-    receiver. Field reports from operators credit the separate values with
-    surviving longer, so new servers get them. The generator keeps the padded
+    The default here differs for a reason the documentation does not mention.
+    With equal `S` values the gap between the minimum sizes of the message types
+    stays exactly WireGuard's own (148/92/64/32), and an observer who collects
+    the minimums recovers that structure; different `S` values mask it, at the
+    cost of more padding on the wire and less margin for the receiver. Field
+    reports from operators credit the separate values with surviving longer, so
+    new servers get them. The generator keeps the padded
     sizes of the handshake messages apart (`S1+56 ≠ S2`, plus `S1+84 ≠ S3` and
     `S2+28 ≠ S3` for the same arithmetic), and validation still accepts either
     shape.
@@ -2387,8 +2367,8 @@ reject.
 *   The application parses the value by the same rules as `newObfChain` in
     `amneziawg-go` — in the form and on the server, before the config is
     written. It is stricter than the engine in two places: a non-empty value
-    with no tags at all is accepted upstream and silently sends no packet at
-    all, which can only ever be a typo; and the byte count `N` is capped at 1000
+    with no tags at all is accepted upstream and silently sends no packet; and
+    the byte count `N` is capped at 1000
     here, while the engine accepts any non-negative count (both refuse a
     negative one).
 *   The packet size is limited by the path, not by the tags: "If the final size
@@ -2406,9 +2386,9 @@ reject.
     server-wide default set is served by `GET /api/default-i-settings` and is
     the base when a client is created with `apply_i_settings` on; non-empty
     values entered by hand override it key by key. The client dialog leaves the
-    fields empty for exactly that reason and names the default each one falls
-    back to in its placeholder, and *Use the server defaults* writes the set in
-    for an operator who wants it visible and editable before saving.
+    fields empty for this reason and names the default each one falls back to in
+    its placeholder, and *Use the server defaults* writes the set in so it is
+    visible and editable before saving.
 
 #### H1-H4 (header values)
 
@@ -2456,7 +2436,7 @@ containers); read it with:
 
 The base `docker-compose.yml` caps the log at three 10 MB files.
 
-At start-up, and on every start or stop, a handful of lines are worth knowing:
+At start-up, and on every start or stop, these lines matter:
 
 | Line | What it means |
 |---|---|
@@ -2471,15 +2451,14 @@ bodies or query strings.
 
 ## Notifications
 
-Settings → Notifications posts the panel's events to one webhook. One is the
-whole integration story on purpose: a single POST of JSON covers ntfy, Slack,
-Discord, Home Assistant, or a script of the operator's own, and a per-service
-list would be a list of services to keep up with.
+Settings → Notifications posts the panel's events to one webhook. A single JSON
+POST can be sent to any HTTP endpoint, including a chat service or a custom
+script; no per-service adapters are built in.
 
-Events are the last fifty things the panel told itself happened, kept in memory
-for the [Diagnostics](#diagnostics) page and handed to the notifier in the same
-breath. Nothing is persisted: a container that restarts loses the ring, and the
-audit log is the only trace of what came before.
+Events are the last fifty events the panel recorded, kept in memory for the
+[Diagnostics](#diagnostics) page and passed to the notifier. Nothing is
+persisted: a container restart clears the ring, and the audit log is the only
+record of earlier activity.
 
 | Event | When |
 |---|---|
@@ -2490,9 +2469,8 @@ audit log is the only trace of what came before.
 | `backup.restored` | a backup was restored |
 | `panel.started` | the backend came up and reconciled the servers |
 
-Manual suspensions, manual stops and everything the operator did with their own
-hands are not events: they are answered by the request that made them, and an
-event for each would teach the operator to ignore the channel.
+Manual suspensions, manual stops and other direct operator actions are not
+events; the request itself answers them.
 
 The body is JSON:
 
@@ -2509,34 +2487,29 @@ The body is JSON:
 }
 ```
 
-`text` is the sentence most receivers show, which is why ntfy, Slack and Discord
-need no adapter (Discord reads `content`, so point it at a shim or use its
-`?wait` patch). `data` is what a script sorts on. The text is English: the page
-is translated for the browser that reads it, and a webhook has one reader the
-panel cannot ask.
+`text` is the sentence most receivers show; `data` is what a script sorts on.
+The text is English: the page is translated for the browser that reads it, and a
+webhook has one reader the panel cannot ask.
 
-Delivery is best effort, and the page says so rather than promising otherwise:
-an in-memory queue of 64, one retry after two seconds on a 5xx or a transport
-failure, a five-second timeout, and no retry at all on a 4xx — the request is
-wrong and sending it again is noise. Receiving is an HTTP 2xx. A ten-minute
-cooldown per subject keeps a client that flips between states from paging twice.
-When a secret is set, every request carries
+Delivery is best effort: an in-memory queue of 64, one retry after two seconds
+on a 5xx or a transport failure, a five-second timeout, and no retry on a 4xx,
+because the request itself is wrong. Receiving is an HTTP 2xx. A ten-minute
+cooldown per subject prevents duplicate notifications when a client changes
+state twice. When a secret is set, every request carries
 `X-AWG-Signature: sha256=<hex HMAC-SHA256 of the body>`, so the receiver can
-prove the post came from here; `X-AWG-Event` names the kind, and the user agent
+verify the post came from here; `X-AWG-Event` names the kind, and the user agent
 is `amneziawg-ui`.
 
 The last fifty attempts are shown on the Diagnostics page with the status that
-came back — a receiver that answers 500 is a line with a status on it, not
-silence. A queue that is full drops the newest event and records that too: the
-queue is a backlog, not a promise.
+came back. A full queue drops the newest event and records that too; the queue
+is a backlog, not a guarantee.
 
 ## Diagnostics
 
-Settings → Diagnostics answers the question a self-hoster actually asks — "why
-can a client not connect?" — with rows that each say what is wrong and what to
-do about it. The page is run on open and on demand, and the endpoint behind it
-caches its answer for ten seconds, because each answer runs the firewall script
-once per server.
+Settings → Diagnostics lists what is wrong and what to do about it, one row per
+check. The page is run on open and on demand, and the endpoint behind it caches
+its answer for ten seconds, because each answer runs the firewall script once
+per server.
 
 The checks, in the order they appear:
 
@@ -2554,13 +2527,13 @@ The checks, in the order they appear:
 | Reverse proxy | `WEB_UI_TRUST_PROXY` disagrees with whether `X-Forwarded-For` actually arrived |
 
 Two things the page does not claim. It cannot prove that the UDP port is
-reachable from outside — only a real client can — so the row reports the last
+reachable from outside (only a real client can), so the row reports the last
 handshake and names the `nc -u` command to try from another machine. Nor can it
 verify the clock, which TOTP and TLS both depend on: that needs an outbound
 request the page does not make.
 
-The rest of the page is the servers as the panel reads them — interface, state,
-what clients dial, what was detected, the last handshake — the host's CPU, RAM
+The rest of the page is the servers as the panel reads them (interface, state,
+what clients dial, what was detected, the last handshake), the host's CPU, RAM
 and disk, the recent events, and the recent webhook deliveries. **Copy report**
 puts all of it on the clipboard, which is what a bug report wants. Two more
 actions sit beside it: **Refresh IP** asks the backend to detect the public
@@ -2572,9 +2545,8 @@ runs that server's iptables check on its own.
 ## Backup and restore
 
 Settings → Backup and restore writes one encrypted file holding everything the
-panel owns, and reads it back. You type a passphrase; it encrypts the archive
-and is not stored anywhere, so a backup whose passphrase is forgotten is a
-backup nobody can restore.
+panel owns, and reads it back. The passphrase encrypts the archive and is not
+stored anywhere, so a backup whose passphrase is forgotten cannot be restored.
 
 The archive is a tar.gz of:
 
@@ -2588,10 +2560,9 @@ The archive is a tar.gz of:
 | `users.json` | the additional accounts: roles, permissions, server scopes and their password hashes, when any exist |
 | `MANIFEST.json` | the format version, when it was made, the panel's commit, and the server and client counts |
 
-It deliberately does **not** contain `setup-pending` (the pending first run),
-the random `session.key` that signs session cookies, `audit.log` (it can be
-large and it is personal
-data), or anything outside the volume. `WEB_UI_PASSWORD` and
+It does **not** contain `setup-pending` (the pending first run), the random
+`session.key` that signs session cookies, `audit.log` (it can be large and it is
+personal data), or anything outside the volume. `WEB_UI_PASSWORD` and
 `WEB_UI_TOTP_SECRET` are environment variables rather than volume state, so a
 restore into a new container keeps that container's credentials — the archive
 carries the built-in password hash only when one is stored on the volume. A
@@ -2627,7 +2598,7 @@ if err != nil {
 Restoring replaces the volume's state and rebuilds the running panel from it:
 
 - It refuses while any interface is up (`409`). A restore under a live tunnel
-  would leave the kernel with peers the panel no longer knows about; stop the
+  would leave the kernel with peers the panel does not know about; stop the
   servers first.
 - The archive is parsed as hostile input — no absolute paths, no `..`, no
   symbolic links, no entry larger than 1 MB, nothing that is not one of the
@@ -2708,7 +2679,7 @@ What each command removes:
 else. The `.conf` files already on client devices do not disappear, but every
 handshake with them fails from then on, because the server side of the key pair
 was in the volume. Export the configs (or the QR/`vpn://` links) before removing
-it; a recreated server generates new keys and old configs no longer match.
+it; a recreated server generates new keys and old configs do not match.
 
 The image itself stays in the local Docker cache. Removing it is a separate step
 (`docker image rm`, or `docker image prune`) and does not touch the volume.
@@ -2731,9 +2702,9 @@ Three details the table does not show:
 
 ## Debugging commands
 
-If the answer is not below, open a bug report: the form asks for the build
+If the answer is not below, open a bug report. The form asks for the build
 identity, the compose file and the first step that failed, which is most of what
-a report needs before anything can be reproduced.
+is needed to reproduce a problem.
 
 ### Check the server status
 
@@ -2789,11 +2760,11 @@ for a new password twice instead of a login (see
 document embedded in the binary from `internal/auth/login.html`, with no
 external assets, so it renders on a host with no route to the internet.
 
-The page uses the same shell and components as the panel after login and as
-`amneziawg-controller`'s sign-in page: a 52px top bar with the brand and a
-theme switch, a centred card (`max-width: 380px`, 1px border, 12px radius), the
-panel's tokens in the dark and light schemes, labels above the inputs, and the
-panel's 30px filled accent button. Its `<html lang>`, `color-scheme`,
+The page uses the same shell and components as the panel after login: a 52px
+top bar with the brand and a theme switch, a centred card (`max-width: 380px`,
+1px border, 12px radius), the panel's tokens in the dark and light schemes,
+labels above the inputs, and the panel's 30px filled accent button. Its
+`<html lang>`, `color-scheme`,
 `theme-color` and `100dvh` rules match `internal/panel/page.html`. The theme
 switch writes the panel's `theme` key in `localStorage` and flips `data-theme`,
 so a choice made before signing in is the one the panel opens in. The two
@@ -2820,7 +2791,7 @@ redirect.
 ### The second factor
 
 With `WEB_UI_TOTP_SECRET` set, the same page draws one more field and the
-password alone is no longer a login. The secret is base32 — the string an
+password alone is not enough to log in. The secret is base32 — the string an
 authenticator app is given — and `internal/totp` derives the six digits itself:
 RFC 6238 on RFC 4226, HMAC-SHA1, a 30-second step, and no dependency beyond the
 standard library. A code is accepted in its own step and one step either side,
@@ -2829,12 +2800,12 @@ clocks.
 
 **A code is single use.** The panel remembers the step the last accepted code
 belonged to, and refuses any code from that step or an earlier one, so a code
-that was observed — in a proxy log, over a shoulder, in a screen recording —
-cannot be replayed inside the window that would otherwise still accept it. The
-counter is in memory only: a container restart forgets it, and the first code
-after a restart is accepted whatever step it falls in. A code from an earlier
-step is refused from the same moment, which is why a client that races the clock
-should send its newest code, not one it kept from a minute ago.
+observed in a proxy log, over a shoulder or in a screen recording cannot be
+replayed inside the window that would otherwise still accept it. The counter is
+in memory only: a container restart forgets it, and the first code after a
+restart is accepted whatever step it falls in. A code from an earlier step is
+refused from the same moment, which is why a client that races the clock should
+send its newest code, not one it kept from a minute ago.
 
 A Basic credential cannot open a second form, so the code travels in a header:
 
@@ -2862,8 +2833,7 @@ Five failures from one address inside fifteen minutes block it: the first block
 lasts fifteen minutes, and each one after that doubles, up to a day. It is on by
 default. A blocked address gets `429` with `Retry-After` on the form, on the API
 and on a refused Basic header alike, and is refused before any password hash is
-computed — the block is the point at which guessing must stop costing the server
-anything. A request that is already authenticated never consults it, so a
+computed. A request that is already authenticated never consults it, so a
 working session cannot be locked out by somebody sharing its address.
 `WEB_UI_LOGIN_RATE_LIMIT=false` turns it off — the setting for a deployment
 behind a proxy that does not forward the client address, where every request
@@ -2876,8 +2846,8 @@ address. Configure the proxy to overwrite the header with the address it saw.
 ## The session cookie
 
 The cookie is called `awg_session`, is `HttpOnly` and `SameSite=Strict` (no other
-site gets to send it, not even by navigating the browser here — the cost is one
-redirect through `/login` and back), lives 12 hours and
+site can send it, including by navigating here; the cost is one redirect through
+`/login` and back), lives 12 hours and
 is marked `Secure` according to `WEB_UI_SECURE_COOKIE`: `true` always, `false`
 never, unset when the request itself arrived over TLS or a proxy said
 `X-Forwarded-Proto: https`. Behind a TLS-terminating proxy the container sees
@@ -2896,9 +2866,9 @@ cookies from `admin.hash` alone.
 
 ## The CSRF token
 
-The session cookie is an ambient credential — the browser attaches it to
-anything that asks — so every `POST`, `PUT` and `DELETE` also has to carry a
-token that matches the one in a second cookie, `awg_csrf`. The panel reads that
+The session cookie is an ambient credential: the browser attaches it to
+anything that asks. Every `POST`, `PUT` and `DELETE` therefore also has to carry
+a token that matches the one in a second cookie, `awg_csrf`. The panel reads that
 cookie and echoes it in `X-CSRF-Token`; the login form carries
 it in a hidden field and the server rotates it when the session starts. One kind
 of request is exempt: one that authenticates with an `Authorization` header (no
@@ -2908,8 +2878,7 @@ without the token is `403`.
 
 `/logout` — GET or POST — deletes the cookie and redirects to `/login`. The
 sidebar foot shows the signed-in account's username above a *Sign out* entry
-that simply follows `/logout`; there is no confirmation step, because there is
-nothing to lose that is not already on disk.
+that follows `/logout`; there is no confirmation step.
 
 ## Security headers
 
@@ -2928,20 +2897,19 @@ it). A server started without a nonce (a development run) leaves the attribute
 off and the policy falls back to `'unsafe-inline'`, so the panel still runs;
 the login page's theme blocks are omitted and its form works without them.
 
-`style-src` keeps `'unsafe-inline'` because the renderer sets style attributes —
-a quota's bar width, a column's alignment — and those cannot be nonce'd. `frame-ancestors 'none'` and `X-Frame-Options: DENY` keep
-the panel out of someone else's frame, `form-action 'self'` keeps a form from
-posting elsewhere, and `base-uri 'none'` / `object-src 'none'` close the two
-classic leftovers. `SECURITY.md` in the repository says what the panel assumes
-and what it does not protect against.
+`style-src` keeps `'unsafe-inline'` because the renderer sets style attributes
+(a quota's bar width, a column's alignment), and those cannot be nonce'd.
+`frame-ancestors 'none'` and `X-Frame-Options: DENY` keep the panel out of
+someone else's frame, `form-action 'self'` keeps a form from posting elsewhere,
+and `base-uri 'none'` / `object-src 'none'` are also set. `SECURITY.md` in the
+repository says what the panel assumes and what it does not protect against.
 
 ## What a request without credentials gets
 
 It depends on what asked. Anything under `/api` or `/debug`, and any request
 that sends `Accept: application/json`, gets `401` with
-`{"error":"authentication required"}` — the two kinds of client that parse a
-body get something to parse. Every other request is a navigation, and a
-navigation is redirected to the login page.
+`{"error":"authentication required"}`. Every other request is a navigation, and
+a navigation is redirected to the login page.
 
 ## The admin password and login name
 
@@ -2962,7 +2930,7 @@ effect without a restart:
    page asks for one. A panel that never chose a name answers to `admin`; so
    does one whose setup page `reset-password` closed, because that command writes
    the default name to `admin.user` rather than leave a panel with a password
-   and a name nobody wrote down.
+   and an unrecorded name.
 
 A name is 1–64 characters, without whitespace or a colon (a Basic credential is
 split at the first colon, so a name containing one could never log in) and
@@ -2973,9 +2941,9 @@ The password is resolved in this order at every start:
 
 1. `WEB_UI_PASSWORD`, when it is set. It holds a hash, never the password: an
    argon2id PHC string (`$argon2id$v=19$m=19456,t=2,p=1$…`), which is what
-   `api hash-password` prints. Any other format — including the base64 of a
-   SHA-256 that releases before argon2id used — stops the panel at startup with
-   a message that says what to generate instead. An environment variable beats
+   `api hash-password` prints. Any other format, including the base64-encoded
+   SHA-256 hash that earlier releases used, stops the panel at startup with a
+   message that says what to generate instead. An environment variable beats
    anything on the volume, so a deployment that sets it does not care what
    `admin.hash` holds.
 2. `/etc/amnezia/admin.hash` on the config volume, mode `0600`, when it exists.
@@ -3008,8 +2976,8 @@ The password is resolved in this order at every start:
    the operator out. The audit log records the completed setup as `setup` when
    auditing is on.
 
-The hash is what is compared, in constant time. argon2id is deliberately
-expensive (19 MiB per verification), so two things bound what a script can make
+The hash is what is compared, in constant time. argon2id is expensive by design
+(19 MiB per verification), so two things bound what a script can make
 the panel do: at most two verifications run at a time, and a Basic credential
 that verified is cached in memory for five minutes — keyed by an HMAC of the
 pair under a random per-process key, never the password itself, and never
@@ -3027,8 +2995,8 @@ printf '%s' 'your-password' | docker run --rm -i \
   ghcr.io/noelbennettz/amneziawg-ui:latest api hash-password
 ```
 
-`hash-password` reads the password from stdin on purpose: an argument would be
-in the shell history and in the process list. The result is a `$argon2id$…`
+`hash-password` reads the password from stdin: an argument would be in the
+shell history and in the process list. The result is a `$argon2id$…`
 string, and compose reads `$` as the start of a variable, so in a compose file
 and in `.env` alike every `$` of the hash is written `$$`.
 `reset-password` writes `admin.hash`, and a panel that is already running
@@ -3049,8 +3017,8 @@ Three refusals at startup: a hash in the base64(SHA-256) format that earlier
 releases used (the message says to make a new one with `hash-password`), a hash
 that does not parse exactly (including argon2id parameters above the ceilings
 the panel will run — 256 MiB, `t=10`, `p=8`, so a compose file cannot turn every
-login attempt into a memory bomb), and a hash that verifies `changeme`, which
-the image used to ship. Each exits non-zero with the way out spelled out.
+login attempt into a memory bomb), and a hash that verifies `changeme`. Each
+exits non-zero with the way out spelled out.
 
 ## Additional accounts and permissions
 
@@ -3156,11 +3124,11 @@ written by `reset-password`, until `WEB_UI_PASSWORD` overrides both. See
 
 ### How is AmneziaWG different from WireGuard?
 
-The cryptography and the speed are WireGuard's; the packet format is not, and
-that is the point. Junk packets, padding and altered header values keep DPI from
-recognising the protocol, header protection encrypts the 16-byte WireGuard
-packet header itself, and the current parameters add random trailers and do
-away with the cookie exchange. See
+The cryptography and the speed are WireGuard's; the packet format is not. Junk
+packets, padding and altered header values keep DPI from recognising the
+protocol, header protection encrypts the 16-byte WireGuard packet header itself,
+and the current parameters add random trailers and remove the cookie exchange.
+See
 [AmneziaWG 3.1 — the essentials](#amneziawg-31--the-essentials).
 
 ### Which clients can connect?
@@ -3252,8 +3220,8 @@ For anything reachable from the internet, pick one of the two:
   serves a certificate you already have; a renewal by certbot is picked up on
   the next handshake, without a restart. Either way the cookies are marked
   `Secure` on their own and `Strict-Transport-Security` is sent.
-- **Put a TLS-terminating proxy** (Caddy, nginx, Traefik) in front of it, or
-  restrict port `54845` with a firewall. Behind a proxy the container sees plain
+- **Put a TLS-terminating proxy** in front of it, or restrict port `54845` with
+  a firewall. Behind a proxy the container sees plain
   HTTP, so either set `WEB_UI_SECURE_COOKIE=true` or let the proxy send
   `X-Forwarded-Proto: https`, which the panel follows when the variable is unset.
   With a proxy in front, leave `WEB_UI_TLS_MODE` off: the proxy holds the
@@ -3279,6 +3247,6 @@ cannot reproduce the packet shape its clients expect.
 
 There is no paid support and no service-level promise. Bug reports are read and
 fixed as time permits, and the issue forms ask for the build identity, the
-compose file, the iptables check and the first step that failed — a report
+compose file, the iptables check and the first step that failed; a report
 without them costs a round trip before anyone can reproduce it. Security
 problems go to [SECURITY.md](SECURITY.md), never to a public issue.
