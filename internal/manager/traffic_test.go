@@ -114,9 +114,10 @@ func TestTrafficSnapshotCarriesSystemMetrics(t *testing.T) {
 	}
 }
 
-// Two tabs asking within a few seconds get the same answer instead of each
-// running awg over every server: the counters are cumulative, so a snapshot a
-// second or two old only shifts the rate graph by that much.
+// Requests read the same published snapshot instead of each running awg over
+// every server. The snapshot is produced by the background sampler in
+// production; a manager that never called Start collects once lazily and
+// shares that answer from then on.
 func TestTrafficSnapshotIsSharedForAMoment(t *testing.T) {
 	m, run := newTestManager(t)
 	run.Stub("/usr/bin/awg show wg-test-absent dump", "")

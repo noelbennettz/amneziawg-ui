@@ -24,7 +24,7 @@ import (
 const (
 	// diagnosticsTTL is how long an answer stands. The page refreshes itself,
 	// and each answer runs the firewall script once per server.
-	diagnosticsTTL = 10 * time.Second
+	diagnosticsTTL = 60 * time.Second
 	// handshakeWindow is how long a running server with clients may go
 	// without a handshake before the page says so. It is not proof of
 	// anything - nobody may be using the tunnel - which is why it warns
@@ -59,7 +59,7 @@ func (m *Manager) collectDiagnostics() api.Diagnostics {
 		GeneratedAt: float64(now.Unix()),
 		Checks:      []api.DiagnosticCheck{},
 		Servers:     []api.DiagnosticServer{},
-		Host:        m.host.Metrics(),
+		Host:        m.systemMetrics(),
 		Events:      m.Events(0),
 		Deliveries:  m.Deliveries(0),
 	}

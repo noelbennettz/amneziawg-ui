@@ -26,7 +26,9 @@ const (
 	// defaultCacheSize is how many questions a forwarder remembers. A busy
 	// tunnel sees a few hundred distinct names; the ceiling is what keeps a
 	// resolver that answers for the whole internet from growing the process.
-	defaultCacheSize = 4096
+	// 2048 entries cover a small deployment comfortably while halving the
+	// worst-case heap held by each server's cache.
+	defaultCacheSize = 2048
 
 	// maxCacheTTL is the longest an answer is served from memory, whatever
 	// the authority granted. A day-old address handed out because its TTL
@@ -140,28 +142,42 @@ func newAnswerCache(size int) *answerCache {
 	}
 }
 
-// get answers a query from memory. It reports false on a miss, on an entry that
-// has just expired, and on anything that cannot be rebuilt - the caller then
-// asks upstream, which is always the correct fallback.
-func (c *answerCache) get(key cacheKey, question dnsmessage.Question, id uint16) ([]byte, bool) {
+// lookup answers a query from memory. It reports whether the entry is fresh,
+// expired-but-servable while a refresh runs (stale), or absent. remaining is
+// how much fresh lifetime the entry has left, which lets the caller prefetch
+// close to expiry. Anything that cannot be rebuilt is treated as a miss; the
+// caller then asks upstream, which is always the correct fallback.
+func (c *answerCache) lookup(key cacheKey, question dnsmessage.Question, id uint16, staleWindow time.Duration) (response []byte, stale, hit bool, remaining time.Duration) {
 	c.mu.Lock()
-	element, hit := c.entries[key]
-	if !hit {
-		c.mu.Unlock()
-		return nil, false
+	defer c.mu.Unlock()
+
+	element, ok := c.entries[key]
+	if !ok {
+		return nil, false, false, 0
 	}
 	answer := element.Value.(*cachedAnswer)
 	now := c.now()
-	if !now.Before(answer.expires) {
-		c.removeLocked(element)
-		c.mu.Unlock()
-		return nil, false
-	}
-	c.order.MoveToFront(element)
-	response, ok := serve(answer, question, id, now.Sub(answer.stored))
-	c.mu.Unlock()
 
-	return response, ok
+	if now.Before(answer.expires) {
+		c.order.MoveToFront(element)
+		response, ok := serve(answer, question, id, now.Sub(answer.stored))
+		if !ok {
+			c.removeLocked(element)
+			return nil, false, false, 0
+		}
+		return response, false, true, answer.expires.Sub(now)
+	}
+	if staleWindow > 0 && now.Before(answer.expires.Add(staleWindow)) {
+		c.order.MoveToFront(element)
+		response, ok := serve(answer, question, id, now.Sub(answer.stored))
+		if !ok {
+			c.removeLocked(element)
+			return nil, false, false, 0
+		}
+		return response, true, true, 0
+	}
+	c.removeLocked(element)
+	return nil, false, false, 0
 }
 
 // put stores an answer if its own records say it may be stored. The response is

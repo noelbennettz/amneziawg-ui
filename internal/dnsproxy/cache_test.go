@@ -268,14 +268,70 @@ func TestCacheCountsTheTTLDown(t *testing.T) {
 	}
 }
 
-// Past its TTL an answer is gone and the question goes upstream again.
-func TestCacheDropsAnExpiredAnswer(t *testing.T) {
+// Past its TTL an answer is served stale for a moment while a refresh runs,
+// and the next question gets the renewed answer. The client waits for nothing
+// while the upstream is asked again.
+func TestCacheServesStaleAndRefreshes(t *testing.T) {
 	upstream := startCountingUpstream(t, func(query []byte) []byte { return answerWithA(query, 60) })
 	forwarder, now := newCachedForwarder(t, upstream)
 	address := forwarder.ListenAddresses()[0]
 
 	askUDP(t, address, testQuery(t, 1))
 	now.Add(int64(61 * time.Second))
+	stale := askUDP(t, address, testQuery(t, 2))
+	if ttl := answerTTLOf(t, stale); ttl != 1 {
+		t.Errorf("stale answer has TTL %d, want 1", ttl)
+	}
+
+	deadline := time.Now().Add(time.Second)
+	for upstream.queries.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := upstream.queries.Load(); got != 2 {
+		t.Fatalf("upstream saw %d queries, want 2 after the stale refresh", got)
+	}
+
+	var refreshedTTL uint32
+	deadline = time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		refreshed := askUDP(t, address, testQuery(t, 3))
+		refreshedTTL = answerTTLOf(t, refreshed)
+		if refreshedTTL == 60 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if refreshedTTL != 60 {
+		t.Errorf("refreshed answer has TTL %d, want 60", refreshedTTL)
+	}
+	if got := upstream.queries.Load(); got != 2 {
+		t.Errorf("upstream saw %d queries, want 2: the refreshed answer was cached", got)
+	}
+}
+
+// Without a stale window an expired answer is gone and the question goes
+// upstream synchronously again.
+func TestCacheDropsAnExpiredAnswerWhenStaleIsOff(t *testing.T) {
+	upstream := startCountingUpstream(t, func(query []byte) []byte { return answerWithA(query, 60) })
+	conf := writeResolvConf(t, "nameserver 127.0.0.1\n")
+	forwarder := New([]string{"127.0.0.1"}, Options{
+		Port:         -1,
+		UpstreamPort: upstream.port,
+		ResolvConf:   conf,
+		Timeout:      time.Second,
+		StaleWindow:  -1,
+	})
+	started := time.Now()
+	var offset atomic.Int64
+	forwarder.cache.now = func() time.Time { return started.Add(time.Duration(offset.Load())) }
+	if err := forwarder.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer forwarder.Stop()
+	address := forwarder.ListenAddresses()[0]
+
+	askUDP(t, address, testQuery(t, 1))
+	offset.Add(int64(61 * time.Second))
 	askUDP(t, address, testQuery(t, 2))
 
 	if got := upstream.queries.Load(); got != 2 {
@@ -298,6 +354,10 @@ func TestCacheKeepsANegativeAnswerForTheSOAMinimum(t *testing.T) {
 
 	now.Add(int64(61 * time.Second))
 	askUDP(t, address, testQuery(t, 3))
+	deadline := time.Now().Add(time.Second)
+	for upstream.queries.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
 	if got := upstream.queries.Load(); got != 2 {
 		t.Errorf("upstream saw %d queries after the SOA minimum passed, want 2", got)
 	}

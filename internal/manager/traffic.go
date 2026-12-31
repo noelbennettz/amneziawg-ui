@@ -7,26 +7,69 @@ import (
 	"amneziawg-web-ui/internal/awg"
 )
 
-// trafficCacheTTL is how long one snapshot answers for. The panel polls every
-// five seconds per tab, and several tabs watch the same counters: sharing an
-// answer for a moment turns N tabs' worth of awg runs into one. The counters
-// are cumulative, so a snapshot a second or two old only shifts the rate graph
-// by that much - it cannot invent traffic that is not there.
-const trafficCacheTTL = 3 * time.Second
+// trafficSampleInterval is how often the background sampler refreshes the
+// snapshot every request reads. Ten seconds keeps the five-minute traffic
+// graph smooth (the online window is three minutes) while cutting the awg
+// process rate in half compared with the old five-second poll.
+const trafficSampleInterval = 10 * time.Second
+
+// hostMetricsTTL is how long one host reading is reused. The host gauges
+// change slowly and reading them touches procfs and statfs; a background
+// traffic sample every ten seconds does not need a fresh reading each time.
+const hostMetricsTTL = 30 * time.Second
 
 // TrafficSnapshot returns the peer counters of every server, plus the host's
-// own gauges, from the cache when it is fresh enough.
+// own gauges, from the background sampler's latest snapshot. Requests never
+// start a collector: an open tab polls this, and polling must not block on
+// awg or stack up handlers behind a mutex. If no sample exists yet (a test
+// manager that never called Start, or the first request before the sampler's
+// first round), it collects once synchronously.
 func (m *Manager) TrafficSnapshot() api.TrafficSnapshot {
-	m.trafficMu.Lock()
-	defer m.trafficMu.Unlock()
-
-	if !m.trafficAt.IsZero() && time.Since(m.trafficAt) < trafficCacheTTL {
-		return m.traffic
+	if snap := m.traffic.Load(); snap != nil {
+		return *snap
 	}
 
-	snapshot := m.collectTraffic()
-	m.traffic, m.trafficAt = snapshot, time.Now()
-	return snapshot
+	m.collectMu.Lock()
+	defer m.collectMu.Unlock()
+	if snap := m.traffic.Load(); snap != nil {
+		return *snap
+	}
+	snap := m.collectTraffic()
+	m.traffic.Store(&snap)
+	return snap
+}
+
+// runTrafficSampler keeps the shared snapshot current for the life of the
+// process. One collector serves every open tab and every API caller.
+func (m *Manager) runTrafficSampler() {
+	m.collectAndStore()
+	ticker := time.NewTicker(trafficSampleInterval)
+	defer ticker.Stop()
+	for range ticker.C {
+		m.collectAndStore()
+	}
+}
+
+// collectAndStore runs one collection pass and publishes its result.
+// Caller must not hold collectMu.
+func (m *Manager) collectAndStore() api.TrafficSnapshot {
+	m.collectMu.Lock()
+	defer m.collectMu.Unlock()
+	snap := m.collectTraffic()
+	m.traffic.Store(&snap)
+	return snap
+}
+
+// systemMetrics returns the cached host reading, refreshing it at most every
+// hostMetricsTTL.
+func (m *Manager) systemMetrics() api.SystemMetrics {
+	m.hostMetricsMu.Lock()
+	defer m.hostMetricsMu.Unlock()
+	if m.hostMetricsAt.IsZero() || time.Since(m.hostMetricsAt) >= hostMetricsTTL {
+		m.hostMetrics = m.host.Metrics()
+		m.hostMetricsAt = time.Now()
+	}
+	return m.hostMetrics
 }
 
 // quietTTL is how long an interface awg had nothing to say about is left
@@ -44,7 +87,7 @@ const quietTTL = 20 * time.Second
 // The peers come from one `awg show all dump` when there is more than one
 // interface to ask about, and from one call per interface otherwise: the kernel
 // dumps a peer table per call either way, so the saving is the processes - a
-// poll every five seconds for every open tab should not cost two forks per
+// background sample shared by every open tab should not cost two forks per
 // server. An awg without that form is asked the old way, once per interface.
 func (m *Manager) collectTraffic() api.TrafficSnapshot {
 	servers := m.copyTrafficSources()
@@ -81,7 +124,7 @@ func (m *Manager) collectTraffic() api.TrafficSnapshot {
 		Timestamp:     float64(time.Now().Unix()),
 		ClientTraffic: clientTraffic,
 		ServerTraffic: serverTraffic,
-		System:        m.host.Metrics(),
+		System:        m.systemMetrics(),
 	}
 }
 

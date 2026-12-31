@@ -171,6 +171,97 @@ func TestForwarderHandlesConcurrentQueries(t *testing.T) {
 	}
 }
 
+// A TCP client keeps its connection across queries: the server does not close
+// it after one answer, so a resolver client can pipeline or reuse it.
+func TestForwarderKeepsTCPConnectionOpenForMoreQueries(t *testing.T) {
+	upstreamPort := startFakeUpstream(t)
+	conf := writeResolvConf(t, "nameserver 127.0.0.1\n")
+
+	forwarder := New([]string{"127.0.0.1"}, Options{
+		Port:         -1,
+		UpstreamPort: upstreamPort,
+		ResolvConf:   conf,
+		Timeout:      time.Second,
+	})
+	if err := forwarder.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer forwarder.Stop()
+
+	conn, err := net.Dial("tcp", forwarder.ListenAddresses()[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+
+	for _, id := range []uint16{0x0101, 0x0202, 0x0303} {
+		if err := writeMessage(conn, testQuery(t, id)); err != nil {
+			t.Fatalf("write query 0x%x: %v", id, err)
+		}
+		response, err := readMessage(conn)
+		if err != nil {
+			t.Fatalf("read answer 0x%x: %v", id, err)
+		}
+		checkAnswer(t, response, id)
+	}
+}
+
+// Pipelined TCP queries beyond the per-connection in-flight bound are held in
+// the kernel's receive queue and still all answered; the connection is neither
+// dropped nor allowed to grow an unbounded writer queue.
+func TestForwarderPipelinesMoreTCPQueriesThanInFlightBound(t *testing.T) {
+	upstreamPort := startFakeUpstream(t)
+	conf := writeResolvConf(t, "nameserver 127.0.0.1\n")
+
+	forwarder := New([]string{"127.0.0.1"}, Options{
+		Port:         -1,
+		UpstreamPort: upstreamPort,
+		ResolvConf:   conf,
+		Timeout:      2 * time.Second,
+	})
+	if err := forwarder.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer forwarder.Stop()
+
+	conn, err := net.Dial("tcp", forwarder.ListenAddresses()[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+
+	const total = maxTCPInFlight + 36
+	for i := 1; i <= total; i++ {
+		id := uint16(i)
+		query := testQueryNamed(t, id, fmt.Sprintf("p%d.example.com.", id))
+		if err := writeMessage(conn, query); err != nil {
+			t.Fatalf("write query %d: %v", id, err)
+		}
+	}
+
+	seen := make(map[uint16]bool, total)
+	for range total {
+		response, err := readMessage(conn)
+		if err != nil {
+			t.Fatalf("read answer after %d: %v", len(seen), err)
+		}
+		var parser dnsmessage.Parser
+		header, err := parser.Start(response)
+		if err != nil {
+			t.Fatalf("parse response: %v", err)
+		}
+		if !header.Response || header.ID == 0 {
+			t.Fatalf("unexpected response header %+v", header)
+		}
+		seen[header.ID] = true
+	}
+	if len(seen) != total {
+		t.Errorf("received %d distinct answers, want %d", len(seen), total)
+	}
+}
+
 func writeResolvConf(t *testing.T, content string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "resolv.conf")
@@ -371,15 +462,50 @@ func startFakeUpstream(t *testing.T) int {
 	return port
 }
 
-// The concurrency ceiling is a decision, not an accident: 4096 queries per
-// server by default, and Options.MaxConcurrent moves it. The number is a
-// memory ceiling as much as a throughput one - each query in flight holds a
-// goroutine and a 64 KiB answer buffer.
-func TestConcurrencyCeilingDefaultsTo4096(t *testing.T) {
-	if got := cap(New([]string{"127.0.0.1"}, Options{}).sem); got != 4096 {
-		t.Errorf("default ceiling = %d queries, want 4096", got)
+// MaxConcurrent is an optional admission limit, not a drop threshold: queries
+// past it wait in a lightweight queue and all of them are answered.
+func TestMaxConcurrentQueuesInsteadOfDropping(t *testing.T) {
+	upstream := startCountingUpstream(t, func(query []byte) []byte { return answerWithA(query, 300) })
+	upstream.delay.Store(int64(30 * time.Millisecond))
+	conf := writeResolvConf(t, "nameserver 127.0.0.1\n")
+
+	forwarder := New([]string{"127.0.0.1"}, Options{
+		Port:          -1,
+		UpstreamPort:  upstream.port,
+		ResolvConf:    conf,
+		Timeout:       2 * time.Second,
+		MaxConcurrent: 1,
+	})
+	if err := forwarder.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
 	}
-	if got := cap(New([]string{"127.0.0.1"}, Options{MaxConcurrent: 7}).sem); got != 7 {
-		t.Errorf("ceiling with MaxConcurrent 7 = %d", got)
+	defer forwarder.Stop()
+
+	address := forwarder.ListenAddresses()[0]
+	const clients = 5
+	var wg sync.WaitGroup
+	errs := make(chan error, clients)
+	for i := 1; i <= clients; i++ {
+		wg.Add(1)
+		go func(id uint16) {
+			defer wg.Done()
+			query := testQueryNamed(t, id, fmt.Sprintf("q%d.example.com.", id))
+			response, err := queryUDP(address, query)
+			if err != nil {
+				errs <- fmt.Errorf("query %d: %w", id, err)
+				return
+			}
+			if err := checkResponse(response, id); err != nil {
+				errs <- err
+			}
+		}(uint16(i))
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+	if got := upstream.queries.Load(); got != clients {
+		t.Errorf("upstream saw %d queries, want %d", got, clients)
 	}
 }

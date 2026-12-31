@@ -356,31 +356,49 @@ on `0.0.0.0:53` on the host holds the port before the panel does; the
 Diagnostics page reports the missing listener, and the default bridge mode does
 not have this conflict.
 
-### Cache and capacity
+### Cache, stale answers and capacity
 
 The proxy remembers answers for as long as the answer itself allows. The
 smallest TTL in a response bounds the entry, a negative answer lives for the SOA
 minimum the authority sent (RFC 2308 §5), and a truncated, refused or failed
 answer is never kept. A cached record's TTL is counted down as the entry ages,
-so a client never receives a lifetime longer than the authority granted, and an
-entry past its TTL goes upstream again. The question's own case is preserved:
-the answer is rebuilt around the question the client sent, which keeps the
-0x20-mixed-case check some stubs use against spoofing.
+so a client never receives a lifetime longer than the authority granted. The
+question's own case is preserved: the answer is rebuilt around the question the
+client sent, which keeps the 0x20-mixed-case check some stubs use against
+spoofing.
 
-Questions that arrive while the same question is already in flight wait for
-that one answer instead of asking again, so a page load that resolves the same
-twenty names from two stacks takes one exchange per name. The cache is per
-server, holds 4096 questions (a few MB at most), and is dropped when the server
-stops: a restarted server asks again rather than handing out addresses it
-remembered from before.
+Past its TTL an answer can still be served stale (with a TTL of 1) for up to
+five minutes while a background refresh asks the upstream again. A fresh answer
+close to expiry is refreshed in the background the same way. The cache is per
+server, holds 2048 questions, and is dropped when the server stops: a restarted
+server asks again rather than handing out addresses it remembered from before.
 
-Up to 4096 queries per server are worked on at once. Beyond that a query is
-dropped and the client retries, which costs a retry instead of an unbounded
-pile of goroutines. The ceiling is also a memory ceiling: each query in flight
-holds a goroutine and a 64 KiB answer buffer, so a server with 4096 queries
-stuck on unresponsive upstreams would hold about 290 MB. Ordinary load stays far
-below it, since a query finishes in milliseconds and identical questions share
-one exchange; `Options.MaxConcurrent` (Go API) moves the limit.
+Questions that arrive while the same question is already in flight join the same
+pending entry and receive the one answer instead of asking upstream again, so a
+page load that resolves the same twenty names from two stacks takes one exchange
+per name.
+
+The forwarder keeps one persistent UDP socket and reader goroutine per upstream
+nameserver. A query is written to that socket and holds only a small pending
+entry while it waits; the upstream-side id is remapped and restored on the
+answer, so many queries share one socket without owning a goroutine, a socket or
+a 64 KiB buffer each. A slow upstream is hedged: after a short delay (a quarter
+of the timeout, at most 250 ms) the same question goes to the next nameserver
+and the first answer wins. A truncated UDP answer is retried over TCP.
+
+There is no drop-on-load ceiling. `Options.MaxConcurrent` (Go API) is an
+optional admission limit: queries beyond it wait in a lightweight queue and are
+sent when a slot frees; they are never dropped for being over it. A query that
+no upstream answers within the timeout (five seconds by default) receives
+SERVFAIL. DNS connections over TCP stay open while the client uses them; queries
+may be pipelined and answers are written as they arrive. Each connection has a
+reader and a writer goroutine: completing an upstream exchange only enqueues the
+answer into the connection's bounded queue (64 outstanding queries), and the
+reader stops taking more queries from that client when the bound is reached.
+A client that is slow to read is therefore held back by TCP flow control in the
+kernel instead of blocking an upstream reader or growing an in-process queue;
+the connection is closed only on EOF, malformed framing, a write failure, or 30
+seconds without a query.
 
 ## Architecture
 
@@ -519,12 +537,14 @@ one exchange; `Options.MaxConcurrent` (Go API) moves the limit.
     filter keeps the cursor. The Clients page holds every peer in the
     installation with its server as a column; a server has its own page with
     its facts, its actions and its clients
-*   Status and traffic refresh by REST polling: the counters every 5 seconds
+*   Status and traffic refresh by REST polling: the counters every 10 seconds
     with one `GET /api/traffic` request, the server list every 30 seconds (and
     right after every action). A hidden tab skips its rounds and refreshes as
     soon as it is visible again, so a background tab costs no CPU. The backend
-    answers a traffic request from a three-second cache so several tabs do not
-    run `awg` once each
+    samples the counters in one background goroutine every 10 seconds and
+    publishes a snapshot; every request and every open tab read that snapshot
+    instead of running `awg` or waiting on a subprocess, and the host readings
+    are refreshed at most every 30 seconds
 *   All request and response structs live in `internal/api`, the module the
     backend and its tests both import: one copy, so the two sides cannot drift
     apart. The AmneziaWG rules live there too — the limits, `Validate` for an
@@ -1058,7 +1078,7 @@ for.
 `GET /api/traffic`
 
 The interface and peer counters of every server plus the host readings in one
-response — what the frontend polls every 5 seconds:
+response — what the frontend polls every 10 seconds from the background snapshot:
 
 ```json
 {
@@ -1841,8 +1861,8 @@ delivery log.
 
 `GET /api/system/diagnostics` — the health checks, one line per server, the
 host's readings, the recent events and the recent webhook deliveries in one
-answer. It is cached for ten seconds: each answer runs the firewall script once
-per server. See [Diagnostics](#diagnostics) for what each check means.
+answer. It is cached for sixty seconds: each answer runs the firewall script
+once per server. See [Diagnostics](#diagnostics) for what each check means.
 
 #### The security log
 
@@ -2046,7 +2066,7 @@ docker build --build-arg AWG_GO_VERSION=vX.Y.Z --build-arg AWG_TOOLS_VERSION=vX.
 - **Create server**, then **Add client** on its page (or its row menu), produces a
   `.conf`, a QR code and a `vpn://` link. A client that imports one shows the server as reachable
   within a few seconds, and the panel's server row gains a handshake time and
-  traffic in the same interval (the page polls every 5 seconds).
+  traffic in the same interval (the page polls every 10 seconds).
 
 If the container restarts instead of staying up, `docker compose logs app` is
 the first place to look: a port already in use and a missing `/dev/net/tun` are
@@ -2508,7 +2528,7 @@ is a backlog, not a guarantee.
 
 Settings → Diagnostics lists what is wrong and what to do about it, one row per
 check. The page is run on open and on demand, and the endpoint behind it caches
-its answer for ten seconds, because each answer runs the firewall script once
+its answer for sixty seconds, because each answer runs the firewall script once
 per server.
 
 The checks, in the order they appear:

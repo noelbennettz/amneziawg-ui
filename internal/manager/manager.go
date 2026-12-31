@@ -8,6 +8,7 @@ package manager
 import (
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"amneziawg-web-ui/internal/api"
@@ -52,14 +53,20 @@ type Manager struct {
 	statuses map[string]statusObservation
 	statusMu sync.Mutex
 
-	// traffic is the last snapshot, with the moment it was taken. Every open
-	// tab polls the same counters every few seconds, and each collection runs
-	// awg once per server: sharing one answer for a moment turns N tabs into
-	// one set of commands. Guarded by trafficMu, which is never taken while mu
-	// is held.
-	traffic   api.TrafficSnapshot
-	trafficAt time.Time
-	trafficMu sync.Mutex
+	// traffic is the latest snapshot published by the background sampler.
+	// Requests only read this pointer; they never run awg or wait on a
+	// collector. collectMu serialises collection between the sampler and a
+	// first lazy request before the sampler has produced anything. Neither
+	// lock is ever taken while mu is held.
+	traffic   atomic.Pointer[api.TrafficSnapshot]
+	collectMu sync.Mutex
+
+	// hostMetrics is the cached host reading carried in traffic snapshots
+	// and diagnostics. It changes slowly enough that reading /proc and
+	// statfs on every traffic poll bought nothing.
+	hostMetrics   api.SystemMetrics
+	hostMetricsAt time.Time
+	hostMetricsMu sync.Mutex
 
 	// quiet is when to ask awg about an interface again after it had nothing
 	// to say: a stopped server costs two processes per poll and has no
@@ -173,6 +180,7 @@ func (m *Manager) Start() {
 		"The backend came up and its servers were reconciled.",
 		map[string]string{"servers": fmt.Sprintf("%d", m.ServerCount())})
 
+	go m.runTrafficSampler()
 	go m.runSuspender()
 
 	fmt.Printf("=== Environment Configuration ===\n")

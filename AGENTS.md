@@ -45,21 +45,27 @@ the same `accounts` store):
   takes the config lock. One file per subject (`servers.go`, `clients.go`,
   `quota.go`, `suspend.go`, `reconcile.go`, …). Reads that leave the lock are
   detached copies (`snapshot.go`), except the traffic pass, which takes a
-  projection of the two fields it reads (`trafficServer`): it runs every few
-  seconds and a full copy clones every client's I-settings map for nothing
+  projection of the two fields it reads (`trafficServer`); a background sampler
+  publishes one snapshot every ten seconds for every tab to read, so requests
+  never run awg or hold a lock across a subprocess
 - `awg` — the only package that shells out, behind the `Runner` interface;
   tests use `awg/awgtest` instead of the host. The peer counters - the one read
   that runs on a timer - come from a single `awg show all dump` when there is
   more than one interface to ask about (`ShowPeersAll`), and from one call per
   interface otherwise, including on an `awg` that refuses the batch form (the
   refusal is remembered for the life of the process)
-- `dnsproxy` — the per-server DNS proxy bound to the tunnel addresses; it caches
-  answers for the TTLs the answer itself carries (`cache.go`), coalesces
-  identical questions that are in flight, and drops - never queues - a query
-  past its concurrency ceiling
+- `dnsproxy` — the per-server DNS proxy bound to the tunnel addresses; one
+  persistent UDP socket and reader per upstream with an id-remapping pending
+  table (no goroutine or socket per query), a waiter list so identical
+  in-flight questions share one exchange, a TTL cache (`cache.go`) that serves
+  expired entries stale for a short window while refreshing and prefetches
+  entries close to expiry, hedged upstream queries, and TCP connections kept
+  open with a separate writer goroutine and bounded per-connection answer queue
+  (in-flight bound 64, kernel backpressure when full); `Options.MaxConcurrent`
+  is an optional queue limit, never a drop threshold
 - `sysinfo` — CPU/RAM/disk readings of the host via `gopsutil`, carried in
-  `/api/traffic` as instantaneous, cumulative figures; the dashboard keeps the
-  history and computes rates, the backend stores nothing between polls
+  `/api/traffic` as instantaneous, cumulative figures; the manager caches one
+  reading for 30 seconds, the dashboard keeps the history and computes rates
 - `wgconf` — `.conf` text: rendering, peer markers, suspended blocks
 - `events` — the panel's memory of what happened (a ring of the last 50) and the
   one bus that publishes it; `notify` — the webhook that carries those events
@@ -113,9 +119,10 @@ in a dark theme and a light one.
   builder, icons, dialog, menu and snackbar; `api.js` is REST with the CSRF
   header; `zip.js` is the download bundle (store-only). A syntax check is
   `node --check` on each file; there is nothing to bundle.
-- The traffic poll is five seconds and the server list thirty, and neither runs
-  while the tab is hidden. A poll patches the figures in place; the views that
-  print a handshake redraw their rows instead.
+- The traffic poll is ten seconds (matching the backend's background sample)
+  and the server list thirty, and neither runs while the tab is hidden. A poll
+  patches the figures in place; the views that print a handshake redraw their
+  rows instead.
 - It is the panel: `GET /` answers with it, and `/panel`, `/panel/servers/<id>`
   and the rest answer with the same document. The browser tests walk it by
   selector; `e2e/90_panel_shot_test.go` additionally writes `shots/90-…` to

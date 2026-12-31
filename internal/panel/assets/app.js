@@ -23,9 +23,9 @@ import {
 import { renderUsers } from "./view-users.js";
 
 // The traffic counters are the live part of the page and the server list is the
-// slow one. Five and thirty seconds are what the canvas page used, and nothing in
-// the backend changed with the front end.
-const TRAFFIC_INTERVAL = 5000;
+// slow one. The backend samples traffic every ten seconds in the background;
+// polling at the same pace reads one shared snapshot without spawning anything.
+const TRAFFIC_INTERVAL = 10_000;
 const SERVERS_INTERVAL = 30_000;
 
 const app = {
@@ -73,15 +73,15 @@ const app = {
 
 	// reload fetches everything again and redraws the view that is on screen -
 	// what an action calls once the backend has answered.
-	async reload() {
-		await load();
+	async reload(withTraffic = true) {
+		await load(withTraffic);
 		await draw();
 	},
 
 	// refresh is the same thing for the operator's Refresh button, with a word
 	// when it is done.
 	async refresh() {
-		await app.reload();
+		await app.reload(true);
 		app.notify(t("Refreshed"));
 	},
 };
@@ -101,15 +101,18 @@ async function boot() {
 
 	await load();
 	await draw();
+	if (app.can("traffic.view")) await pollTraffic();
 
 	setInterval(() => {
 		if (document.visibilityState === "visible") pollTraffic();
 	}, TRAFFIC_INTERVAL);
 	setInterval(() => {
-		if (document.visibilityState === "visible") app.reload();
+		if (document.visibilityState === "visible") app.reload(false);
 	}, SERVERS_INTERVAL);
 	document.addEventListener("visibilitychange", () => {
-		if (document.visibilityState === "visible") app.reload();
+		if (document.visibilityState !== "visible") return;
+		app.reload(false);
+		if (app.can("traffic.view")) pollTraffic();
 	});
 }
 
@@ -130,12 +133,10 @@ function applyUserTheme() {
 // load fetches everything a view may need: the account first (its permissions
 // decide which of the rest is worth asking for), the deployment, and the
 // servers with their clients.
-async function load() {
+async function load(withTraffic = true) {
 	await loadMe();
 	await Promise.all([loadStatus(), loadServers(), loadDefaults()]);
-	if (app.can("traffic.view")) {
-		await pollTraffic();
-	}
+	if (withTraffic && app.can("traffic.view")) await pollTraffic();
 }
 
 // loadMe reads the signed-in account's role, permissions and server scope.
