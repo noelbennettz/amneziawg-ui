@@ -57,9 +57,10 @@ the same `accounts` store):
 - `dnsproxy` — the per-server DNS proxy bound to the tunnel addresses; one
   persistent UDP socket and reader per upstream with an id-remapping pending
   table (no goroutine or socket per query), a waiter list so identical
-  in-flight questions share one exchange, a TTL cache (`cache.go`) that serves
-  expired entries stale for a short window while refreshing and prefetches
-  entries close to expiry, hedged upstream queries, and TCP connections kept
+  in-flight questions share one exchange, a TTL cache (`cache.go`) whose
+  entries expire at their TTL by default, prefetches fresh entries near expiry
+  and only serves stale when `Options.StaleWindow` is set positive, hedged
+  upstream queries, and TCP connections kept
   open with a separate writer goroutine and bounded per-connection answer queue
   (in-flight bound 64, kernel backpressure when full); `Options.MaxConcurrent`
   is an optional queue limit, never a drop threshold

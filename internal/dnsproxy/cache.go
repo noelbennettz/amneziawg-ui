@@ -23,12 +23,35 @@ import (
 )
 
 const (
-	// defaultCacheSize is how many questions a forwarder remembers. A busy
-	// tunnel sees a few hundred distinct names; the ceiling is what keeps a
-	// resolver that answers for the whole internet from growing the process.
-	// 2048 entries cover a small deployment comfortably while halving the
-	// worst-case heap held by each server's cache.
-	defaultCacheSize = 2048
+	// defaultCacheSize is a safety ceiling, not the main expiry mechanism:
+	// entries leave through their TTL (and the stale window) and a periodic
+	// sweep of the map. The high ceiling gives a busy tunnel thousands of
+	// distinct names room to live out their TTLs without LRU evicting hot
+	// entries, while still bounding a resolver that answers for the whole
+	// internet.
+	defaultCacheSize = 16384
+
+	// defaultCacheBytes is the approximate retained-memory budget of one
+	// server's cache. 16384 typical A answers retain about 12.8 MiB in
+	// measurements (820 B per entry including the map and LRU node), while a
+	// cache filled with large TXT/DNSSEC answers could be much bigger; the
+	// byte budget keeps that worst case bounded. entryOverhead approximates
+	// the map/list/struct cost of one entry beyond its wire response.
+	defaultCacheBytes = 16 << 20
+	entryOverhead     = 768
+
+	// sweepInterval is how often put/lookup runs the TTL sweep over the map.
+	// Expired entries past their stale window are not waiting for a lookup or
+	// LRU pressure to disappear.
+	sweepInterval = time.Minute
+
+	// prefetchFraction is where in an entry's lifetime a fresh hit starts a
+	// background refresh: at 90% of the TTL, so a hot name is renewed before
+	// it expires without refreshing every short-lived answer immediately. The
+	// client still gets the current fresh answer; the next question gets the
+	// renewed one.
+	prefetchFraction = 10 // refresh at TTL - TTL/10
+	prefetchLeadMax  = 10 * time.Second
 
 	// maxCacheTTL is the longest an answer is served from memory, whatever
 	// the authority granted. A day-old address handed out because its TTL
@@ -117,73 +140,84 @@ func cacheKeyFor(query []byte) (key cacheKey, question dnsmessage.Question, id u
 // unpacked: serving it is a copy with the client's id and its TTLs counted
 // down, and unpacking on every hit would cost more than the copy.
 type cachedAnswer struct {
-	key     cacheKey
-	message dnsmessage.Message
-	stored  time.Time
-	expires time.Time
+	key       cacheKey
+	message   dnsmessage.Message
+	stored    time.Time
+	expires   time.Time
+	refreshAt time.Time
+	size      int64
 }
 
-// answerCache is a size-bounded least-recently-used set of answers.
+// answerCache is a TTL-first set of answers with an entry-count and a
+// retained-bytes safety ceiling. Entries leave through TTL expiry/sweep; the
+// ceilings only decide which entry to evict when the cache gets large.
 type answerCache struct {
-	size int
-	now  func() time.Time
+	size     int
+	maxBytes int64
+	bytes    int64
+	now      func() time.Time
 
-	mu      sync.Mutex
-	order   *list.List
-	entries map[cacheKey]*list.Element
+	mu        sync.Mutex
+	order     *list.List
+	entries   map[cacheKey]*list.Element
+	lastSweep time.Time
 }
 
 func newAnswerCache(size int) *answerCache {
 	return &answerCache{
-		size:    size,
-		now:     time.Now,
-		order:   list.New(),
-		entries: make(map[cacheKey]*list.Element, size),
+		size:     size,
+		maxBytes: defaultCacheBytes,
+		now:      time.Now,
+		order:    list.New(),
+		entries:  make(map[cacheKey]*list.Element, size),
 	}
 }
 
 // lookup answers a query from memory. It reports whether the entry is fresh,
-// expired-but-servable while a refresh runs (stale), or absent. remaining is
-// how much fresh lifetime the entry has left, which lets the caller prefetch
-// close to expiry. Anything that cannot be rebuilt is treated as a miss; the
-// caller then asks upstream, which is always the correct fallback.
-func (c *answerCache) lookup(key cacheKey, question dnsmessage.Question, id uint16, staleWindow time.Duration) (response []byte, stale, hit bool, remaining time.Duration) {
+// expired-but-servable while a refresh runs (stale, only when the caller
+// passed a positive stale window), or absent. refresh is true when the fresh
+// entry has reached its refresh-ahead point, so the caller can renew it in the
+// background while still answering from cache. Anything that cannot be rebuilt
+// is treated as a miss; the caller then asks upstream, which is always the
+// correct fallback.
+func (c *answerCache) lookup(key cacheKey, question dnsmessage.Question, id uint16, staleWindow time.Duration) (response []byte, stale, hit, refresh bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	now := c.now()
+	c.sweepLocked(now, staleWindow)
 	element, ok := c.entries[key]
 	if !ok {
-		return nil, false, false, 0
+		return nil, false, false, false
 	}
 	answer := element.Value.(*cachedAnswer)
-	now := c.now()
 
 	if now.Before(answer.expires) {
 		c.order.MoveToFront(element)
 		response, ok := serve(answer, question, id, now.Sub(answer.stored))
 		if !ok {
 			c.removeLocked(element)
-			return nil, false, false, 0
+			return nil, false, false, false
 		}
-		return response, false, true, answer.expires.Sub(now)
+		return response, false, true, !now.Before(answer.refreshAt)
 	}
 	if staleWindow > 0 && now.Before(answer.expires.Add(staleWindow)) {
 		c.order.MoveToFront(element)
 		response, ok := serve(answer, question, id, now.Sub(answer.stored))
 		if !ok {
 			c.removeLocked(element)
-			return nil, false, false, 0
+			return nil, false, false, false
 		}
-		return response, true, true, 0
+		return response, true, true, false
 	}
 	c.removeLocked(element)
-	return nil, false, false, 0
+	return nil, false, false, false
 }
 
 // put stores an answer if its own records say it may be stored. The response is
 // the upstream's, id and all; nothing is stored when its lifetime is not clear,
 // so an unusual answer only ever costs the upstream round trip it already cost.
-func (c *answerCache) put(key cacheKey, response []byte) {
+func (c *answerCache) put(key cacheKey, response []byte, staleWindow time.Duration) {
 	var message dnsmessage.Message
 	if err := message.Unpack(response); err != nil {
 		return
@@ -194,17 +228,31 @@ func (c *answerCache) put(key cacheKey, response []byte) {
 	}
 
 	now := c.now()
-	answer := &cachedAnswer{key: key, message: message, stored: now, expires: now.Add(ttl)}
+	entrySize := int64(len(response)) + entryOverhead
+	if c.maxBytes > 0 && entrySize > c.maxBytes {
+		return
+	}
+	lead := ttl / prefetchFraction
+	if lead > prefetchLeadMax {
+		lead = prefetchLeadMax
+	}
+	answer := &cachedAnswer{
+		key: key, message: message, stored: now,
+		expires: now.Add(ttl), refreshAt: now.Add(ttl - lead), size: entrySize,
+	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.sweepLocked(now, staleWindow)
 	if element, hit := c.entries[key]; hit {
+		c.bytes += answer.size - element.Value.(*cachedAnswer).size
 		element.Value = answer
 		c.order.MoveToFront(element)
-		return
+	} else {
+		c.entries[key] = c.order.PushFront(answer)
+		c.bytes += answer.size
 	}
-	c.entries[key] = c.order.PushFront(answer)
-	for len(c.entries) > c.size {
+	for len(c.entries) > c.size || (c.maxBytes > 0 && c.bytes > c.maxBytes) {
 		oldest := c.order.Back()
 		if oldest == nil {
 			return
@@ -214,8 +262,29 @@ func (c *answerCache) put(key cacheKey, response []byte) {
 }
 
 func (c *answerCache) removeLocked(element *list.Element) {
+	answer := element.Value.(*cachedAnswer)
 	c.order.Remove(element)
-	delete(c.entries, element.Value.(*cachedAnswer).key)
+	delete(c.entries, answer.key)
+	c.bytes -= answer.size
+	if c.bytes < 0 {
+		c.bytes = 0
+	}
+}
+
+// sweepLocked drops entries whose TTL and stale window have both passed. It
+// runs at most once per sweepInterval, triggered from put/lookup, so an idle
+// cache costs no goroutine and a busy one pays one map scan a minute.
+func (c *answerCache) sweepLocked(now time.Time, staleWindow time.Duration) {
+	if !c.lastSweep.IsZero() && now.Sub(c.lastSweep) < sweepInterval {
+		return
+	}
+	c.lastSweep = now
+	for _, element := range c.entries {
+		answer := element.Value.(*cachedAnswer)
+		if !now.Before(answer.expires.Add(staleWindow)) {
+			c.removeLocked(element)
+		}
+	}
 }
 
 // answerTTL is how long an answer may be kept, taken from the records it

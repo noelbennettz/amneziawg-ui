@@ -268,16 +268,47 @@ func TestCacheCountsTheTTLDown(t *testing.T) {
 	}
 }
 
-// Past its TTL an answer is served stale for a moment while a refresh runs,
-// and the next question gets the renewed answer. The client waits for nothing
-// while the upstream is asked again.
-func TestCacheServesStaleAndRefreshes(t *testing.T) {
+// By default an entry expires at its TTL: the next question asks upstream
+// again instead of receiving stale data.
+func TestCacheExpiresAtTTLAndRefetches(t *testing.T) {
 	upstream := startCountingUpstream(t, func(query []byte) []byte { return answerWithA(query, 60) })
 	forwarder, now := newCachedForwarder(t, upstream)
 	address := forwarder.ListenAddresses()[0]
 
 	askUDP(t, address, testQuery(t, 1))
 	now.Add(int64(61 * time.Second))
+	response := askUDP(t, address, testQuery(t, 2))
+	if ttl := answerTTLOf(t, response); ttl != 60 {
+		t.Errorf("answer after TTL has TTL %d, want 60 from a fresh upstream query", ttl)
+	}
+	if got := upstream.queries.Load(); got != 2 {
+		t.Errorf("upstream saw %d queries, want 2: the expired entry was not served stale", got)
+	}
+}
+
+// A positive StaleWindow opts into serving the expired answer briefly while a
+// background refresh runs; the next question gets the renewed answer.
+func TestCacheServesStaleOnlyWhenEnabled(t *testing.T) {
+	upstream := startCountingUpstream(t, func(query []byte) []byte { return answerWithA(query, 60) })
+	conf := writeResolvConf(t, "nameserver 127.0.0.1\n")
+	forwarder := New([]string{"127.0.0.1"}, Options{
+		Port:         -1,
+		UpstreamPort: upstream.port,
+		ResolvConf:   conf,
+		Timeout:      time.Second,
+		StaleWindow:  5 * time.Minute,
+	})
+	started := time.Now()
+	var offset atomic.Int64
+	forwarder.cache.now = func() time.Time { return started.Add(time.Duration(offset.Load())) }
+	if err := forwarder.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer forwarder.Stop()
+	address := forwarder.ListenAddresses()[0]
+
+	askUDP(t, address, testQuery(t, 1))
+	offset.Add(int64(61 * time.Second))
 	stale := askUDP(t, address, testQuery(t, 2))
 	if ttl := answerTTLOf(t, stale); ttl != 1 {
 		t.Errorf("stale answer has TTL %d, want 1", ttl)
@@ -309,33 +340,47 @@ func TestCacheServesStaleAndRefreshes(t *testing.T) {
 	}
 }
 
-// Without a stale window an expired answer is gone and the question goes
-// upstream synchronously again.
-func TestCacheDropsAnExpiredAnswerWhenStaleIsOff(t *testing.T) {
-	upstream := startCountingUpstream(t, func(query []byte) []byte { return answerWithA(query, 60) })
-	conf := writeResolvConf(t, "nameserver 127.0.0.1\n")
-	forwarder := New([]string{"127.0.0.1"}, Options{
-		Port:         -1,
-		UpstreamPort: upstream.port,
-		ResolvConf:   conf,
-		Timeout:      time.Second,
-		StaleWindow:  -1,
-	})
-	started := time.Now()
-	var offset atomic.Int64
-	forwarder.cache.now = func() time.Time { return started.Add(time.Duration(offset.Load())) }
-	if err := forwarder.Start(); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	defer forwarder.Stop()
+// A fresh hit near the end of the entry's lifetime still answers from cache
+// and starts a background refresh, so the next question gets a renewed TTL
+// before the entry expires.
+func TestCacheRefreshesAheadOfExpiry(t *testing.T) {
+	upstream := startCountingUpstream(t, func(query []byte) []byte { return answerWithA(query, 10) })
+	forwarder, now := newCachedForwarder(t, upstream)
 	address := forwarder.ListenAddresses()[0]
 
-	askUDP(t, address, testQuery(t, 1))
-	offset.Add(int64(61 * time.Second))
-	askUDP(t, address, testQuery(t, 2))
+	first := askUDP(t, address, testQuery(t, 1))
+	if ttl := answerTTLOf(t, first); ttl != 10 {
+		t.Fatalf("first answer TTL %d, want 10", ttl)
+	}
+	now.Add(int64(9500 * time.Millisecond))
+	second := askUDP(t, address, testQuery(t, 2))
+	if ttl := answerTTLOf(t, second); ttl == 0 {
+		t.Fatalf("answer at 9.5s has TTL 0")
+	}
 
+	deadline := time.Now().Add(time.Second)
+	for upstream.queries.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
 	if got := upstream.queries.Load(); got != 2 {
-		t.Errorf("upstream saw %d queries, want 2: the entry had expired", got)
+		t.Fatalf("upstream saw %d queries, want 2 after refresh-ahead", got)
+	}
+
+	var refreshedTTL uint32
+	deadline = time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		refreshed := askUDP(t, address, testQuery(t, 3))
+		refreshedTTL = answerTTLOf(t, refreshed)
+		if refreshedTTL == 10 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if refreshedTTL != 10 {
+		t.Errorf("refreshed answer has TTL %d, want 10", refreshedTTL)
+	}
+	if got := upstream.queries.Load(); got != 2 {
+		t.Errorf("upstream saw %d queries, want 2: prefetch renewed the entry", got)
 	}
 }
 
@@ -482,5 +527,67 @@ func TestCacheCanBeTurnedOff(t *testing.T) {
 
 	if got := upstream.queries.Load(); got != 2 {
 		t.Errorf("upstream saw %d queries, want 2 with the cache off", got)
+	}
+}
+
+// Entries are swept once their TTL and stale window have passed even when
+// nobody asks for that name again, so a high capacity does not retain dead
+// entries indefinitely.
+func TestCacheSweepsEntriesPastStaleWindow(t *testing.T) {
+	upstream := startCountingUpstream(t, func(query []byte) []byte { return answerWithA(query, 60) })
+	forwarder, now := newCachedForwarder(t, upstream)
+	address := forwarder.ListenAddresses()[0]
+
+	askUDP(t, address, testQuery(t, 1))
+	now.Add(int64(61*time.Second + 5*time.Minute + time.Minute))
+	askUDP(t, address, testQueryNamed(t, 2, "other.example.com."))
+
+	forwarder.cache.mu.Lock()
+	got := len(forwarder.cache.entries)
+	forwarder.cache.mu.Unlock()
+	if got != 1 {
+		t.Errorf("cache holds %d entries after the sweep, want 1 (the expired one removed)", got)
+	}
+}
+
+func TestDefaultCacheCapacityIsLargeWithTTLSweep(t *testing.T) {
+	f := New([]string{"127.0.0.1"}, Options{})
+	if f.cache == nil || f.cache.size != defaultCacheSize || defaultCacheSize < 8192 {
+		t.Errorf("default cache = %+v (size %d), want the high-capacity TTL cache", f.cache, defaultCacheSize)
+	}
+}
+
+func TestCacheByteBudgetEvictsAndSkipsOversizedAnswers(t *testing.T) {
+	base := time.Now()
+	c := newAnswerCache(100)
+	c.now = func() time.Time { return base }
+
+	putA := func(name string) {
+		query := testQueryNamed(t, 1, name)
+		key, _, _, _ := cacheKeyFor(query)
+		c.put(key, answerWithA(query, 300), 5*time.Minute)
+	}
+
+	// Two typical entries fit under a deliberately small byte budget; the
+	// third pushes the oldest out.
+	c.maxBytes = 2 * (int64(len(answerWithA(testQueryNamed(t, 1, "x.example.com."), 300))) + entryOverhead)
+	putA("a.example.com.")
+	putA("b.example.com.")
+	if len(c.entries) != 2 || c.bytes > c.maxBytes {
+		t.Fatalf("after two entries: %d entries, %d bytes (max %d)", len(c.entries), c.bytes, c.maxBytes)
+	}
+	putA("c.example.com.")
+	if len(c.entries) != 2 || c.bytes > c.maxBytes {
+		t.Errorf("after third entry: %d entries, %d bytes (max %d), want oldest evicted", len(c.entries), c.bytes, c.maxBytes)
+	}
+	if _, ok := c.entries[cacheKey{name: "a.example.com.", qtype: dnsmessage.TypeA, qclass: dnsmessage.ClassINET}]; ok {
+		t.Error("oldest entry was not evicted under the byte budget")
+	}
+
+	// A single answer larger than the whole budget is not cached at all.
+	c.maxBytes = 10
+	putA("huge.example.com.")
+	if len(c.entries) != 2 {
+		t.Errorf("oversized answer changed the cache: %d entries", len(c.entries))
 	}
 }

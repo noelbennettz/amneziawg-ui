@@ -11,8 +11,10 @@
 // small pending table. A query is written to the socket and stays in the table
 // as a cheap entry until its answer arrives; it does not own a goroutine, a
 // socket or a 64 KiB buffer of its own. Identical questions share one entry
-// and one upstream exchange, expired entries can be served stale while a
-// refresh runs, and a slow upstream is hedged against the next one.
+// and one upstream exchange, a fresh hit near expiry refreshes in the
+// background so the next question gets a renewed TTL, expired entries are not
+// served stale unless explicitly allowed, and a slow upstream is hedged
+// against the next one.
 package dnsproxy
 
 import (
@@ -41,11 +43,6 @@ const (
 	defaultResolvConf = "/etc/resolv.conf"
 	defaultTimeout    = 5 * time.Second
 	defaultRefresh    = 30 * time.Second
-	defaultStale      = 5 * time.Minute
-	// prefetchMargin is how close to expiry a cached answer is refreshed in the
-	// background when it is asked for again. The client still gets the fresh
-	// answer; the next question gets the renewed one.
-	prefetchMargin = 5 * time.Second
 	// maxReadersPerSocket bounds how many goroutines read one UDP listener.
 	// Reading and dispatching is cheap, so a small number of readers keeps a
 	// multi-core box busy without creating a goroutine per query.
@@ -81,8 +78,10 @@ type Options struct {
 	Refresh time.Duration
 
 	// StaleWindow is how long an expired answer may still be served while a
-	// background refresh runs. Zero means defaultStale; a negative value
-	// disables stale answers.
+	// background refresh runs. Zero (the default) makes entries expire at
+	// their TTL: the next question goes upstream instead of taking stale data.
+	// A positive value opts into stale-while-revalidate; a negative value is
+	// treated as zero.
 	StaleWindow time.Duration
 
 	// MaxConcurrent bounds how many upstream calls may be active at once.
@@ -198,9 +197,7 @@ func New(addresses []string, options Options) *Forwarder {
 	if options.Refresh <= 0 {
 		options.Refresh = defaultRefresh
 	}
-	if options.StaleWindow == 0 {
-		options.StaleWindow = defaultStale
-	} else if options.StaleWindow < 0 {
+	if options.StaleWindow < 0 {
 		options.StaleWindow = 0
 	}
 	if options.MaxConcurrent < 0 {
@@ -642,10 +639,10 @@ func (f *Forwarder) dispatch(query []byte, reply func([]byte)) {
 	}
 
 	if f.cache != nil && cacheable {
-		response, stale, hit, remaining := f.cache.lookup(key, question, id, f.options.StaleWindow)
+		response, stale, hit, refresh := f.cache.lookup(key, question, id, f.options.StaleWindow)
 		if hit {
 			var dels []delivery
-			if stale || (remaining > 0 && remaining <= prefetchMargin) {
+			if stale || refresh {
 				if _, waiting := f.inflight[key]; !waiting {
 					f.startRefreshLocked(query, key, question, id, &dels)
 				}
@@ -701,7 +698,7 @@ func (f *Forwarder) newCallLocked(query []byte, key cacheKey, question dnsmessag
 }
 
 // startRefreshLocked starts a background refresh with no waiter: its only job
-// is to update the cache, and its failure is silent because the stale answer
+// is to update the cache, and its failure is silent because the fresh answer
 // already went out.
 func (f *Forwarder) startRefreshLocked(query []byte, key cacheKey, question dnsmessage.Question, id uint16, dels *[]delivery) {
 	call := f.newCallLocked(query, key, question, id, true, true)
@@ -834,7 +831,7 @@ func (f *Forwarder) finishCallLocked(call *inflightCall, response []byte, dels *
 	}
 	delete(f.calls, call)
 	if response != nil && call.cacheable && f.cache != nil {
-		f.cache.put(call.key, response)
+		f.cache.put(call.key, response, f.options.StaleWindow)
 	}
 	if len(call.waiters) > 0 {
 		*dels = append(*dels, delivery{waiters: call.waiters, response: response})

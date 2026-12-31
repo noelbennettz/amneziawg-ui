@@ -367,11 +367,24 @@ question's own case is preserved: the answer is rebuilt around the question the
 client sent, which keeps the 0x20-mixed-case check some stubs use against
 spoofing.
 
-Past its TTL an answer can still be served stale (with a TTL of 1) for up to
-five minutes while a background refresh asks the upstream again. A fresh answer
-close to expiry is refreshed in the background the same way. The cache is per
-server, holds 2048 questions, and is dropped when the server stops: a restarted
-server asks again rather than handing out addresses it remembered from before.
+An entry expires at its TTL by default: a query after that is a miss and goes
+upstream, never a stale answer. To keep hot names from waiting on that miss, a
+fresh hit once the entry has used 90% of its lifetime (at most ten seconds
+before expiry) still gets the current answer immediately and starts a
+background refresh; the next query gets the renewed TTL. `Options.StaleWindow`
+(default zero) is the opt-in exception: a positive value serves expired answers
+with TTL 1 for that window while a background refresh runs.
+
+The cache is per server, holds up to 16384 questions as a safety ceiling, and is
+dropped when the server stops: a restarted server asks again rather than handing
+out addresses it remembered from before. Entries leave through their TTL rather
+than through LRU pressure: put/lookup runs a sweep at most once a minute and
+removes every entry whose TTL (and stale window, if enabled) has passed, so an
+unused expired entry is physically freed within a minute and never served. A
+per-server memory budget of about 16 MiB (approximated by response size plus a
+fixed per-entry overhead) evicts the oldest entries under pressure and skips a
+single answer too large for the whole budget, bounding large TXT or DNSSEC
+answers.
 
 Questions that arrive while the same question is already in flight join the same
 pending entry and receive the one answer instead of asking upstream again, so a
