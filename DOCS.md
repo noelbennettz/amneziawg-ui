@@ -2407,9 +2407,10 @@ reject.
 *   The packet size is limited by the path, not by the tags: "If the final size
     of any packet exceeds system MTU, it would be fractured into fragments,
     which looks suspicious". Keep it at about 1472 bytes or less. The default
-    `I1` shipped here is `<r 900>`: 900 random bytes built at send time. Seven
-    characters of text, so a client config carrying it stays inside the QR code
-    limit.
+    `I1` shipped here is `<r 512>`: 512 random bytes built at send time, kept
+    below the packet size common traffic protocols send at handshake time.
+    Seven characters of text, so a client config carrying it stays inside the
+    QR code limit.
 *   **These belong to the client, not to both sides.** Only the side that
     initiates the handshake sends them, so they are never written into the
     server config — only into client configs and into the `vpn://` link. The
